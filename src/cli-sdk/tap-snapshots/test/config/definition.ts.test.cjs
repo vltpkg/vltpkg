@@ -10,6 +10,7 @@ Object {
   "?": "help",
   "access": "access",
   "add": "install",
+  "audit": "audit",
   "b": "build",
   "bugs": "bugs",
   "build": "build",
@@ -123,6 +124,12 @@ Object {
   "arch": Object {
     "description": "CPU architecture to use as the selector when choosing packages based on their \`cpu\` value.",
     "type": "string",
+  },
+  "audit-level": Object {
+    "description": "Minimum severity level to report when running \`vlt audit\`. Defaults to \`low\`.",
+    "hint": "level",
+    "type": "string",
+    "validate": Function validate(v),
   },
   "bail": Object {
     "description": "When running scripts across multiple workspaces, stop on the first failure.",
@@ -248,6 +255,7 @@ Object {
     "type": "string",
     "validOptions": Array [
       "access",
+      "audit",
       "bugs",
       "build",
       "cache",
@@ -801,6 +809,7 @@ Array [
   "allow-stage-publish",
   "allow-staged-publish",
   "arch",
+  "audit-level",
   "bail",
   "before",
   "brotli-tarballs",
