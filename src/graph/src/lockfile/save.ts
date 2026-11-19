@@ -20,6 +20,7 @@ import {
   getFlagNumFromNode,
   getBuildStateFromNode,
   LOCKFILE_VERSION,
+  lockfileRegistry,
   lockfileRegistryAliases,
   scopeRegistryDefaults,
   usedRegistries,
@@ -226,11 +227,16 @@ export const lockfileData = ({
     modifiers && isRecordStringString(modifiers.config) ?
       modifiers.config
     : undefined
+  const cleanRegistry = lockfileRegistry({
+    registry,
+    registries,
+    'default-registry-alias': defaultRegistryAlias,
+  })
   const nodes = formatNodes(
     graph.nodes.values(),
     saveManifests,
     saveBuildData,
-    registry,
+    cleanRegistry,
     throwOnMissingManifest,
   )
   const edges = formatEdges(graph.edges)
@@ -274,7 +280,9 @@ export const lockfileData = ({
       ...(hasItems(cleanJsrRegistries) ?
         { 'jsr-registries': cleanJsrRegistries }
       : undefined),
-      ...(registry !== undefined ? { registry } : undefined),
+      ...(cleanRegistry !== undefined ?
+        { registry: cleanRegistry }
+      : undefined),
       ...((
         defaultRegistryAlias !== undefined &&
         defaultRegistryAlias !== defaultRegistryName

@@ -125,7 +125,7 @@ export const command: CommandFn<CommandResult> = async conf => {
   } else {
     // Ping all configured registries
     const registries = conf.options.registries
-    const defaultRegistry = conf.options.registry
+    const defaultRegistry = conf.get('registry')
     const results: PingResult[] = []
 
     // Ping the registry option first, when set

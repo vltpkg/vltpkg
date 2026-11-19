@@ -24,6 +24,7 @@ import {
   BuildStateBuilt,
   BuildStateFailed,
   LOCKFILE_VERSION,
+  lockfileRegistry,
   lockfileRegistryAliases,
   scopeRegistryDefaults,
   usedRegistries,
@@ -569,5 +570,37 @@ t.test('usedRegistries', async t => {
     usedRegistries(registries, new Set(), 'internal'),
     { npm: registries.npm, internal: registries.internal },
     'and the default-registry-alias entry',
+  )
+})
+
+t.test('lockfileRegistry', async t => {
+  const x = 'https://x/'
+  t.equal(lockfileRegistry({}), undefined, 'nothing set')
+  t.equal(
+    lockfileRegistry({
+      registry: 'https://registry.vlt.io/upstream/npm/',
+    }),
+    undefined,
+    'the built-in npm URL',
+  )
+  t.equal(
+    lockfileRegistry({ registry: x, registries: { npm: x } }),
+    undefined,
+    'the configured npm URL',
+  )
+  t.equal(
+    lockfileRegistry({
+      registry: x,
+      registries: { main: x },
+      'default-registry-alias': 'main',
+    }),
+    undefined,
+    'the default-registry-alias URL',
+  )
+  t.equal(lockfileRegistry({ registry: x }), x, 'another registry')
+  t.equal(
+    lockfileRegistry({ registry: x, registries: {} }),
+    x,
+    'registries without the alias',
   )
 })
