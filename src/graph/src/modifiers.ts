@@ -326,6 +326,15 @@ export class GraphModifier {
   load(options: SpecOptions) {
     this.#options = options
     for (const [key, value] of Object.entries(this.config)) {
+      // a blank value would parse as `*` and float every matching edge
+      if (!value.trim()) {
+        throw error('Invalid graph modifier in vlt.json', {
+          code: 'ECONFIG',
+          found: JSON.stringify({ [key]: value }),
+          wanted:
+            'a version, range, dist-tag or spec, e.g. "6.10.0" or "npm:qs@6", or "-"',
+        })
+      }
       this.modifierNames.add(key)
       const breadcrumb = parseBreadcrumb(key)
       if (!breadcrumb.last.name) {
