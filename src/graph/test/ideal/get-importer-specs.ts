@@ -16,6 +16,7 @@ import { PathScurry } from 'path-scurry'
 import t from 'tap'
 import type { Test } from 'tap'
 import { load } from '../../src/actual/load.ts'
+import { load as loadVirtual } from '../../src/lockfile/load.ts'
 import type {
   AddImportersDependenciesMap,
   RemoveImportersDependenciesMap,
@@ -969,6 +970,67 @@ t.test('skips link: targets for transient processing', async t => {
   const packageJson = new PackageJson()
   const graph = load({ projectRoot, scurry, packageJson })
   t.ok(graph.nodes.get(joinDepIDTuple(['file', 'linked'])))
+  const specs = getImporterSpecs({
+    add: new Map() as AddImportersDependenciesMap,
+    graph,
+    remove: new Map() as RemoveImportersDependenciesMap,
+    scurry,
+    packageJson,
+  })
+  t.equal(specs.transientAdd.size, 0)
+})
+
+t.test('skips file: tarballs for transient processing', async t => {
+  const tgz = joinDepIDTuple(['file', 'tp-1.0.0.tgz'])
+  const mainManifest = {
+    name: 'my-project',
+    version: '1.0.0',
+    dependencies: { tp: 'file:./tp-1.0.0.tgz' },
+  }
+  const projectRoot = t.testdir({
+    'package.json': JSON.stringify(mainManifest),
+    'vlt.json': '{}',
+    'vlt-lock.json': JSON.stringify({
+      lockfileVersion: 1,
+      options: {},
+      nodes: {
+        [tgz]: [0, 'tp'],
+      },
+      edges: {
+        [`${joinDepIDTuple(['file', '.'])} tp`]:
+          'prod file:./tp-1.0.0.tgz ' + tgz,
+      },
+    }),
+    'tp-1.0.0.tgz': 'tarball',
+    node_modules: {
+      '.vlt': {
+        [tgz]: {
+          node_modules: {
+            tp: {
+              'package.json': JSON.stringify({
+                name: 'tp',
+                version: '1.0.0',
+                devDependencies: { isexe: '3.1.1' },
+              }),
+            },
+          },
+        },
+      },
+      tp: t.fixture('symlink', `.vlt/${tgz}/node_modules/tp`),
+    },
+  })
+  t.chdir(projectRoot)
+  unload('project')
+  const scurry = new PathScurry(projectRoot)
+  const packageJson = new PackageJson()
+  const graph = loadVirtual({
+    projectRoot,
+    mainManifest,
+    packageJson,
+  })
+  t.equal(graph.nodes.get(tgz)?.inVltStore(), true)
+  // the packed manifest of an extracted tarball is not followed, so
+  // its devDependencies are not installed
   const specs = getImporterSpecs({
     add: new Map() as AddImportersDependenciesMap,
     graph,
