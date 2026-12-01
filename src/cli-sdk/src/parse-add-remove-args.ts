@@ -136,9 +136,11 @@ const rebaseFileSpec = (
 
   if (rebasedPath === spec.file) return spec
 
-  return link ?
-      Spec.parse(spec.name, `link:${rebasedPath}`, specOptions)
-    : Spec.parseArgs(rebasedPath, specOptions)
+  return Spec.parse(
+    spec.name,
+    `${link ? 'link' : 'file'}:${rebasedPath}`,
+    specOptions,
+  )
 }
 
 /**
