@@ -331,6 +331,9 @@ t.test('exit status', async t => {
   )
   t.equal(status('diff', 'lockfile'), 0, 'no gate')
 
+  t.equal(status('diff', 'lockfile', 'nope', '--exit-code'), 2)
+  t.equal(status('diff', 'lockfile', 'nope'), 1)
+
   t.equal(status('diff', 'lockfile', '--nope', '--exit-code'), 2)
   t.equal(status('diff', 'lockfile', '--nope'), 1)
 
