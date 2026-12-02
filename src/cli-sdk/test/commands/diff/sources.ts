@@ -7,6 +7,7 @@ import {
   ftruncateSync,
   mkdirSync,
   openSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -660,7 +661,7 @@ t.test('the merge base', async t => {
   await t.rejects(
     resolveSides(['mian...HEAD'], options),
     {
-      message: "'mian' is not a revision of this repository",
+      message: /^'mian' is not a revision of this repository$/,
       cause: {
         code: 'EDIFF',
         found: 'fatal: Needed a single revision',
@@ -913,18 +914,21 @@ t.test(
     const { dir, write, commit, options } = repo(t)
     write('vlt-lock.json', L(1))
     commit('one')
-    const fails = (arg: string, message: string, found?: string) =>
-      t.rejects(
-        resolveSides([arg], options),
-        {
-          message,
-          cause:
-            found === undefined ?
-              { code: 'EDIFF' }
-            : { code: 'EDIFF', found },
-        },
+    const fails = async (
+      arg: string,
+      message: string,
+      found?: string,
+    ) => {
+      const er = await rejection([arg], options)
+      t.equal(er.message, message, arg)
+      t.match(
+        er.cause,
+        found === undefined ?
+          { code: 'EDIFF' }
+        : { code: 'EDIFF', found },
         arg,
       )
+    }
 
     await fails(
       'mian',
@@ -1041,6 +1045,32 @@ t.test('a shallow clone', async t => {
   })
   await t.rejects(resolveSides(['HEAD...origin/feat'], options), {
     message: `No merge base of 'HEAD' and 'origin/feat'${shallow}`,
+  })
+})
+
+t.test('a partial clone whose remote is gone', async t => {
+  const dir = t.testdir({ origin: {} })
+  const origin = repo(t, resolve(dir, 'origin'))
+  origin.git('config', 'uploadpack.allowFilter', 'true')
+  origin.write('vlt-lock.json', L(1))
+  origin.commit('one')
+  origin.write('vlt-lock.json', L(2))
+  origin.commit('two')
+  const clone = resolve(dir, 'clone')
+  origin.git(
+    'clone',
+    '-q',
+    '--filter=tree:0',
+    pathToFileURL(origin.dir).href,
+    clone,
+  )
+  renameSync(origin.dir, resolve(dir, 'gone'))
+  const options = { projectRoot: clone, cwd: clone }
+  t.strictSame(await got(['HEAD'], options), [2, 2])
+  await t.rejects(resolveSides(['HEAD~1'], options), {
+    message:
+      /^git could not read the lockfile of HEAD~1 \([0-9a-f]{12}\)$/,
+    cause: { code: 'EDIFF', found: /^fatal: / },
   })
 })
 
