@@ -10,6 +10,7 @@ import type {
   LockfileDiff,
   Matched,
   PackageChange,
+  PackageRef,
   SelectedIDs,
 } from './types.ts'
 
@@ -24,10 +25,11 @@ type SideName = keyof SelectedIDs
  * dependency changes and of the ends of its moves and retargets; a
  * dependency edit by what it resolves to; a workspace by its importer;
  * a content change by its members, of which only the selected ones
- * stay. With `importers` (the importers inside a scope, on each side),
- * every list of importers is cut down to those. `differs`, `totals`,
- * `options`, `unclassified`, `inconsistencies` and `brings` stay those
- * of the whole lockfiles.
+ * stay, and so do the selected `devOnly` versions. With `importers`
+ * (the importers inside a scope, on each side), every list of
+ * importers is cut down to those. `differs`, `totals`, `options`,
+ * `unclassified`, `inconsistencies` and `brings` stay those of the
+ * whole lockfiles.
  */
 export const narrowLockfileDiff = (
   diff: LockfileDiff,
@@ -44,10 +46,26 @@ export const narrowLockfileDiff = (
     importers?: SelectedIDs
   },
 ): LockfileDiff => {
-  const { schemaVersion, base, head, differs, ...rest } =
-    structuredClone(diff)
+  const {
+    schemaVersion,
+    base,
+    head,
+    differs,
+    filter: _filter,
+    ...rest
+  } = structuredClone(diff)
   const hit = (side: SideName, id?: DepID) =>
     !!id && selected[side].has(id)
+  let units: Record<SideName, Map<string, DepID[]>> | undefined
+  /** the instances of a `name@version` on a side */
+  const instances = (side: SideName, key: string, version: string) =>
+    (units ??= {
+      base: unitsOf(graphs.base),
+      head: unitsOf(graphs.head),
+    })[side].get(JSON.stringify([key, version]))
+  /** an instance of a `name@version` was selected on a side */
+  const picked = (side: SideName, key: string, version: string) =>
+    !!instances(side, key, version)?.some(id => hit(side, id))
   const byPath = (graph: Graph) =>
     new Map<string | undefined, Node>(
       [...graph.importers].map(n => [importerPath(n.id), n]),
@@ -75,12 +93,22 @@ export const narrowLockfileDiff = (
   }
 
   const packages = rest.packages.flatMap(p => {
+    const { versions = [], replacements = [] } = p
     const named = (side: SideName) =>
       [
-        ...(p.versions ?? []).flatMap(v => v[side] ?? []),
+        ...versions.flatMap(v => v[side] ?? []),
         ...(p.dependencies ?? []).map(d => d.id),
         ...endsOf(p).map(m => m[side]),
-      ].some(id => hit(side, id))
+      ].some(id => hit(side, id)) ||
+      // the end of a replacement with no version entry: a git
+      // dependency locked to another commit at the same id
+      replacements.some(r => {
+        const version = side === 'base' ? r.from : r.to
+        return (
+          !versions.some(v => v.version === version) &&
+          picked(side, keyOf(p), version)
+        )
+      })
     const matched = matchOf(named('base'), named('head'))
     if (!matched) return []
     eachSet(p, cut)
@@ -130,38 +158,40 @@ export const narrowLockfileDiff = (
   // name@version units, as `lockfileDiff()` counts its totals
   const totals = { added: 0, removed: 0, changed: 0 }
   for (const { versions = [], replacements = [] } of packages) {
-    totals.added += versions.filter(v => v.on === 'head').length
-    totals.removed += versions.filter(v => v.on === 'base').length
-    totals.added -= replacements.length
-    totals.removed -= replacements.length
+    for (const { on, version } of versions) {
+      if (on === 'both') continue
+      const end = replacements.some(
+        r => (on === 'head' ? r.to : r.from) === version,
+      )
+      if (!end) totals[on === 'head' ? 'added' : 'removed']++
+    }
     totals.changed += replacements.length
   }
-  const unitsOf = (graph: Graph) =>
-    new Set(
-      [...graph.nodes.values()]
-        .filter(n => !n.importer)
-        .map(n => {
-          const { key, version } = identityOf(n)
-          return JSON.stringify([key, version])
-        }),
-    )
-  let units: Record<SideName, Set<string>> | undefined
   const changed = new Set<string>()
   for (const { field, storedOnly, members } of content) {
     if (storedOnly || field === 'dev' || field === 'optional')
       continue
-    units ??= {
-      base: unitsOf(graphs.base),
-      head: unitsOf(graphs.head),
-    }
-    for (const { kind = 'registry', name, version } of members) {
-      const unit = JSON.stringify([`${kind} ${name}`, version])
-      if (units.base.has(unit) && units.head.has(unit)) {
-        changed.add(unit)
+    for (const m of members) {
+      const key = keyOf(m)
+      if (
+        instances('base', key, m.version) &&
+        instances('head', key, m.version)
+      ) {
+        changed.add(JSON.stringify([key, m.version]))
       }
     }
   }
   totals.changed += changed.size
+
+  const devOnly: NonNullable<LockfileDiff['devOnly']> = {}
+  for (const side of ['base', 'head'] as const) {
+    const refs = rest.devOnly?.[side]?.filter(r =>
+      picked(side, keyOf(r), r.version),
+    )
+    if (refs?.length) devOnly[side] = refs
+  }
+  if (devOnly.base || devOnly.head) rest.devOnly = devOnly
+  else delete rest.devOnly
 
   const filter: Filter = {
     ...(scope === undefined ? undefined : { scope }),
@@ -199,6 +229,22 @@ const matchOf = (
   : head ? 'head'
   : base ? 'base'
   : undefined
+
+/** `<kind> <name>`, as `identityOf()` keys a package */
+const keyOf = ({ kind, name }: Omit<PackageRef, 'version'>) =>
+  `${kind ?? 'registry'} ${name}`
+
+/** the instance ids of each `name@version` of a graph */
+const unitsOf = (graph: Graph) => {
+  const units = new Map<string, DepID[]>()
+  for (const n of graph.nodes.values()) {
+    if (n.importer) continue
+    const { key, version } = identityOf(n)
+    const unit = JSON.stringify([key, version])
+    units.set(unit, [...(units.get(unit) ?? []), n.id])
+  }
+  return units
+}
 
 const endsOf = (p: PackageChange) => [
   ...(p.moves ?? []),

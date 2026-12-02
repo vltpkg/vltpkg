@@ -141,16 +141,16 @@ are the `{ base, head }` graphs the diff was made from, and
 `options.selected` holds the node ids the filter matched in each of
 them. A package entry is kept when one of its instances was selected
 on its side, a `dependencies` entry when what it resolves to was, a
-`workspaces` entry when its importer was, and a `content` group keeps
-only its selected members. Each kept entry says which side kept it
-(`matched`: `base`, `head` or `both`). With `options.importers` (the
-importers inside a scope, on each side), every list of importers is
-cut down to those. `filter` holds `options.scope` and `options.target`
-as given, the number of package entries `kept` `of` all, how many kept
-entries matched on `head`, and the `totals` of what was kept.
-`differs`, `totals`, `options`, `unclassified`, `inconsistencies` and
-`brings` stay those of the whole lockfiles. The diff given is not
-changed.
+`workspaces` entry when its importer was, and a `content` group and
+`devOnly` keep only their selected members. Each kept entry says which
+side kept it (`matched`: `base`, `head` or `both`). With
+`options.importers` (the importers inside a scope, on each side),
+every list of importers is cut down to those. `filter` holds
+`options.scope` and `options.target` as given, the number of package
+entries `kept` `of` all, how many kept entries matched on `head`, and
+the `totals` of what was kept. `differs`, `totals`, `options`,
+`unclassified`, `inconsistencies` and `brings` stay those of the whole
+lockfiles. The diff given is not changed.
 
 ### `routes(graph, id): Route[]`
 
