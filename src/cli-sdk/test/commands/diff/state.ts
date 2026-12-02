@@ -143,6 +143,7 @@ t.test('list', async t => {
     doc: { header: ['No changes.'], sections: [] },
   }
   t.equal(press('jG', initialState, {}, empty).cursor, 0)
+  t.equal(press('ajG', initialState, {}, empty).cursor, 0)
   t.strictSame(press('\r', initialState, {}, empty), initialState)
   t.strictSame(named({ backspace: true }), initialState)
   t.strictSame(press('x'), initialState, 'other characters')
@@ -157,6 +158,28 @@ t.test('folds', async t => {
   t.equal(all.all, true)
   t.strictSame(all.expanded, [], 'every fold is open already')
   t.equal(press('aa').all, false)
+
+  // the cursor stops on each member line of an open fold
+  const at = (s: State) => [s.cursor, s.member]
+  t.strictSame(at(press('j', open)), [1, 1])
+  t.strictSame(at(press('jjj', open)), [2, 0])
+  t.strictSame(at(press('jjjk', open)), [1, 2])
+  t.strictSame(at(press('G', open)), [6, 0])
+  t.strictSame(at(named({ pageDown: true }, open)), [2, 0])
+  t.strictSame(at(press('ajj')), [1, 1], 'with every fold open')
+  t.strictSame(at(press('ajja')), [1, 0])
+  const closed = press('jj\r', open)
+  t.strictSame(
+    at(closed),
+    [1, 0],
+    'Enter on a member closes its fold',
+  )
+  t.strictSame(closed.expanded, [])
+  t.strictSame(
+    at(press('x', { ...open, member: 5 })),
+    [1, 2],
+    'no further than the last member',
+  )
 
   // `--all` adds rows: the next document is shorter
   const long: ViewerInput = {
@@ -248,7 +271,7 @@ t.test('search', async t => {
     cursor: 0,
   })
 
-  const list = press('j\rj/x')
+  const list = press('j\rjjj/x')
   const back = named({ escape: true }, list)
   t.strictSame(back.stack, [{ name: 'list' }])
   t.equal(back.cursor, 2)
