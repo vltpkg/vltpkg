@@ -484,6 +484,62 @@ t.test('--audit with a package that has no report', async t => {
   t.equal(process.exitCode, 2, 'not known')
 })
 
+t.test('--audit with a filter lookup that has no report', async t => {
+  const { mod } = await withArchive(t)
+  project(t)
+  service(t, {}, ['ms@2.1.3'])
+  const r = await mod.command(
+    cli(t, [
+      'lockfile',
+      before,
+      after,
+      '--audit',
+      '--target=:malware',
+      '--exit-code',
+    ]),
+  )
+  t.strictSame(r.diff.advisories, {
+    status: 'partial',
+    checked: 0,
+    unchecked: [
+      {
+        name: 'ms',
+        version: '2.1.3',
+        side: 'head',
+        reason: 'unscanned',
+      },
+    ],
+    introduced: [],
+    fixed: [],
+    carried: 0,
+  })
+  t.equal(process.exitCode, 2, 'not known')
+})
+
+t.test('--audit and its filter lookup with no report', async t => {
+  const { mod } = await withArchive(t)
+  project(t)
+  service(t, { 'debug@4.3.4': [['CVE-3', 'medium']] }, [
+    'debug@4.3.7',
+  ])
+  const r = await mod.command(
+    cli(t, ['lockfile', before, after, '--audit', '--target=:cve']),
+  )
+  t.match(r.diff.advisories, {
+    status: 'partial',
+    checked: 1,
+    unchecked: [
+      {
+        name: 'debug',
+        version: '4.3.7',
+        side: 'head',
+        reason: 'unscanned',
+      },
+    ],
+  })
+  t.equal(r.diff.advisories?.unchecked.length, 1, 'listed once')
+})
+
 t.test('the registries of whoever runs the command', async t => {
   const { mod } = await withArchive(t)
   project(t)

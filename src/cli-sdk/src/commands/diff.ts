@@ -4,7 +4,11 @@ import {
   lockfileDiff,
   narrowLockfileDiff,
 } from '@vltpkg/graph'
-import type { Graph, LockfileDiff } from '@vltpkg/graph'
+import type {
+  Graph,
+  LockfileDiff,
+  LockfileDiffTypes,
+} from '@vltpkg/graph'
 import { defaultRegistries } from '@vltpkg/spec'
 import { isErrorWithCause } from '@vltpkg/types'
 import { commandUsage } from '../config/usage.ts'
@@ -16,6 +20,7 @@ import { lazyView } from '../view.ts'
 import type { Views } from '../view.ts'
 import {
   auditLockfileDiff,
+  byUnchecked,
   lookupAdvisories,
 } from './diff/advisories.ts'
 import { escapeUntrusted, jsonUntrusted } from './diff/escape.ts'
@@ -27,6 +32,8 @@ import {
 import { resolveSides, sideLabel } from './diff/sources.ts'
 import type { Side } from './diff/sources.ts'
 import { lockfileDiffText } from './diff/text.ts'
+
+type Advisories = LockfileDiffTypes.Advisories
 
 export const usage: CommandUsage = () =>
   commandUsage({
@@ -191,10 +198,13 @@ export const command: CommandFn<DiffResult> = async conf => {
     : whole
   const advisories =
     flags.audit === true ?
-      await auditLockfileDiff(narrowed, graphs, {
-        registries,
-        timeout: 5_000,
-      })
+      withFilterLookup(
+        await auditLockfileDiff(narrowed, graphs, {
+          registries,
+          timeout: 5_000,
+        }),
+        found?.advisories,
+      )
     : found?.advisories
   const diff = advisories ? { ...narrowed, advisories } : narrowed
   // `run()` set 2 for a failure before this; under a filter, what the
@@ -207,6 +217,29 @@ export const command: CommandFn<DiffResult> = async conf => {
       : 0
   }
   return { diff, ...graphs }
+}
+
+/**
+ * The audit, with the packages the filter's lookup found no report
+ * for: a security selector could not match them, so the answer is not
+ * known.
+ */
+const withFilterLookup = (
+  audit: Advisories,
+  filter?: Advisories,
+): Advisories => {
+  if (filter?.status !== 'partial') return audit
+  const unchecked = new Map(
+    [
+      ...audit.unchecked,
+      ...filter.unchecked.filter(u => u.reason === 'unscanned'),
+    ].map(u => [JSON.stringify(u), u]),
+  )
+  return {
+    ...audit,
+    status: audit.status === 'complete' ? 'partial' : audit.status,
+    unchecked: [...unchecked.values()].sort(byUnchecked),
+  }
 }
 
 /**
