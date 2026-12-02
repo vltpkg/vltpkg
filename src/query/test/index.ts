@@ -564,6 +564,56 @@ t.test('malformed query syntax', async t => {
   )
 })
 
+t.test('strict search', async t => {
+  const graph = getSimpleGraph()
+  const query = new Query({
+    nodes: new Set(graph.nodes.values()),
+    edges: graph.edges,
+    importers: graph.importers,
+    securityArchive: undefined,
+  })
+  const names = async (q: string, strict?: boolean) =>
+    (await query.search(q, { ...mockSearchOptions, strict })).nodes
+      .map(n => n.name)
+      .sort()
+
+  // loose by default: an unknown part matches nothing
+  t.strictSame(await names(':is(:nope)'), [])
+  t.strictSame(await names('#a, :nope'), ['a'])
+  t.strictSame(await names(':is(#a, :nope)'), ['a'])
+
+  // the loose results above are cached, strict still rejects
+  for (const q of [
+    ':nope',
+    ':is(:nope)',
+    ':not(:is(#a, :nope))',
+    ':has(> :nope)',
+    '#a, :nope',
+  ]) {
+    await t.rejects(
+      names(q, true),
+      {
+        message: 'Unsupported pseudo-class: :nope',
+        cause: { code: 'EQUERY', found: ':nope' },
+      },
+      q,
+    )
+  }
+  await t.rejects(names(':is(:prdo)', true), {
+    cause: { code: 'EQUERY', found: ':prdo', wanted: ':prod' },
+  })
+
+  for (const q of [
+    ':is(:prod, :not(:dev))',
+    ':semver(^1.0.0)',
+    ':attr(scripts, [test])',
+  ]) {
+    const strict = await names(q, true)
+    t.not(strict.length, 0, `${q} matches`)
+    t.strictSame(strict, await names(q), q)
+  }
+})
+
 t.test('cancellable search', async t => {
   const graph = getSingleWorkspaceGraph()
   const query = new Query({
