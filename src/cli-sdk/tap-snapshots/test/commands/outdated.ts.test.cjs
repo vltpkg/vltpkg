@@ -886,3 +886,60 @@ Run \`vlt update\` to pick up 1 in-range update.
 exports[`test/commands/outdated.ts > TAP > views > human view with nothing outdated 1`] = `
 All dependencies are up to date.
 `
+
+exports[`test/commands/outdated.ts > TAP > views > markdown > markdown view of the full report 1`] = `
+my-project@1.0.0: 16 outdated (8 major, 5 minor, 1 patch, 1 prerelease, 1 missing)
+
+|Package|Current|Wanted|Latest|Type|Dependent|Why|
+|---|---|---|---|---|---|---|
+|baz|1.0.0|1.1.0|1.1.0|prod|my-project|minor|
+|cat|1.0.0|1.0.0|2.0.0|prod|a|major|
+|cat|1.0.0|1.0.0|2.0.0|prod|my-project|major|
+|foo|1.0.0|1.2.0|2.0.0|prod|a|major, wanted fixes 1 serious alert, latest fixes 1 serious alert, latest adds 1 serious alert, latest score 30 (from 90), latest needs node >=99|
+|foo|1.0.0|1.2.0|2.0.0|prod|my-project|major, wanted fixes 1 serious alert, latest fixes 1 serious alert, latest adds 1 serious alert, latest score 30 (from 90), latest needs node >=99, latest needs react@^19.0.0|
+|foo-two|1.0.0|1.2.0|2.0.0|prod|my-project|major, wanted fixes 1 serious alert, latest fixes 1 serious alert, latest adds 1 serious alert, latest score 30 (from 90), latest needs node >=99, latest needs react@^19.0.0|
+|gone|1.0.0|1.1.0|9.9.9|prod|my-project|major|
+|missing|missing|1.0.0|1.0.0|prod|my-project||
+|notag|1.0.0|1.5.0|1.5.0|prod|my-project|minor|
+|patchy|1.0.0|1.0.1|1.0.1|prod|my-project|patch|
+|pinned|1.0.0|1.0.0|1.1.0|dev|my-project|minor, deprecated|
+|pre|2.0.0-beta.1|2.0.0|2.0.0|prod|my-project|prerelease|
+|tagged|1.0.0|1.1.0|1.0.0|prod|my-project|minor|
+|tool|1.0.0|1.0.0|2.0.0|prod|a|major|
+|tool|1.0.0|1.0.0|2.0.0|prod|my-project|major|
+|unsat|1.0.0|missing|1.5.0|prod|my-project|minor|
+
+next: \`vlt update\` to pick up 10 in-range updates
+next: \`vlt install\` to install 1 missing dependency
+next: \`vlt install foo@^2.0.0 --workspace=packages/a\` to move to latest (1 major version: read the changelog first)
+next: \`vlt install foo@^2.0.0 foo-two@npm:foo@^2.0.0 gone@^9.9.9 unsat@^1.5.0\` to move to latest (3 major versions: read the changelog first)
+next: \`vlt install pinned@^1.1.0 --save-dev\` to move to latest
+next: set the catalog entry for cat in vlt.json to ^2.0.0
+next: set the "tools" catalog entry for tool in vlt.json to ^2.0.0
+`
+
+exports[`test/commands/outdated.ts > TAP > views > markdown > markdown view of transitive dependencies 1`] = `
+my-project@1.0.0: 2 outdated (2 major)
+
+|Package|Current|Wanted|Latest|Type|Dependent|Why|
+|---|---|---|---|---|---|---|
+|lodash|1.0.0|1.0.0|2.0.0|prod|bar@1.0.0|major, held by foo@1.0.0|
+|lodash|1.0.0|1.0.0|2.0.0|prod|foo@1.0.0|major, held by bar@1.0.0|
+`
+
+exports[`test/commands/outdated.ts > TAP > views > markdown > markdown view of unsafe text 1`] = `
+my-project@1.0.0: 7 outdated (7 major)
+
+|Package|Current|Wanted|Latest|Type|Dependent|Why|
+|---|---|---|---|---|---|---|
+|\`red\\|next: x\`|1.0.0|1.2.0|\`next: x\`|prod|b next: x|major, held by c\\| next: x|
+|a b|1.0.0|1.2.0|2.0.0|prod|my-project|major|
+|a b|1.0.0|1.2.0|2.0.0|prod|my-project|major|
+|\`\`a\`b\`\`|1.0.0|1.2.0|2.0.0|prod|my-project|major|
+|cat|1.0.0|1.2.0|2.0.0|prod|my-project|major|
+|foo|1.0.0|1.2.0|2.0.0|prod|my-project|major|
+|foo|1.0.0|1.2.0|2.0.0|prod|my-project|major|
+
+next: \`vlt update\` to pick up 7 in-range updates
+next: change the range of 6 dependencies by hand; the name or the path has characters that are not put in a command
+`
