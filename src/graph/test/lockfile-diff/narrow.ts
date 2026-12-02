@@ -20,23 +20,24 @@ const fixtures = resolve(
   '../fixtures/lockfile-diff',
 )
 
-/** the diff of two fixtures, and the graphs it was made from */
-const load = (a: string, b: string) => {
-  const side = (path: string) => {
-    const data = JSON.parse(
-      readFileSync(resolve(fixtures, path), 'utf8'),
-    ) as LockfileData
-    return {
-      data,
-      graph: loadStandalone(data, { projectRoot: fixtures }),
-    }
-  }
-  const base = side(a)
-  const head = side(b)
+const fixture = (path: string) =>
+  JSON.parse(
+    readFileSync(resolve(fixtures, path), 'utf8'),
+  ) as LockfileData
+
+/** the diff of two lockfiles, and the graphs it was made from */
+const load = (a: string, b: string | LockfileData) => {
+  const side = (data: LockfileData) => ({
+    data,
+    graph: loadStandalone(data, { projectRoot: fixtures }),
+  })
+  const base = side(fixture(a))
+  const head = side(typeof b === 'string' ? fixture(b) : b)
+  const arg = typeof b === 'string' ? b : ''
   return {
     diff: lockfileDiff(base, head, {
       base: { kind: 'file', arg: a, path: a, absent: false },
-      head: { kind: 'file', arg: b, path: b, absent: false },
+      head: { kind: 'file', arg, path: arg, absent: false },
     }),
     graphs: { base: base.graph, head: head.graph },
   }
@@ -85,7 +86,6 @@ const check = (
     'unclassified',
     'inconsistencies',
     'options',
-    'devOnly',
   ] as const) {
     t.strictSame(narrowed[key], diff[key], `${key} of the whole diff`)
   }
@@ -142,6 +142,11 @@ t.test('a target keeps the package entries it selected', async t => {
   t.strictSame(both.sets, diff.sets)
   check(t, diff, both)
   t.strictSame(diff, given, 'the diff given is not changed')
+  t.strictSame(
+    narrowLockfileDiff(both, graphs, { selected: yargs }).filter,
+    { kept: 1, of: 1, head: 1, totals: both.filter?.totals },
+    'a diff narrowed again gets a filter of its own',
+  )
 
   const onBase = narrowLockfileDiff(diff, graphs, {
     target: '#yargs',
@@ -438,7 +443,63 @@ t.test('a content change keeps its selected members', async t => {
   t.strictSame(nothing.content, [])
 })
 
+t.test('dev-only versions are those selected', async t => {
+  const result = load(
+    'prod-to-dev/before.json',
+    'prod-to-dev/after.json',
+  )
+  t.equal(result.diff.devOnly?.head?.length, 6)
+  const { diff, graphs } = result
+  t.strictSame(
+    narrowLockfileDiff(diff, graphs, {
+      selected: named('chalk')(result),
+    }).devOnly,
+    { head: [{ name: 'chalk', version: '4.1.2' }] },
+  )
+  t.notOk(
+    'devOnly' in
+      narrowLockfileDiff(diff, graphs, {
+        selected: { base: none, head: none },
+      }),
+  )
+})
+
 t.test('selecting every node keeps the whole diff', async t => {
+  const whole = (
+    a: string,
+    b: string | LockfileData,
+    name: string,
+  ) => {
+    const { diff, graphs } = load(a, b)
+    const all = narrowLockfileDiff(diff, graphs, {
+      selected: every(graphs),
+    })
+    t.match(
+      all.filter,
+      {
+        kept: diff.packages.length,
+        of: diff.packages.length,
+        totals: {
+          added: diff.totals.added,
+          removed: diff.totals.removed,
+          changed: diff.totals.changed,
+        },
+      },
+      name,
+    )
+    check(t, diff, all)
+    const bare = structuredClone(all)
+    delete bare.filter
+    for (const e of [
+      ...bare.packages,
+      ...bare.dependencies,
+      ...bare.workspaces,
+      ...bare.content,
+    ]) {
+      delete e.matched
+    }
+    t.equal(JSON.stringify(bare), JSON.stringify(diff), name)
+  }
   for (const [a, b] of [
     showcase,
     ['workspaces/before.json', 'workspaces/ws-depends-on-ws.json'],
@@ -458,35 +519,20 @@ t.test('selecting every node keeps the whole diff', async t => {
     ],
     ['modifiers/before.json', 'modifiers/after.json'],
     ['vltpkg-5a05caac1/before.json', 'vltpkg-5a05caac1/after.json'],
+    ['prod-to-dev/before.json', 'prod-to-dev/after.json'],
   ] as const) {
-    const { diff, graphs } = load(a, b)
-    const all = narrowLockfileDiff(diff, graphs, {
-      selected: every(graphs),
-    })
-    t.match(
-      all.filter,
-      {
-        kept: diff.packages.length,
-        of: diff.packages.length,
-        totals: {
-          added: diff.totals.added,
-          removed: diff.totals.removed,
-          changed: diff.totals.changed,
-        },
-      },
-      b,
-    )
-    check(t, diff, all)
-    const bare = structuredClone(all)
-    delete bare.filter
-    for (const e of [
-      ...bare.packages,
-      ...bare.dependencies,
-      ...bare.workspaces,
-      ...bare.content,
-    ]) {
-      delete e.matched
-    }
-    t.equal(JSON.stringify(bare), JSON.stringify(diff), b)
+    whole(a, b, b)
   }
+
+  // a git dependency locked to another commit at the same id: no
+  // version entry names either commit
+  const id = 'git~github_cnpm+abbrev-js~v4.0.0'
+  const pinned = fixture('gitdep/gitdep-added.json')
+  pinned.nodes[id] = [
+    0,
+    'abbrev',
+    null,
+    'https://codeload.github.com/npm/abbrev-js/legacy.tar.gz/0123456789abcdef0123456789abcdef01234567',
+  ]
+  whole('gitdep/gitdep-added.json', pinned, 'a git commit at one id')
 })
