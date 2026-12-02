@@ -415,12 +415,14 @@ jobs:
       - publish
     if: needs.publish.result == 'success'
     permissions:
-      contents: read
+      # attaches the packages to the GitHub release
+      contents: write
       # assumes the vltpkg-release-linux-packages role in AWS
       id-token: write
     env:
       DRY_RUN: ${{ needs.pre-check.outputs.dry-run == 'true' }}
       BUCKET: pkg-vlt-io
+      TAG: ${{ needs.publish.outputs.version }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -488,6 +490,19 @@ jobs:
       - name: Upload Repository
         if: env.DRY_RUN != 'true'
         run: ./infra/linux-packages/publish.sh repo "$BUCKET"
+
+      # the copies in the repository: the signed RPM, and on a rerun the
+      # packages published first
+      - name: Attach Packages to the GitHub Release
+        if: env.DRY_RUN != 'true'
+        run: |
+          version="${TAG#v}"
+          version="${version/-/\~}"
+          gh release upload "$TAG" --clobber \
+            "repo/deb/pool/main/v/vlt/vlt_${version}_all.deb" \
+            "repo/rpm/vlt-${version}-1.noarch.rpm"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   publish-vlt-registry:
     name: Publish to vlt Registry
