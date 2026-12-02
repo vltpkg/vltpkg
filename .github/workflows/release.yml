@@ -445,7 +445,7 @@ jobs:
           cd infra/cli && ../../scripts/bins/vlt pack
 
       - name: Install Packaging Tools
-        run: sudo apt-get install -y -qq rpm createrepo-c
+        run: sudo apt-get install -y -qq apt-utils rpm createrepo-c
 
       - name: Build Packages
         run: |
