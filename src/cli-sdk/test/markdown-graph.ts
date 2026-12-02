@@ -27,13 +27,21 @@ const mainManifest = { name: 'my-project', version: '1.0.0' }
 const conf = (
   projectRoot = '/home/me/conf-project',
   manifest?: { name?: string; version?: string },
+  fields: { command?: string; get?: () => unknown } = {},
 ) =>
   ({
+    ...fields,
     options: {
       projectRoot,
       packageJson: { maybeRead: () => manifest },
     },
   }) as unknown as LoadedConfig
+
+/** the config of a command, `vlt ls` by default, with its `--scope` */
+const commandConf = (command = 'list', scope?: string) =>
+  conf(undefined, undefined, { command, get: () => scope })
+
+const DIRECT = "direct dependencies; `vlt query '*'` lists all"
 
 /** a result as `vlt query` gets it */
 const search = async (
@@ -121,28 +129,22 @@ const missing = (
 const plainGraph = (projectRoot = t.testdirName) =>
   new Graph({ ...specOptions, projectRoot, mainManifest })
 
-/** a project with the workspaces `a` and `b` */
-const monorepo = (t: Test) => {
+/** a project with the workspaces `names`, `a` and `b` by default */
+const monorepo = (t: Test, names = ['a', 'b']) => {
   t.teardown(() => unload())
   const projectRoot = t.testdir({
     'package.json': JSON.stringify(mainManifest),
     'vlt.json': JSON.stringify({
       workspaces: { packages: ['./packages/*'] },
     }),
-    packages: {
-      a: {
-        'package.json': JSON.stringify({
-          name: 'a',
-          version: '1.0.0',
-        }),
-      },
-      b: {
-        'package.json': JSON.stringify({
-          name: 'b',
-          version: '1.0.0',
-        }),
-      },
-    },
+    packages: Object.fromEntries(
+      names.map(name => [
+        name,
+        {
+          'package.json': JSON.stringify({ name, version: '1.0.0' }),
+        },
+      ]),
+    ),
   })
   t.chdir(projectRoot)
   unload()
@@ -154,12 +156,16 @@ const monorepo = (t: Test) => {
   })
   const ws = (name: string) =>
     [...graph.importers].find(n => n.name === name)!
-  return { graph, a: ws('a'), b: ws('b') }
+  return { graph, a: ws('a'), b: ws('b'), ws }
 }
 
 /** the lines inside the fence */
 const fenced = (out: string) =>
   out.slice(out.indexOf('```text\n') + 8, out.lastIndexOf('\n```'))
+
+/** the result of plain `vlt ls` */
+const lsResult = (graph: Graph) =>
+  search(graph, ':workspace, :project > *')
 
 t.test('rows', async t => {
   const { graph, a, b } = monorepo(t)
@@ -360,6 +366,179 @@ x@1.0.0 <- my-project (^1.0.0)
   )
 })
 
+t.test('forward', async t => {
+  const { graph, a, b } = monorepo(t)
+  const root = graph.mainImporter
+  add(graph, root, 'x2', {
+    spec: 'npm:x@^2.0.0',
+    manifest: { name: 'x' },
+    version: '2.0.0',
+  })
+  const x = add(graph, root, 'x')
+  graph.addEdge(
+    'prod',
+    Spec.parse('x1', 'npm:x@^1.0.0', specOptions),
+    root,
+    x,
+  )
+  add(graph, root, 'ms', {
+    type: 'dev',
+    spec: '^2.0.0',
+    version: '2.1.3',
+  })
+  add(graph, add(graph, a, 'q'), 'leaf')
+  graph.addEdge(
+    'prod',
+    Spec.parse('b', 'workspace:*', specOptions),
+    a,
+    b,
+  )
+  const result = await lsResult(graph)
+
+  t.equal(
+    md(t, result, commandConf()),
+    `my-project@1.0.0: 4 packages and 2 workspaces, 8 edges
+${DIRECT}
+
+\`\`\`text
+my-project
+  a@1.0.0 (workspace)
+  b@1.0.0 [workspace packages/b] (workspace)
+  ms@2.1.3 (^2.0.0 dev)
+  x@1.0.0 (^1.0.0)
+  x@1.0.0 (x1@npm:x@^1.0.0)
+  x@2.0.0 (x2@npm:x@^2.0.0)
+a@1.0.0 at packages/a
+  b@1.0.0 [workspace packages/b] (workspace:*)
+  q@1.0.0 (^1.0.0)
+\`\`\``,
+    'dependencies under the importer that declares them',
+  )
+
+  const rows = md(t, result)
+  t.notMatch(rows, DIRECT, 'rows when not vlt ls')
+  t.match(rows, '\nq@1.0.0 <- a (^1.0.0)\n')
+  t.equal(
+    md(t, result, commandConf('query')),
+    rows,
+    'vlt query never lists forward',
+  )
+  t.equal(
+    md(t, result, commandConf('list', ':workspace')),
+    rows,
+    'nor does vlt ls --scope',
+  )
+  const named = graphMarkdownView(
+    await search(graph, '#q'),
+    commandConf(),
+    '#q',
+  )
+  checkMarkdown(t, named)
+  t.equal(fenced(named), 'q@1.0.0 <- a (^1.0.0)', 'nor vlt ls <name>')
+
+  const star = md(t, await search(graph, '*'), commandConf())
+  t.equal(star.split('\n')[1], DIRECT)
+  t.match(
+    star,
+    '\nleaf@1.0.0 <- q@1.0.0 (^1.0.0)\n',
+    'rows when an edge starts at a package',
+  )
+
+  t.equal(
+    md(
+      t,
+      { edges: [], nodes: [b], importers: new Set([b]) },
+      commandConf(),
+    ),
+    `my-project@1.0.0: 1 workspace, 0 edges
+${DIRECT}
+
+\`\`\`text
+b@1.0.0 [workspace packages/b] (+1 other dependent)
+\`\`\``,
+    'rows when a matched importer lists nothing',
+  )
+})
+
+t.test('forward with missing dependencies', async t => {
+  const graph = plainGraph()
+  const root = graph.mainImporter
+  const x = add(graph, root, 'x')
+  missing(graph, root, 'opt', 'optional')
+  missing(graph, root, 'peer', 'peer')
+  missing(graph, root, 'gone')
+  missing(graph, root, 'dev-gone', 'dev')
+
+  t.equal(
+    md(
+      t,
+      {
+        edges: [...root.edgesOut.values()],
+        nodes: [root, x],
+        importers: new Set([root]),
+      },
+      commandConf(),
+    ),
+    `my-project@1.0.0: 1 package and the project, 5 edges
+${DIRECT}
+2 optional or peer edges not installed (counted, not listed)
+2 dependencies missing, listed as (missing)
+
+\`\`\`text
+my-project@1.0.0
+  dev-gone (missing, ^1.0.0 dev)
+  gone (missing, ^1.0.0)
+  x@1.0.0 (^1.0.0)
+\`\`\``,
+    'a matched importer is named with its version',
+  )
+})
+
+t.test('forward when workspaces share dependencies', async t => {
+  const { graph, ws } = monorepo(t, ['a', 'b', 'c', 'x', 'y'])
+  const shared = add(graph, ws('a'), 'shared')
+  for (const app of ['a', 'b', 'c']) {
+    if (app !== 'a') {
+      graph.addEdge(
+        'prod',
+        Spec.parse('shared', '^1.0.0', specOptions),
+        ws(app),
+        shared,
+      )
+    }
+    for (const lib of ['x', 'y']) {
+      graph.addEdge(
+        'prod',
+        Spec.parse(lib, 'workspace:*', specOptions),
+        ws(app),
+        ws(lib),
+      )
+    }
+  }
+  const result = await lsResult(graph)
+  const forward = fenced(md(t, result, commandConf()))
+  t.ok(
+    forward.length > fenced(md(t, result)).length,
+    'longer than the rows',
+  )
+  const app = (name: string) => `${name}@1.0.0 at packages/${name}
+  shared@1.0.0 (^1.0.0)
+  x@1.0.0 [workspace packages/x] (workspace:*)
+  y@1.0.0 [workspace packages/y] (workspace:*)`
+  t.equal(
+    forward,
+    `my-project
+  a@1.0.0 (workspace)
+  b@1.0.0 (workspace)
+  c@1.0.0 (workspace)
+  x@1.0.0 [workspace packages/x] (workspace)
+  y@1.0.0 [workspace packages/y] (workspace)
+${app('a')}
+${app('b')}
+${app('c')}`,
+  )
+})
+
 t.test('paths', async t => {
   const hub = (n: number) => {
     const graph = plainGraph()
@@ -458,6 +637,29 @@ const runSuggested = async (
 }
 
 t.test('over the budget', async t => {
+  await t.test('rows instead of forward', async t => {
+    const { graph, ws } = monorepo(t, ['a', 'b', 'c'])
+    // 180 lines of over 100 characters forward, 60 rows
+    for (let i = 0; i < 60; i++) {
+      const p = add(graph, ws('a'), long(`p${i}`))
+      for (const app of ['b', 'c']) {
+        graph.addEdge(
+          'prod',
+          Spec.parse(p.name, '^1.0.0', specOptions),
+          ws(app),
+          p,
+        )
+      }
+    }
+    const out = md(t, await lsResult(graph), commandConf())
+    t.equal(out.split('\n')[1], DIRECT, 'still direct dependencies')
+    t.notMatch(out, ' at packages/')
+    t.match(
+      out,
+      `\n${long('p0')}@1.0.0 <- a (^1.0.0), b (^1.0.0), c (^1.0.0)\n`,
+    )
+  })
+
   await t.test('names only', async t => {
     const graph = plainGraph()
     const root = graph.mainImporter

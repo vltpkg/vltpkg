@@ -26,6 +26,7 @@ const NO_DEPENDENTS =
   "truncated: dependents omitted; `vlt query '#<name>'` lists who depends on one package"
 const NARROW =
   "narrow the query, eg `vlt query '[name^=a]'` (names that start with a), `vlt query ':root > *'` (direct dependencies)"
+const DIRECT_ONLY = "direct dependencies; `vlt query '*'` lists all"
 /** a result with more rows than this prints no `path:` lines */
 const MAX_PATH_ROWS = 10
 /** the rank of a dependent that is neither the project nor a workspace */
@@ -52,8 +53,13 @@ type Row = {
 
 /**
  * The `markdown` view of `vlt ls` and `vlt query`: a line of counts,
- * then one row per matched package with its dependents, in a `text`
- * fence. `query` is the query the user gave, if any.
+ * then the matched packages in a `text` fence. `query` is the query the
+ * user gave, if any.
+ *
+ * `vlt ls` with no names, `--target` or `--scope` lists each direct
+ * dependency under the project or workspace that declares it, unless
+ * that does not fit. Anything else is one row per matched package with
+ * its dependents.
  *
  * Over {@link MAX_DOC} characters it drops the paths, then the
  * dependents, then the last lines, and says so in `truncated:` lines.
@@ -63,6 +69,8 @@ export const graphMarkdownView = (
   conf: LoadedConfig,
   query?: string,
 ): string => {
+  const direct =
+    conf.command === 'list' && !query && !conf.get('scope')
   const { edges, nodes, absent } = selection(result)
   const rows = buildRows(edges, nodes)
   const matching =
@@ -84,6 +92,7 @@ export const graphMarkdownView = (
   const missing = rows.filter(r => !r.node).length
   const summary = [
     `${project}: ${matchedCounts(rows)}, ${count(edges.length, 'edge')}${matching}`,
+    direct ? DIRECT_ONLY : '',
     absent ?
       `${count(absent, 'optional or peer edge')} not installed (counted, not listed)`
     : '',
@@ -100,6 +109,11 @@ export const graphMarkdownView = (
       .filter(Boolean)
       .join('\n\n')
 
+  const forward = direct && importerRows(edges, nodes)
+  if (forward) {
+    const grouped = render([], forward)
+    if (grouped.length <= MAX_DOC) return grouped
+  }
   if (rows.length <= MAX_PATH_ROWS) {
     const traced = render(
       [],
@@ -272,6 +286,71 @@ const buildRows = (edges: EdgeLike[], nodes: NodeLike[]): Row[] => {
 }
 
 /**
+ * Each importer's dependencies indented under it: the project first,
+ * then its workspaces by directory, `name at dir`. An importer that is
+ * itself in the result is named `name@version`. Nothing when an edge
+ * starts at another package, or a matched importer lists nothing.
+ */
+const importerRows = (
+  edges: EdgeLike[],
+  nodes: NodeLike[],
+): string[] | undefined => {
+  const groups = new Map<NodeLike, EdgeLike[]>()
+  for (const edge of edges) {
+    if (!edge.from.importer) return undefined
+    // counted, not listed
+    if (!edge.to && !isRequired(edge)) continue
+    groups.set(edge.from, [...(groups.get(edge.from) ?? []), edge])
+  }
+  if (!nodes.every(n => groups.has(n))) return undefined
+
+  const matched = new Set([...nodes, ...edges.map(e => e.to)])
+  return [...groups]
+    .sort(
+      ([a], [b]) =>
+        Number(b.mainImporter) - Number(a.mainImporter) ||
+        compare(pathOf(a), pathOf(b)),
+    )
+    .flatMap(([importer, group]) => {
+      const name =
+        matched.has(importer) ?
+          nodeLabel(importer)
+        : nodeName(importer)
+      const children = group
+        .map(edge => {
+          const { to } = edge
+          const details = edgeDetails(edge)
+          if (!to) {
+            const name = clean(edge.name, { max: MAX_INLINE })
+            return {
+              name,
+              version: '',
+              text: `${name} (missing, ${details})`,
+            }
+          }
+          // an importer with a line of its own is not flagged
+          return {
+            name: nodeName(to),
+            version: clean(to.version),
+            text: `${nodeHead(to, groups.has(to))} (${details})`,
+          }
+        })
+        .sort(
+          (a, b) =>
+            compare(a.name, b.name) ||
+            compare(a.version, b.version) ||
+            compare(a.text, b.text),
+        )
+      return [
+        importer.mainImporter ? name : (
+          `${name} at ${pathOf(importer)}`
+        ),
+        ...children.map(c => `  ${c.text}`),
+      ]
+    })
+}
+
+/**
  * `head <- dependent (range type), ..., +N other dependents`, or
  * `head (+N other dependents)` when none is listed
  */
@@ -348,16 +427,22 @@ const nodeLabel = (node: NodeLike): string => {
   return `${prefix}${pkgId(nodeName(node), node.version)}`
 }
 
-/** `name@version [flags]`, the flags only when set */
-const nodeHead = (node: NodeLike): string => {
+/** a workspace's directory, from the project root */
+const pathOf = (node: NodeLike): string =>
+  clean(node.location, { max: MAX_INLINE })
+    .replaceAll('\\', '/')
+    .replace(/^\.\//, '')
+
+/**
+ * `name@version [flags]`, the flags only when set. `listed` leaves out
+ * the flag of an importer that has a line of its own.
+ */
+const nodeHead = (node: NodeLike, listed = false): string => {
   const [type] = splitDepID(node.id)
   const flags = [
-    node.mainImporter ? 'root'
-      // a workspace's directory, from the project root
-    : node.importer ?
-      `workspace ${clean(node.location, { max: MAX_INLINE })
-        .replaceAll('\\', '/')
-        .replace(/^\.\//, '')}`
+    node.importer && listed ? ''
+    : node.mainImporter ? 'root'
+    : node.importer ? `workspace ${pathOf(node)}`
     : type === 'registry' ? ''
     : type,
     node.manifest?.deprecated ? 'deprecated' : '',
@@ -367,22 +452,30 @@ const nodeHead = (node: NodeLike): string => {
 }
 
 /**
- * `label (range type)`: importers by name, other packages by
- * `name@version`. The type is left out for `prod`, and an alias prints
+ * `range type`: the type is left out for `prod`, and an alias prints
  * its whole spec, `alias@npm:name@range`.
  */
-const dependent = (edge: EdgeLike): Dependent => {
+const edgeDetails = (edge: EdgeLike): string => {
   const { from, to, name, spec, type } = edge
   const range = clean(spec.bareSpec, { max: MAX_INLINE })
   const what =
     to && to.name !== name ?
       `${clean(name, { max: MAX_INLINE })}@${range}`
     : range
-  const details =
+  return (
     // the project's virtual edge to each of its workspaces
     from.workspaces?.get(name) === edge ? 'workspace'
     : type === 'prod' ? what
     : `${what} ${type}`
+  )
+}
+
+/**
+ * `label (range type)`: importers by name, other packages by
+ * `name@version`.
+ */
+const dependent = (edge: EdgeLike): Dependent => {
+  const { from } = edge
   return {
     rank:
       from.mainImporter ? 0
@@ -390,6 +483,6 @@ const dependent = (edge: EdgeLike): Dependent => {
       : PACKAGE,
     name: nodeName(from),
     version: clean(from.version),
-    text: `${from.importer ? nodeName(from) : nodeLabel(from)} (${details})`,
+    text: `${from.importer ? nodeName(from) : nodeLabel(from)} (${edgeDetails(edge)})`,
   }
 }
