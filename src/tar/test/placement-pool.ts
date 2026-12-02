@@ -305,6 +305,7 @@ t.test('close before a ready is read lets the process exit', t => {
   )
   const { status, stderr } = spawnSync(process.execPath, [fixture], {
     encoding: 'utf8',
+    timeout: 30_000,
     env: {
       ...process.env,
       NODE_OPTIONS: '--no-warnings --experimental-strip-types',
