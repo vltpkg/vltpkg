@@ -8,6 +8,7 @@ import type {
   PackageReportData,
 } from '@vltpkg/security-archive'
 import type { NodeLike } from '@vltpkg/types'
+import { XDG } from '@vltpkg/xdg'
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import t from 'tap'
@@ -45,6 +46,8 @@ const packages = (g: Graph) =>
 const purl = (n: Node) => `pkg:npm/${n.name}@${n.version}`
 
 const mirror = 'https://registry.vlt.io/upstream/npm/'
+// the commit the lockfile locks `github:npm/abbrev-js#v4.0.0` to
+const abbrev = '1f9876814876b6a2b24d72639bd55a2c9ff2763d'
 // whoever runs the command: the built-in registries
 const registries = { npm: mirror, gh: 'https://npm.pkg.github.com' }
 
@@ -55,8 +58,10 @@ const load = async (t: Test) => {
     typeof import('../../../src/commands/diff/advisories.ts')
   >('../../../src/commands/diff/advisories.ts', {
     '@vltpkg/xdg': {
-      XDG: class {
-        cache = (path: string) => join(dir, path)
+      XDG: class extends XDG {
+        override cache(path = '') {
+          return join(dir, path)
+        }
       },
     },
   })
@@ -371,7 +376,7 @@ t.test('eligibility', async t => {
       {
         kind: 'git',
         name: 'github:npm/abbrev-js',
-        version: 'v4.0.0',
+        version: abbrev,
         ...reason('not-registry'),
       },
       {
@@ -407,7 +412,7 @@ t.test('nothing to ask about', async t => {
         {
           kind: 'git',
           name: 'github:npm/abbrev-js',
-          version: 'v4.0.0',
+          version: abbrev,
           side: 'head',
           reason: 'not-registry',
         },
@@ -604,6 +609,39 @@ t.test('every package of both sides', async t => {
       },
     ],
   )
+})
+
+t.test('one name@version under two registry ids', async t => {
+  const { lookupAdvisories } = await load(t)
+  const requests = service(t)
+  // `npm` on base, the public npm registry's url on head
+  const { graphs } = sides(
+    'scoped-registry-added/before.json',
+    'scoped-registry-added/after-relock.json',
+  )
+  const { archive, advisories } = await lookupAdvisories(
+    {
+      base: graphs.base.nodes.values(),
+      head: graphs.head.nodes.values(),
+    },
+    { registries },
+  )
+  t.strictSame(requests, [['pkg:npm/@types/minimist@1.2.5']])
+  t.strictSame(advisories, {
+    status: 'complete',
+    checked: 1,
+    unchecked: [],
+    introduced: [],
+    fixed: [],
+    carried: 0,
+  })
+  const ids = [graphs.base, graphs.head]
+    .flatMap(packages)
+    .map(n => n.id)
+  t.equal(new Set(ids).size, 2)
+  for (const id of ids) {
+    t.equal(archive.get(id)?.version, '1.2.5', `answers ${id}`)
+  }
 })
 
 t.test('alert types the default selector covers', async t => {

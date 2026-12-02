@@ -68,7 +68,7 @@ export type SecurityArchiveOptions = LRUCache.OptionsBase<
    * Defaults to `VLT_SECURITY_ARCHIVE_TIMEOUT` env or
    * {@link SecurityArchive.defaultTimeout}. Positive integers only,
    * other values are ignored. On timeout, missing packages are left
-   * unscanned and a warning is printed.
+   * unscanned and a warning is printed unless `quiet`.
    */
   timeout?: number
 }
