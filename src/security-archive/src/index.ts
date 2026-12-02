@@ -81,7 +81,8 @@ export type SecurityArchiveOptions = LRUCache.OptionsBase<
   timeout?: number
   /**
    * Print no warnings, for a caller that reports what went wrong
-   * itself, e.g. from {@link SecurityArchive.timedOut}.
+   * itself, e.g. from {@link SecurityArchive.timedOut}. Also skips
+   * the background refresh of expired entries, which are still served.
    */
   quiet?: boolean
 }
@@ -319,6 +320,7 @@ export class SecurityArchive
    * The process runs independently — the main process does not wait for it.
    */
   #spawnUpdateExpired(): void {
+    if (this.#quiet) return
     const expired: UpdateExpiredPayload['expired'] = []
     for (const depID of this.#expired) {
       const node = this.#nodesByID.get(baseDepID(depID))
