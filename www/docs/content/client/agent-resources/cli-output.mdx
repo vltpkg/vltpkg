@@ -52,7 +52,8 @@ When a program parses the output, use `--view=json`, which keeps every
 field.
 
 The view changes rendering only. Exit codes and prompts are the same
-as in the other views, and errors go to stderr.
+as in the other views, and errors go to stderr; a failed run of
+several scripts also prints its report on stdout.
 
 `vlt help <command> --view=agent` prints that command's usage and
 options as Markdown. `vlt help --view=agent` lists every command, one
