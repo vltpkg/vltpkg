@@ -34,7 +34,8 @@ const PAIRS: [string | null, string | null][] = [
   ['vltpkg-a56616c7b/before.json', null],
   ['workspaces/ws-depends-on-ws.json', null],
   ['workspaces/before.json', 'workspaces/ws-added.json'],
-  ['workspaces/ws-added.json', 'workspaces/ws-added-no-deps.json'],
+  // adding a workspace with no dependencies left the lockfile as it was
+  ['workspaces/ws-added.json', 'workspaces/ws-added.json'],
   ['workspaces/ws-renamed.json', 'workspaces/ws-moved.json'],
   ['workspaces/ws-moved.json', 'workspaces/ws-removed.json'],
   [

@@ -98,8 +98,9 @@ export type WorkspaceSlot = {
  * An importer on one side only, or a removed and an added importer
  * taken to be one workspace that moved. A move is `inferred`: the two
  * have the same dependencies, and no other removed or added importer
- * does. `name` is the importer's name when it has one (for a move,
- * when both sides agree on it). Sorted by `path`, a move by `to`.
+ * does. `name` is the importer's name when it has one other than the
+ * last segment of its path (for a move, when both sides agree on it).
+ * Sorted by `path`, a move by `to`.
  */
 export type WorkspaceChange =
   | {

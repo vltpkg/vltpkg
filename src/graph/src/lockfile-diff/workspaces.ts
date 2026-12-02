@@ -39,12 +39,13 @@ export const workspacesDiff = (
     if (!x || !y) continue
     removed.delete(x)
     added.delete(y)
+    const name = nameOf(y)
     res.push({
       change: 'moved',
       from: importerPath(x.id),
       to: importerPath(y.id),
       inferred: true,
-      ...(x.name === y.name ? nameOf(y) : undefined),
+      ...(name && name === nameOf(x) ? { name } : undefined),
       slots: slotsOf(y),
     })
   }
@@ -53,10 +54,11 @@ export const workspacesDiff = (
     ['added', added],
   ] as const) {
     for (const node of nodes) {
+      const name = nameOf(node)
       res.push({
         change,
         path: importerPath(node.id),
-        ...nameOf(node),
+        ...(name ? { name } : undefined),
         slots: slotsOf(node),
       })
     }
@@ -65,8 +67,20 @@ export const workspacesDiff = (
   return res.sort((a, b) => byCodeUnit(at(a), at(b)))
 }
 
-const nameOf = (node: Node) =>
-  node.name !== node.id ? { name: node.name } : undefined
+/**
+ * The importer's name, left out when it is the last segment of its
+ * path: what a graph loaded from a lockfile alone calls an importer
+ * nothing names.
+ */
+const nameOf = (node: Node) => {
+  const path = importerPath(node.id)
+  return (
+      node.name === node.id ||
+        node.name === path.slice(path.lastIndexOf('/') + 1)
+    ) ?
+      undefined
+    : node.name
+}
 
 const slotsOf = (node: Node): WorkspaceSlot[] =>
   [...node.edgesOut.values()]
