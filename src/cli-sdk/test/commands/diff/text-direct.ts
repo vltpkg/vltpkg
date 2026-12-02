@@ -1,4 +1,3 @@
-import { joinDepIDTuple } from '@vltpkg/dep-id'
 import { lockfile, lockfileDiff } from '@vltpkg/graph'
 import type {
   LockfileData,
@@ -345,6 +344,31 @@ t.test('stored flags that the edges contradict', async t => {
     'head lockfile: 1 package stored with the dev flag and reached without a dev dependency: chalk@4.1.2',
     'head lockfile: 1 package stored with the optional flag and reached without an optional dependency: supports-color@7.2.0',
   ])
+
+  // chalk back to dependencies, its stored dev flags left as they were
+  const stale = edited(
+    'prod-to-dev/after.json',
+    'prod-to-dev/after.json',
+    head => {
+      head.edges['file~_d chalk'] = 'prod 4.1.2 ~npm~chalk@4.1.2'
+    },
+  )
+  const names =
+    'ansi-styles@4.3.0, chalk@4.1.2, color-convert@2.0.1, color-name@1.1.4, has-flag@4.0.0, supports-color@7.2.0'
+  t.strictSame(lines(stale), [
+    '',
+    'Direct dependencies',
+    'chalk 4.1.2  dev → prod  root',
+    '',
+    'Also',
+    `6 packages no longer dev-only: ${names}`,
+  ])
+  t.ok(
+    lines(stale, true).includes(
+      `head lockfile: 6 packages stored with the dev flag and reached without a dev dependency: ${names}`,
+    ),
+    'the stored flags under --all',
+  )
 })
 
 t.test('rows of results the fixtures do not give', async t => {
@@ -468,17 +492,12 @@ t.test('rows of results the fixtures do not give', async t => {
   })
   result.packages.push(replaced('r', 'base'), replaced('s', 'head'))
   // more names than a line holds
-  result.content.push({
-    field: 'dev',
-    change: 'changed',
-    from: true,
-    to: false,
-    members: Array.from({ length: 12 }, (_, i) => ({
+  result.devOnly = {
+    base: Array.from({ length: 12 }, (_, i) => ({
       name: `d${i}`,
       version: '1.0.0',
-      id: joinDepIDTuple(['registry', '', `d${i}@1.0.0`]),
     })),
-  })
+  }
   t.matchSnapshot(text(result), 'folded')
   t.matchSnapshot(text(result, true), 'all')
 })
