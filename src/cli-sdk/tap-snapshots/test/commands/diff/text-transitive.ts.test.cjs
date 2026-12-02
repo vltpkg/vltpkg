@@ -53,15 +53,15 @@ Transitive
 Also
     artifacts of the 24 new versions:
       @esbuild/aix-ppc64@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-1SDgH6ZSPTlggy1yI6+Dbkiz8xzpHJEVAlF/AM1tHPLsf5STom9rwtjE4hKAF20FfXXNTFqEYXyJNWh1GiZedQ==  platform {"cpu":["ppc64"],"engines":{"node":">=12"},"os":["aix"]}  stored optional flag
-      @esbuild/android-arm64@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-c0uX9VAUBQ7dTDCjq+wdyGLowMdtR/GoC2U5IYk/7D1H1JYC0qseD7+11iMP2mRLN9RcCMRcjC4YMclCzGwS/A==  platform {"cpu":["arm64"],"engines":{"node":">=12"},"os":["android"]}  stored optional flag
       @esbuild/android-arm@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-vCPvzSjpPHEi1siZdlvAlsPxXl7WbOVUBBAowWug4rJHb68Ox8KualB+1ocNvT5fjv6wpkX6o/iEpbDrf68zcg==  platform {"cpu":["arm"],"engines":{"node":">=12"},"os":["android"]}  stored optional flag
+      @esbuild/android-arm64@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-c0uX9VAUBQ7dTDCjq+wdyGLowMdtR/GoC2U5IYk/7D1H1JYC0qseD7+11iMP2mRLN9RcCMRcjC4YMclCzGwS/A==  platform {"cpu":["arm64"],"engines":{"node":">=12"},"os":["android"]}  stored optional flag
       @esbuild/android-x64@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-D7aPRUUNHRBwHxzxRvp856rjUHRFW1SdQATKXH2hqA0kAZb1hKmi02OpYRacl0TxIGz/ZmXWlbZgjwWYaCakTA==  platform {"cpu":["x64"],"engines":{"node":">=12"},"os":["android"]}  stored optional flag
       @esbuild/darwin-arm64@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-DwqXqZyuk5AiWWf3UfLiRDJ5EDd49zg6O9wclZ7kUMv2WRFr4HKjXp/5t8JZ11QbQfUS6/cRCKGwYhtNAY88kQ==  platform {"cpu":["arm64"],"engines":{"node":">=12"},"os":["darwin"]}  stored optional flag
       @esbuild/darwin-x64@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-se/JjF8NlmKVG4kNIuyWMV/22ZaerB+qaSi5MdrXtd6R08kvs2qCN4C09miupktDitvh8jRFflwGFBQcxZRjbw==  platform {"cpu":["x64"],"engines":{"node":">=12"},"os":["darwin"]}  stored optional flag
       @esbuild/freebsd-arm64@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-5JcRxxRDUJLX8JXp/wcBCy3pENnCgBR9bN6JsY4OmhfUtIHe3ZW0mawA7+RDAcMLrMIZaf03NlQiX9DGyB8h4g==  platform {"cpu":["arm64"],"engines":{"node":">=12"},"os":["freebsd"]}  stored optional flag
       @esbuild/freebsd-x64@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-J95kNBj1zkbMXtHVH29bBriQygMXqoVQOQYA+ISs0/2l3T9/kj42ow2mpqerRBxDJnmkUDCaQT/dfNXWX/ZZCQ==  platform {"cpu":["x64"],"engines":{"node":">=12"},"os":["freebsd"]}  stored optional flag
-      @esbuild/linux-arm64@0.21.5  https://registry.vlt.io/upstream/npm/  .tar.br  (no integrity)  platform {"cpu":["arm64"],"engines":{"node":">=12"},"os":["linux"]}  stored optional flag
       @esbuild/linux-arm@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-bPb5AHZtbeNGjCKVZ9UGqGwo8EUu4cLq68E95A53KlxAPRmUyYv2D6F0uUI65XisGOL1hBP5mTronbgo+0bFcA==  platform {"cpu":["arm"],"engines":{"node":">=12"},"os":["linux"]}  stored optional flag
+      @esbuild/linux-arm64@0.21.5  https://registry.vlt.io/upstream/npm/  .tar.br  (no integrity)  platform {"cpu":["arm64"],"engines":{"node":">=12"},"os":["linux"]}  stored optional flag
       @esbuild/linux-ia32@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-YvjXDqLRqPDl2dvRODYmmhz4rPeVKYvppfGYKSNGdyZkA01046pLWyRKKI3ax8fbJoK5QbxblURkwK/MWY18Tg==  platform {"cpu":["ia32"],"engines":{"node":">=12"},"os":["linux"]}  stored optional flag
       @esbuild/linux-loong64@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-uHf1BmMG8qEvzdrzAqg2SIG/02+4/DHB6a9Kbya0XDvwDEKCoC8ZRWI5JJvNdUjtciBGFQ5PuBlpEOXQj+JQSg==  platform {"cpu":["loong64"],"engines":{"node":">=12"},"os":["linux"]}  stored optional flag
       @esbuild/linux-mips64el@0.21.5  https://registry.vlt.io/upstream/npm/  .tgz  sha512-IajOmO+KJK23bj52dFSNCMsz1QP1DqM6cwLUv3W1QwyxkyIWecfafnI555fvSGqEKwjMXVLokcV5ygHW5b3Jbg==  platform {"cpu":["mips64el"],"engines":{"node":">=12"},"os":["linux"]}  stored optional flag
@@ -158,15 +158,15 @@ Transitive
 Also
     artifacts of the 25 new versions:
       @esbuild/aix-ppc64@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-6VhYk1diRqrhBAqpJEdjASR/+WVRtfjpqKuNw11cLiaWpAT/Uu+nokB+UJnevzy/P9C/ty6AOe0dwueMrGh/iQ==  platform {"cpu":["ppc64"],"engines":{"node":">=18"},"os":["aix"]}  stored optional flag
-      @esbuild/android-arm64@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-xw50ipykXcLstLeWH7WRdQuysJqejuAGPd30vd1i5zSyKK3WE+ijzHmLKxdiCMtH1pHz78rOg0BKSYOSB/2Khw==  platform {"cpu":["arm64"],"engines":{"node":">=18"},"os":["android"]}  stored optional flag
       @esbuild/android-arm@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-uz6/tEy2IFm9RYOyvKl88zdzZfwEfKZmnX9Cj1BHjeSGNuGLuMD1kR8y5bteYmwqKm1tj8m4cb/aKEorr6fHWQ==  platform {"cpu":["arm"],"engines":{"node":">=18"},"os":["android"]}  stored optional flag
+      @esbuild/android-arm64@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-xw50ipykXcLstLeWH7WRdQuysJqejuAGPd30vd1i5zSyKK3WE+ijzHmLKxdiCMtH1pHz78rOg0BKSYOSB/2Khw==  platform {"cpu":["arm64"],"engines":{"node":">=18"},"os":["android"]}  stored optional flag
       @esbuild/android-x64@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-nlN9B69St9BwUoB+jkyU090bru8L0NA3yFvAd7k8dNsVH8bi9a8cUAUSEcEEgTp2z3dbEDGJGfP6VUnkQnlReg==  platform {"cpu":["x64"],"engines":{"node":">=18"},"os":["android"]}  stored optional flag
       @esbuild/darwin-arm64@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-YsS2e3Wtgnw7Wq53XXBLcV6JhRsEq8hkfg91ESVadIrzr9wO6jJDMZnCQbHm1Guc5t/CdDiFSSfWP58FNuvT3Q==  platform {"cpu":["arm64"],"engines":{"node":">=18"},"os":["darwin"]}  stored optional flag
       @esbuild/darwin-x64@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-aClqdgTDVPSEGgoCS8QDG37Gu8yc9lTHNAQlsztQ6ENetKEO//b8y31MMu2ZaPbn4kVsIABzVLXYLhCGekGDqw==  platform {"cpu":["x64"],"engines":{"node":">=18"},"os":["darwin"]}  stored optional flag
       @esbuild/freebsd-arm64@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-h1k6yS8/pN/NHlMl5+v4XPfikhJulk4G+tKGFIOwURBSFzE8bixw1ebjluLOjfwtLqY0kewfjLSrO6tN2MgIhA==  platform {"cpu":["arm64"],"engines":{"node":">=18"},"os":["freebsd"]}  stored optional flag
       @esbuild/freebsd-x64@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-lK1eJeyk1ZX8UklqFd/3A60UuZ/6UVfGT2LuGo3Wp4/z7eRTRYY+0xOu2kpClP+vMTi9wKOfXi2vjUpO1Ro76g==  platform {"cpu":["x64"],"engines":{"node":">=18"},"os":["freebsd"]}  stored optional flag
-      @esbuild/linux-arm64@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-/93bf2yxencYDnItMYV/v116zff6UyTjo4EtEQjUBeGiVpMmffDNUyD9UN2zV+V3LRV3/on4xdZ26NKzn6754g==  platform {"cpu":["arm64"],"engines":{"node":">=18"},"os":["linux"]}  stored optional flag
       @esbuild/linux-arm@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-CXXkzgn+dXAPs3WBwE+Kvnrf4WECwBdfjfeYHpMeVxWE0EceB6vhWGShs6wi0IYEqMSIzdOF1XjQ/Mkm5d7ZdQ==  platform {"cpu":["arm"],"engines":{"node":">=18"},"os":["linux"]}  stored optional flag
+      @esbuild/linux-arm64@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-/93bf2yxencYDnItMYV/v116zff6UyTjo4EtEQjUBeGiVpMmffDNUyD9UN2zV+V3LRV3/on4xdZ26NKzn6754g==  platform {"cpu":["arm64"],"engines":{"node":">=18"},"os":["linux"]}  stored optional flag
       @esbuild/linux-ia32@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-VTN4EuOHwXEkXzX5nTvVY4s7E/Krz7COC8xkftbbKRYAl96vPiUssGkeMELQMOnLOJ8k3BY1+ZY52tttZnHcXQ==  platform {"cpu":["ia32"],"engines":{"node":">=18"},"os":["linux"]}  stored optional flag
       @esbuild/linux-loong64@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-Vx09LzEoBa5zDnieH8LSMRToj7ir/Jeq0Gu6qJ/1GcBq9GkfoEAoXvLiW1U9J1qE/Y/Oyaq33w5p2ZWrNNHNEw==  platform {"cpu":["loong64"],"engines":{"node":">=18"},"os":["linux"]}  stored optional flag
       @esbuild/linux-mips64el@0.23.1  https://registry.vlt.io/upstream/npm/  .tgz  sha512-nrFzzMQ7W4WRLNUOU5dlWAqa6yVeI0P78WKGUo7lg2HShq/yx+UYkeNSE0SSfSure0SqgnsxPvmAUu/vu0E+3Q==  platform {"cpu":["mips64el"],"engines":{"node":">=18"},"os":["linux"]}  stored optional flag
@@ -568,9 +568,9 @@ Also
       @types/esrecurse@4.3.1  https://registry.npmjs.org/  .tgz  sha512-xJBAbDifo5hpffDBuHl0Y8ywswbiAp/Wi7Y/GtAgSlZyIABppyurxVueOPE8LUQOxdlgi6Zqce7uoEpqNTeiUw==  stored dev flag
       cacheable@2.5.0  https://registry.npmjs.org/  .tgz  sha512-60cyAOytib/OzBw1JNSoSV/boK1AtHryDIjvVBk7XbN4ugfkM3+Sry7fEjNgPMGgOjuaZPAp8ruZ0Cxafwyq9g==  stored dev flag
       comment-parser@1.4.6  https://registry.npmjs.org/  .tgz  sha512-ObxuY6vnbWTN6Od72xfwN9DbzC7Y2vv8u1Soi9ahRKL37gb6y1qk6/dgjs+3JWuXJHWvsg3BXIwzd/rkmAwavg==  stored dev flag
+      eslint@10.14.0  https://registry.npmjs.org/  .tgz  sha512-T0pNsxkb9IKmtQjhpK3d7nWOpFv+YHuMbTJnSVMoQblF0onvXfErrtp4V1jHtsQPan7dKaGVD0q1WCXnzMF31A==  bins {"eslint":"bin/eslint.js"}  stored dev flag
       eslint-plugin-jsdoc@62.9.0  https://registry.npmjs.org/  .tgz  sha512-PY7/X4jrVgoIDncUmITlUqK546Ltmx/Pd4Hdsu4CvSjryQZJI2mEV4vrdMufyTetMiZ5taNSqvK//BTgVUlNkA==  stored dev flag
       eslint-scope@9.1.2  https://registry.npmjs.org/  .tgz  sha512-xS90H51cKw0jltxmvmHy2Iai1LIqrfbw57b79w/J7MfvDfkIkFZ+kj6zC3BjtUwh150HsSSdxXZcsuv72miDFQ==  stored dev flag
-      eslint@10.14.0  https://registry.npmjs.org/  .tgz  sha512-T0pNsxkb9IKmtQjhpK3d7nWOpFv+YHuMbTJnSVMoQblF0onvXfErrtp4V1jHtsQPan7dKaGVD0q1WCXnzMF31A==  bins {"eslint":"bin/eslint.js"}  stored dev flag
       file-entry-cache@11.1.5  https://registry.npmjs.org/  .tgz  sha512-+PFTHITI08JIGhnNpGNI8T8inUpgZfk3GNEqfT9R2zZV2iFXg3CvqzSl/uEhs7TSGujYRELEANyDvS8Fj7+S7Q==  stored dev flag
       flat-cache@6.1.23  https://registry.npmjs.org/  .tgz  sha512-f++BY9pTk+983xK1FLzlLpmM0i0z+jHmx3QESGkURMXujQZz1k5wzwX6hjnQ8goaD0B+sYnDK1yZ6MTyZfUaqA==  stored dev flag
       hashery@1.5.1  https://registry.npmjs.org/  .tgz  sha512-iZyKG96/JwPz1N55vj2Ie2vXbhu440zfUfJvSwEqEbeLluk7NnapfGqa7LH0mOsnDxTF85Mx8/dyR6HfqcbmbQ==  stored dev flag
@@ -701,8 +701,8 @@ Also
       vscode-languageserver-types@3.18.0  https://registry.npmjs.org/  .tgz  sha512-8TsGPNMIMiiBdkORgRSvLjuiEIiAFtO+KssmYWxQ+uSVvlf7RjK8YKCOjPzZ+YA04jXEV7+7LvkSmHkhpNS99g==
       wrap-ansi@9.0.2  https://registry.npmjs.org/  .tgz  sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==  stored dev flag
       yaml@2.9.0  https://registry.npmjs.org/  .tgz  sha512-2AvhNX3mb8zd6Zy7INTtSpl1F15HW6Wnqj0srWlkKLcpYl/gMIMJiyuGq2KeI2YFxUPjdlB+3Lc10seMLtL4cA==  bins {"yaml":"bin.mjs"}
-      yargs-parser@22.0.0  https://registry.npmjs.org/  .tgz  sha512-rwu/ClNdSMpkSrUb+d6BRsSkLUq1fmfsY6TOpYzTwvwkg1/NRG85KBy3kq++A8LKQwX6lsu+aWad+2khvuXrqw==  stored dev flag
       yargs@18.1.0  https://registry.npmjs.org/  .tgz  sha512-2rAgRKu54VsHkqI0/tYkmluGXHD4KW7yZoycuqDQ15QOTnc2VVfy0nN/1eMhnQLO00A+dwtK20xuCnc1YGeUyg==  stored dev flag
+      yargs-parser@22.0.0  https://registry.npmjs.org/  .tgz  sha512-rwu/ClNdSMpkSrUb+d6BRsSkLUq1fmfsY6TOpYzTwvwkg1/NRG85KBy3kq++A8LKQwX6lsu+aWad+2khvuXrqw==  stored dev flag
     dependencies of the added and removed packages and instances:
       - color-convert@2.0.1  color-name ~1.1.4 → 1.1.4
       + vscode-languageserver-protocol@3.18.2  vscode-jsonrpc 9.0.1 → 9.0.1, vscode-languageserver-types 3.18.0 → 3.18.0

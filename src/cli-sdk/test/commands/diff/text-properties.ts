@@ -295,7 +295,7 @@ t.test('no ids, hashes, field names or project paths', async t => {
 t.test('control characters print as data', async t => {
   const bad = '\u{0}\u{7}\u{1b}[2J\u{9b}31m\u{202e}\u{200b}\r\n\u{7f}'
   const raw =
-    /[\u{0}-\u{8}\u{b}\u{c}\u{e}-\u{1f}\u{7f}-\u{9f}\u{ad}\u{61c}\u{180e}\u{200b}-\u{200f}\u{2028}-\u{202e}\u{2060}-\u{206f}\u{feff}\u{fff9}-\u{fffb}\u{ffff}\u{e0000}-\u{e0fff}]/u
+    /[\u{0}-\u{8}\u{b}-\u{1f}\u{7f}-\u{9f}\u{ad}\u{61c}\u{180e}\u{200b}-\u{200f}\u{2028}-\u{202e}\u{2060}-\u{206f}\u{feff}\u{fff9}-\u{fffb}\u{ffff}\u{e0000}-\u{e0fff}]/u
   let loaded = 0
   for (const { dir, base, head } of pairs) {
     const edited = structuredClone(head)
