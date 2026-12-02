@@ -568,7 +568,7 @@ t.test('document', async t => {
   )
   t.strictSame(
     lockfileDiffDocument(removed).sections.map(s => s.title),
-    ['Check first', 'Workspaces', 'Direct dependencies', 'Also'],
+    ['Check first', 'Workspaces', 'Direct dependencies'],
   )
   t.strictSame(
     lockfileDiffDocument({
@@ -583,7 +583,7 @@ t.test('document', async t => {
     lockfileDiffDocument({ ...removed, workspaces: [] }).sections.map(
       s => s.title,
     ),
-    ['Check first', 'Direct dependencies', 'Also'],
+    ['Check first', 'Direct dependencies'],
   )
 })
 

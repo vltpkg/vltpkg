@@ -34,6 +34,7 @@ import type {
   LockfileDiff,
   LockfileSide,
   PackageChange,
+  PackageRef,
   Side,
   SlotSide,
 } from './types.ts'
@@ -182,9 +183,40 @@ export const lockfileDiff = (
     workspaces,
     dependencies,
     content,
+    ...devOnlyOf(reached),
     packages,
   }
   return redactResult(result)
+}
+
+/**
+ * The versions that importers reach on both sides, and only through
+ * dev dependencies on one side, under that side.
+ */
+const devOnlyOf = (reached: { base: Reached; head: Reached }) => {
+  const versions = ({ graph, reach, prod }: Reached) => {
+    const res = new Map<string, { ref: PackageRef; prod: boolean }>()
+    for (const node of graph.nodes.values()) {
+      if (node.importer || !reach.get(node)) continue
+      const { kind, name, version } = identityOf(node)
+      const k = JSON.stringify([kind, name, version])
+      const v = res.get(k) ?? { ref: refOf(node), prod: false }
+      v.prod ||= prod.has(node)
+      res.set(k, v)
+    }
+    return res
+  }
+  const head = versions(reached.head)
+  const devOnly: { base?: PackageRef[]; head?: PackageRef[] } = {}
+  for (const [k, b] of [...versions(reached.base)].sort(([x], [y]) =>
+    byCodeUnit(x, y),
+  )) {
+    const h = head.get(k)
+    if (h && h.prod !== b.prod) {
+      ;(devOnly[b.prod ? 'head' : 'base'] ??= []).push(b.ref)
+    }
+  }
+  return devOnly.base || devOnly.head ? { devOnly } : undefined
 }
 
 const REGISTRY_SECTIONS = new Set([

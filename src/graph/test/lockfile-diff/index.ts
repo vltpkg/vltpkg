@@ -1002,7 +1002,8 @@ t.test('dev-only, and flags the edges contradict', async t => {
       [`${npm('same@1.0.0')} d3`]: `prod ^1 ${peer(3)}`,
     },
   } as unknown as LockfileData
-  const result = diff(t.testdir(), base, head)
+  const projectRoot = t.testdir()
+  const result = diff(projectRoot, base, head)
   t.strictSame(versionOf(result, 'tool', '1.0.0').devOnly, {
     head: true,
   })
@@ -1014,6 +1015,11 @@ t.test('dev-only, and flags the edges contradict', async t => {
   t.strictSame(versionOf(result, 'opt', '1.0.0').optionalOnly, {
     head: true,
   })
+  t.strictSame(
+    result.devOnly,
+    { base: [{ name: 'was', version: '1.0.0' }] },
+    'versions on both sides, reached on both',
+  )
   const flag = (
     name: string,
     found: 'dev' | 'optional',
@@ -1039,9 +1045,31 @@ t.test('dev-only, and flags the edges contradict', async t => {
 
   // chalk moved to devDependencies, with all it brings in
   const dev = diff(
-    t.testdir(),
+    projectRoot,
     fixture('prod-to-dev/before.json'),
     fixture('prod-to-dev/after.json'),
   )
   t.strictSame(dev.inconsistencies, [])
+  const chalk = [
+    'ansi-styles@4.3.0',
+    'chalk@4.1.2',
+    'color-convert@2.0.1',
+    'color-name@1.1.4',
+    'has-flag@4.0.0',
+    'supports-color@7.2.0',
+  ].map(spec => {
+    const [name = '', version = ''] = spec.split('@')
+    return { name, version }
+  })
+  t.strictSame(dev.devOnly, { head: chalk })
+
+  // chalk back to dependencies, its stored dev flags left as they were
+  const prod = fixture('prod-to-dev/after.json')
+  prod.edges['file~_d chalk'] = 'prod 4.1.2 ~npm~chalk@4.1.2'
+  t.strictSame(
+    diff(projectRoot, fixture('prod-to-dev/after.json'), prod)
+      .devOnly,
+    { base: chalk },
+    'whatever the stored flags say',
+  )
 })

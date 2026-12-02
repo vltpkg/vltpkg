@@ -91,10 +91,11 @@ const changeText = ({ name, from, to }: SlotChange) => {
     .filter(s => s !== undefined)
     .map(
       s =>
-        `${s.type} ${esc(s.spec)} ` +
-        (s.target ? `→ ${pkgText(s.target)}` : '(unresolved)'),
+        nameText(name, s.target) +
+        versionText(s.target) +
+        ` (${s.type} ${esc(s.spec)})`,
     )
-  return `${from ? '-' : '+'} ${esc(name)}  ${side}`
+  return `${from ? '-' : '+'} ${side}`
 }
 
 /** the bins of one list that the other does not have */
@@ -347,28 +348,9 @@ export const alsoSection = (
     )
   }
 
-  // dev-only as that side's edges say: a stored flag they contradict
-  // does not count
-  const key = ({ kind, name, version }: PackageRef) =>
-    JSON.stringify([kind, name, version])
-  const misflagged = new Set(
-    diff.inconsistencies.flatMap(i =>
-      i.kind === 'flag' && i.found === 'dev' ?
-        [`${i.side} ${key(i.package)}`]
-      : [],
-    ),
-  )
-  const now: string[] = []
-  const before: string[] = []
-  for (const c of diff.content) {
-    if (c.field !== 'dev') continue
-    const side = c.to === true ? 'head' : 'base'
-    for (const m of c.members) {
-      if (!misflagged.has(`${side} ${key(m)}`)) {
-        ;(side === 'head' ? now : before).push(refText(m))
-      }
-    }
-  }
+  // dev-only as each side's edges say, whatever the stored flags
+  const now = (diff.devOnly?.head ?? []).map(refText)
+  const before = (diff.devOnly?.base ?? []).map(refText)
   for (const p of diff.packages) {
     for (const { from, to } of p.replacements ?? []) {
       const was = p.versions?.find(v => v.version === from)?.devOnly
