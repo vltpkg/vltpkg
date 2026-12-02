@@ -44,6 +44,20 @@ const graph = lockfile.loadObject(
 )
 ```
 
+Load from lockfile data alone, e.g. the lockfile of another revision
+of the project. Nothing is read from `projectRoot`: importers and spec
+options come from the lockfile, importer manifests from the callback,
+and errors name the `side`.
+
+```ts
+const graph = lockfile.loadStandalone(lockfileData, {
+  projectRoot,
+  side: 'HEAD~1',
+  // path relative to projectRoot, `.` for the root
+  importerManifest: path => manifests.get(path),
+})
+```
+
 ### Saving
 
 ```ts
