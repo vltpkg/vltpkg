@@ -539,6 +539,29 @@ const server = createServer((req, res) => {
       res.setHeader('content-length', tgzAbbrev.byteLength)
       return res.end(tgzAbbrev)
     }
+    case '/labelled-404': {
+      const json = JSON.stringify({
+        name: 'labelled-404',
+        'dist-tags': { latest: '1.0.0' },
+        versions: {
+          '1.0.0': {
+            name: 'labelled-404',
+            version: '1.0.0',
+            dist: {
+              tarball: `${defaultRegistry}labelled-404/-/labelled-404-1.0.0.tgz`,
+            },
+          },
+        },
+      })
+      res.setHeader('content-type', 'application/json')
+      res.setHeader('content-length', json.length)
+      return res.end(json)
+    }
+    case '/labelled-404/-/labelled-404-1.0.0.tgz': {
+      res.statusCode = 404
+      res.setHeader('integrity', `sha512-${'0'.repeat(86)}==`)
+      return res.end('not found')
+    }
     case '/no-integrity/-/no-integrity-1.0.0.tgz': {
       // Serve a valid tarball for a package with no dist.integrity
       res.setHeader('content-type', 'application/octet-stream')
@@ -5394,6 +5417,37 @@ t.test('tarballs labelled with a digest', async t => {
     t.equal(coalescedPackumentRequests, 1)
   })
 })
+
+t.test(
+  'a tarball with no expected integrity keeps no server-sent hash',
+  async t => {
+    const url = `${defaultRegistry}labelled-404/-/labelled-404-1.0.0.tgz`
+    for (const how of ['tarball', 'extract'] as const) {
+      t.test(how, async t => {
+        const track = drainer(t)
+        const dir = t.testdir()
+        const pi = track(
+          new PackageInfoClient({
+            ...options,
+            cache: `${dir}/cache`,
+          }),
+        )
+        const p: Promise<unknown> =
+          how === 'tarball' ?
+            pi.tarball('labelled-404@1.0.0')
+          : pi.extract('labelled-404@1.0.0', `${dir}/target`)
+        await t.rejects(p)
+        await pi.drain()
+        const rc = await pi.getRegistryClient()
+        const stored = CacheEntry.decode(
+          readFileSync(rc.cache.path(cacheKey('GET', new URL(url)))),
+        )
+        t.equal(stored.statusCode, 404, 'the 404 was cached')
+        t.equal(stored.integrity, undefined, 'without the label')
+      })
+    }
+  },
+)
 
 t.test('v2 packuments carry tarball basenames', async t => {
   const clients: PackageInfoClient[] = []

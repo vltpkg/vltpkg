@@ -842,6 +842,7 @@ export class PackageInfoClient {
 
         const fetchTarball = async (useCache?: false) => {
           const trustIntegrity =
+            !!r.integrity &&
             this.#trustedIntegrities.get(r.resolved) === r.integrity
 
           const fetched = span('tarball:fetch', { url: r.resolved })
@@ -1314,6 +1315,7 @@ export class PackageInfoClient {
 
         const fetchTarball = async (useCache?: false) => {
           const trustIntegrity =
+            !!integrity &&
             this.#trustedIntegrities.get(tarball) === integrity
 
           const response = await (
