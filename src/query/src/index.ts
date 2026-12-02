@@ -12,7 +12,11 @@ import {
 import { attribute } from './attribute.ts'
 import { combinator } from './combinator.ts'
 import { id } from './id.ts'
-import { pseudo, pseudoSelectorNames } from './pseudo.ts'
+import {
+  pseudo,
+  pseudoSelectorNames,
+  unsupportedPseudo,
+} from './pseudo.ts'
 import { queryError, selectorText } from './error.ts'
 import { ignoreInvalid } from './pseudo/helpers.ts'
 import {
@@ -52,10 +56,30 @@ export * from './types.ts'
 export type SearchOptions = {
   signal: AbortSignal
   scopeIDs?: DepID[]
+  /** throw on an unknown pseudo-class at any depth, not ignore it */
+  strict?: boolean
 }
 
 const noopFn = async (state: ParserState) => state
 const partPseudos = new Set<string>(partPseudoNames)
+// pseudo-classes taking selector args, all others take strings
+const selectorPseudos = new Set(['has', 'is', 'not'])
+
+/**
+ * Throws for a pseudo-class the query language does not know, in any
+ * selector of a list and in the selectors of `:is()`, `:not()` and
+ * `:has()`.
+ */
+const assertKnownPseudos = (node: PostcssNode): void => {
+  if (isPseudoNode(node)) {
+    const name = node.value.slice(1)
+    if (!pseudoSelectorNames.has(name)) throw unsupportedPseudo(node)
+    if (!selectorPseudos.has(name)) return
+  }
+  if (isPostcssNodeWithChildren(node)) {
+    for (const child of node.nodes) assertKnownPseudos(child)
+  }
+}
 
 /**
  * `.dev` and a bare `dev` are the two ways a css habit shows up in a
@@ -518,6 +542,7 @@ export class Query {
     {
       signal,
       scopeIDs = [joinDepIDTuple(['file', '.'])],
+      strict = false,
     }: SearchOptions,
   ): Promise<QueryResponse> {
     if (!query)
@@ -528,6 +553,9 @@ export class Query {
         comment: '',
         specificity: { idCounter: 0, commonCounter: 0 },
       }
+
+    // before the cache: a loose search may have cached this query
+    if (strict) assertKnownPseudos(parse(query, { loose: true }))
 
     const cachedResult = this.#cache.get(query)
     if (cachedResult) {

@@ -27,7 +27,8 @@ argument, that side with the working tree. A side is a git revision, \`:0\` to
 
     exit-code
       Exit with 1 when the lockfiles differ, 0 when they are the same, and 2 on
-      any failure. Only read from the command line.
+      any failure. With \`--scope\` or \`--target\`, 1 only when an entry kept
+      matched on the head lockfile. Only read from the command line.
 
       ​--exit-code
 
@@ -36,6 +37,19 @@ argument, that side with the working tree. A side is a git revision, \`:0\` to
       command line.
 
       ​--all
+
+    scope
+      Only the packages the query matches and everything they depend on, with
+      the workspaces among them. Only read from the command line.
+
+      ​--scope=<query>
+
+    target
+      Only the packages the query matches, not what they depend on. Queries run
+      on both lockfiles, so a package the diff removes matches on the base one.
+      Only read from the command line.
+
+      ​--target=<query>
 
     view
       Output format. tui opens an interactive viewer when given on the command

@@ -1,4 +1,8 @@
-import type { LockfileDiff, LockfileDiffTypes } from '@vltpkg/graph'
+import type {
+  Graph,
+  LockfileDiff,
+  LockfileDiffTypes,
+} from '@vltpkg/graph'
 import { styleText } from 'node:util'
 import { escapeUntrusted as esc } from './escape.ts'
 import {
@@ -7,10 +11,12 @@ import {
   peerVariants,
   placeText,
 } from './text-direct.ts'
+import { inFullSection } from './text-full.ts'
 import { allOnlyRows, transitiveSection } from './text-transitive.ts'
 
 type ContentField = LockfileDiffTypes.ContentField
 type ContentMember = LockfileDiffTypes.ContentMember
+type Filter = LockfileDiffTypes.Filter
 type PackageRef = LockfileDiffTypes.PackageRef
 type Side = LockfileDiffTypes.Side
 type Unclassified = LockfileDiffTypes.Unclassified
@@ -24,6 +30,8 @@ export type TextOptions = {
   color?: boolean
   /** wrap rows at spaces to this width; nothing wraps without it */
   columns?: number
+  /** the graphs of the two sides: `In full` needs their routes */
+  graphs?: { base: Graph; head: Graph }
 }
 
 /** One row of a section. */
@@ -50,6 +58,9 @@ export type TextDocument = {
 
 /** a fold names its members when it has this many or fewer */
 export const NAMES = 10
+
+/** a filter prints its packages in full when it kept this many or fewer */
+const IN_FULL = 5
 
 export const FIELD_WORDS: Record<ContentField, string> = {
   name: 'stored name',
@@ -106,11 +117,7 @@ const sideText = (s: Side) => {
 }
 
 /** npm's sentence, in npm's words */
-const sentence = ({
-  added,
-  removed,
-  changed,
-}: LockfileDiff['totals']) => {
+const sentence = ({ added, removed, changed }: Filter['totals']) => {
   const msg: string[] = []
   if (added) msg.push(`added ${plural(added, 'package')}`)
   if (removed) {
@@ -127,6 +134,13 @@ const sentence = ({
 const counts = (diff: LockfileDiff) => {
   const { totals, packages } = diff
   const { entries, importers } = totals
+  const records =
+    `${entries.base} → ${entries.head} lockfile entries, ` +
+    (importers.base === importers.head ?
+      plural(importers.head, 'workspace')
+    : `${importers.base} → ${importers.head} workspaces`)
+  // the rest is counted from the package entries, which a filter cuts
+  if (diff.filter) return records
   const other = packages.reduce(
     (n, p) => n + (p.replacements?.length ?? 0),
     0,
@@ -139,10 +153,7 @@ const counts = (diff: LockfileDiff) => {
     else fewer -= n
   }
   return (
-    `${entries.base} → ${entries.head} lockfile entries, ` +
-    (importers.base === importers.head ?
-      plural(importers.head, 'workspace')
-    : `${importers.base} → ${importers.head} workspaces`) +
+    records +
     (more ? `, ${plural(more, 'more peer variant')}` : '') +
     (fewer ? `, ${plural(fewer, 'fewer peer variant')}` : '') +
     (other && same ?
@@ -411,15 +422,30 @@ const workspaceRow = (w: WorkspaceChange): TextRow =>
  */
 export const lockfileDiffDocument = (
   diff: LockfileDiff,
-  { all = false }: TextOptions = {},
+  { all = false, graphs }: TextOptions = {},
 ): TextDocument => {
+  const { filter } = diff
   const header = [
-    `vlt-lock.json  ${sideText(diff.base)} → ${sideText(diff.head)}`,
+    `vlt-lock.json  ${sideText(diff.base)} → ${sideText(diff.head)}` +
+      (filter ? `  (${filterText(filter)})` : ''),
   ]
   if (!diff.differs) {
     return { header: [...header, 'No changes.'], sections: [] }
   }
-  header.push(sentence(diff.totals), counts(diff))
+  const kept =
+    diff.packages.length +
+    diff.dependencies.length +
+    diff.workspaces.length +
+    diff.content.length
+  header.push(
+    !filter ?
+      sentence(diff.totals)
+    : (kept ?
+        `filtered: ${sentence(filter.totals)}`
+      : 'filtered: nothing the diff changed matches') +
+        `  (unfiltered: ${sentence(diff.totals)})`,
+    counts(diff),
+  )
   const also = alsoSection(diff, { all })
   // shared, so `all` lists a set of workspaces on its first row only
   const where = placeText(diff, all)
@@ -430,8 +456,18 @@ export const lockfileDiffDocument = (
     transitiveSection(diff, { all }, where),
     { ...also, rows: [...also.rows, ...allOnlyRows(diff, { all })] },
   ]
+  // the few packages a filter kept, each with all there is to say
+  if (filter && graphs && diff.packages.length <= IN_FULL) {
+    sections.push(inFullSection(diff, diff.packages, graphs, { all }))
+  }
   return { header, sections: sections.filter(s => s.rows.length) }
 }
+
+const filterText = ({ scope, target, kept, of }: Filter) =>
+  [
+    ...(scope === undefined ? [] : [`--scope=${esc(scope)}`]),
+    ...(target === undefined ? [] : [`--target=${esc(target)}`]),
+  ].join(' ') + `: ${kept} of ${plural(of, 'changed package')}`
 
 /**
  * `lead` and `text`, broken at spaces of `text` to fit `columns`, the
