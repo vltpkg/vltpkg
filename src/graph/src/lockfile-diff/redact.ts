@@ -2,8 +2,13 @@ import { joinDepIDTuple, splitDepID } from '@vltpkg/dep-id'
 import type { DepIDTuple } from '@vltpkg/dep-id'
 import { redactUserinfo } from '../lockfile/format-options-change.ts'
 
-/** a url: a scheme, `://` and what a url can hold, up to a space */
-const URL_RUN = /[a-z][a-z0-9+.-]*:\/\/[^\s"<>\\^`{|}]*/gi
+/**
+ * a url: a scheme, `://` and what a url can hold, up to a space or
+ * the next url. A scheme of at most 32 characters keeps the search
+ * linear.
+ */
+const URL_RUN =
+  /[a-z][a-z0-9+.-]{0,31}:\/\/[^\s"<>\\^`{|}]*?(?=[a-z][a-z0-9+.-]{0,31}:\/\/|[\s"<>\\^`{|}]|$)/gi
 const QUERY_VALUE = /([?&][^=&#]*=)[^&#]*/g
 const USERINFO = /^([^:]*:\/\/)[^/?#\\]*@/
 
@@ -36,9 +41,10 @@ const redactID = (word: string) => {
     : word
 }
 
+// an id never holds a `/`: one can sit in a path
 const redactWord = (word: string) =>
   word.includes('://') ? redactUrls(word)
-  : word.includes('_c++') ? redactID(word)
+  : word.includes('_c++') ? word.split('/').map(redactID).join('/')
   : word
 
 const redactString = (s: string) =>
