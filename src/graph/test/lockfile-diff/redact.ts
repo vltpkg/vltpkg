@@ -36,6 +36,18 @@ t.test('urls', async t => {
     'https://***@h.example:99999/x',
     'a url that does not parse',
   )
+  t.equal(
+    redactResult(
+      'https://h.example/proxy/https://u:p@r.example/x.tgz',
+    ),
+    'https://h.example/proxy/https://***@r.example/x.tgz',
+    'a url inside a url',
+  )
+  t.equal(
+    redactResult('https://h1.example/x,https://u:p@h2.example/y'),
+    'https://h1.example/x,https://***@h2.example/y',
+    'a url right after another',
+  )
 })
 
 t.test('ids', async t => {
@@ -62,6 +74,27 @@ t.test('ids', async t => {
       'https://***@h.example/x.tgz',
     ])}`,
     'an edge value',
+  )
+  t.equal(
+    redactResult(
+      joinDepIDTuple([
+        'remote',
+        'https://h.example/proxy/https://u:p@r.example/x.tgz',
+      ]),
+    ),
+    joinDepIDTuple([
+      'remote',
+      'https://h.example/proxy/https://***@r.example/x.tgz',
+    ]),
+    'a url inside a url',
+  )
+  t.equal(
+    redactResult(`./node_modules/.vlt/${remote}/node_modules/x`),
+    `./node_modules/.vlt/${joinDepIDTuple([
+      'remote',
+      'https://***@h.example/x.tgz',
+    ])}/node_modules/x`,
+    'inside a path',
   )
 })
 
