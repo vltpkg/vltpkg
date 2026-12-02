@@ -208,6 +208,7 @@ export type Codes =
   | 'EQUERY'
   | 'EREQUEST'
   | 'ECONFIG'
+  | 'EDIFF'
   | 'ELOCKFILEVERSION'
   | 'EINVALIDNAME'
 
