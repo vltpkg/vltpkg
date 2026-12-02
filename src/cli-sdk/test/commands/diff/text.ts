@@ -20,6 +20,7 @@ import {
   lockfileDiffText,
 } from '../../../src/commands/diff/text.ts'
 
+type Advisory = LockfileDiffTypes.Advisory
 type Side = LockfileDiffTypes.Side
 type Nodes = Record<string, unknown[]>
 
@@ -457,6 +458,70 @@ t.test('rows of results the fixtures do not give', async t => {
   )
   t.matchSnapshot(lockfileDiffText(result), 'folded')
   t.matchSnapshot(lockfileDiffText(result, { all: true }), 'all')
+})
+
+t.test('advisories a version brings in', async t => {
+  const result = structuredClone(
+    pair('upgrade-patch/before.json', 'upgrade-patch/after.json'),
+  )
+  // severities as the lookup returns them: any word, or none
+  const advisory = (
+    ref: string,
+    severity: string | undefined,
+    id: string | undefined,
+    type = 'cve',
+  ): Advisory => {
+    const at = ref.lastIndexOf('@')
+    return {
+      name: ref.slice(0, at),
+      version: ref.slice(at + 1),
+      ...(id === undefined ? {} : { id }),
+      type,
+      severity: severity as Advisory['severity'],
+    }
+  }
+  result.advisories = {
+    status: 'complete',
+    checked: 6,
+    unchecked: [],
+    introduced: [
+      advisory('debug@4.3.7', undefined, undefined, 'obfuscatedFile'),
+      advisory('debug@4.3.7', 'critical', undefined, 'malware'),
+      advisory('debug@4.3.7', 'high', 'CVE-1'),
+      advisory('debug@4.3.7', 'low', 'CVE-2'),
+      advisory('debug@4.3.7', 'grave', 'CVE-3'),
+      advisory('debug@4.3.7', 'awful', 'CVE-4'),
+      advisory('debug@4.3.7', 'high', 'CVE-5'),
+      advisory('debug@4.3.7', 'medium', 'GHSA-1'),
+      advisory('ev\u{1b}[2Jil@1.0.0', 'high\u{7}', 'CVE-\u{202e}6'),
+      advisory('ms@2.1.3', 'high', 'CVE-7'),
+      advisory('new@1.0.0', 'low', 'CVE-8'),
+      advisory('new@1.0.0', 'low', 'CVE-9'),
+      advisory('one@1.0.0', 'medium', undefined, 'malware\u{0}'),
+    ],
+    fixed: [],
+    carried: 0,
+  }
+  result.unclassified.push({
+    kind: 'lockfile',
+    key: 'extra',
+    head: '1',
+  })
+  const text = lockfileDiffText(result)
+  const [, rows = ''] = /Check first\n(.*?)\n\n/s.exec(text) ?? []
+  t.strictSame(
+    rows.split('\n').map(line => line.trim()),
+    [
+      'unclassified lockfile extra  (none) → 1',
+      'debug 4.3.7  8 advisories that 4.3.4 does not have: critical malware; high CVE-1, CVE-5; medium GHSA-1; low CVE-2; awful CVE-4; grave CVE-3; obfuscatedFile',
+      'ev\\u{1b}[2Jil 1.0.0  1 advisory comes with it: high\\u{7} CVE-\\u{202e}6',
+      'ms 2.1.3  1 advisory that 2.1.2 does not have: high CVE-7',
+      'new 1.0.0  2 advisories come with it: low CVE-8, CVE-9',
+      'one 1.0.0  1 advisory comes with it: medium malware\\u{0}',
+    ],
+    'one row per package, after the other rows',
+  )
+  t.matchSnapshot(text)
 })
 
 t.test('header', async t => {
