@@ -103,7 +103,7 @@ export const findSelf = async (): Promise<Self | undefined> => {
     const script = process.argv[1] && (await real(process.argv[1]))
     if (!script || !samePath(target, script)) return
   }
-  const receipt = await readInstallReceipt(found)
+  const receipt = await readInstallReceipt(found, undefined, target)
   return {
     found,
     dir,

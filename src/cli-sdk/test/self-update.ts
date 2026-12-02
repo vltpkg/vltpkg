@@ -272,6 +272,24 @@ t.test('classify', async t => {
     t.strictSame(mod.receipts, [])
   })
 
+  t.test('Debian and Fedora packages', async t => {
+    const { g, self } = fixture(t)
+    for (const [method, run] of [
+      ['apt', 'sudo apt install --only-upgrade vlt'],
+      ['dnf', 'sudo dnf upgrade vlt'],
+    ] as const) {
+      const receipt = receiptOf(self.dir, { method })
+      const mod = await load(t, { self: { ...self, receipt } })
+      refused(
+        t,
+        await mod.selfUpdate(conf(g, ['vlt'])),
+        `vlt at ${prettyPath(self.dir)} was installed by ${method}. Run \`${run}\`.`,
+      )
+      t.equal(mod.spawned.length, 0)
+      t.strictSame(mod.receipts, [])
+    }
+  })
+
   t.test('homebrew', async t => {
     const { g, self, root } = fixture(t)
     t.intercept(process, 'env', {
@@ -1195,6 +1213,18 @@ t.test('refuseSelfUninstall', async t => {
     await done(npm.refuseSelfUninstall(c())),
     'vlt was installed by Homebrew. Run `brew uninstall vlt` to remove it.',
   )
+  for (const [method, run] of [
+    ['apt', 'sudo apt remove vlt'],
+    ['dnf', 'sudo dnf remove vlt'],
+  ] as const) {
+    const receipt = receiptOf(self.dir, { method })
+    const pkg = await load(t, { self: { ...self, receipt } })
+    refused(
+      t,
+      await done(pkg.refuseSelfUninstall(c())),
+      `vlt was installed by ${method}. Run \`${run}\` to remove it.`,
+    )
+  }
   const other = await load(t, { self: { ...self, standalone: true } })
   t.intercept(process, 'env', {
     value: { ...process.env, HOMEBREW_CELLAR: '' },
