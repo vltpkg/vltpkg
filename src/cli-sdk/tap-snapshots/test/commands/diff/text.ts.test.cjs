@@ -1,0 +1,303 @@
+/* IMPORTANT
+ * This snapshot file is auto-generated, but designed for humans.
+ * It should be checked into source control and tracked carefully.
+ * Re-generate by setting TAP_SNAPSHOT=1 and running tests.
+ * Make sure to inspect the output below.  Do not ignore changes!
+ */
+'use strict'
+exports[`test/commands/diff/text.ts > TAP > fixtures > a first lockfile 1`] = `
+vlt-lock.json  /dev/null (no lockfile) → ./first-lockfile.json
+added 6 packages
+0 → 6 lockfile entries, 0 → 1 workspaces
+
+Workspaces
+  + root  1 dependency: chalk 4.1.2
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > a git dependency locked to another commit 1`] = `
+vlt-lock.json  ./gitdep-added.json → ./gitdep-added.json
+changed 1 package
+1 → 1 lockfile entries, 1 workspace
+
+Check first
+    git github:npm/abbrev-js#v4.0.0  git commit  1f98768 → 7dad0ef
+    git github:npm/abbrev-js#v4.0.0  integrity replaced  sha512-JIxpwMbnj8XPsNXKo/nfokfO6e+oIHr5xHXrUJ1eHWVdbTsj+yBbKVrl40iW+AyX4OWQoLMFPp777Ws7i6CTsg== → sha512-C25dU/tOOQctivf9JwXqSUn/b7tulFyi3v675PzS731KlfEd3K/6V30kwkQCoihKb5NM6XyYoKzzyx2D4QM/Cw==
+    git github:npm/abbrev-js#v4.0.0  resolved  https://codeload.github.com/npm/abbrev-js/legacy.tar.gz/1f9876814876b6a2b24d72639bd55a2c9ff2763d → https://codeload.github.com/npm/abbrev-js/legacy.tar.gz/7dad0ef8d3f10af8ebd462c3853b73247b5c00d5
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > a modifier added 1`] = `
+vlt-lock.json  ./before.json → ./after.json
+changed 1 package
+3 → 3 lockfile entries, 1 workspace
+
+Check first
+    option modifiers: #supports-color (missing) → "7.1.0"
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > a registry moved 1`] = `
+vlt-lock.json  ./before.json → ./after-relock.json
+changed 2 packages
+2 → 2 lockfile entries, 1 workspace
+
+Check first
+    option registries: npm (missing) → "https://registry.npmjs.org/"  (2 packages moved with it)
+    artifact format  .tar.br → .tgz, integrity differs with it  2 of 2 lockfile entries: ansi-styles@4.3.0, chalk@4.1.2
+    registry url  https://registry.vlt.io/upstream/npm/ → https://registry.npmjs.org/  2 of 2 lockfile entries: ansi-styles@4.3.0, chalk@4.1.2
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > a registry moved, all 1`] = `
+vlt-lock.json  ./before.json → ./after-relock.json
+changed 2 packages
+2 → 2 lockfile entries, 1 workspace
+
+Check first
+    option registries: npm (missing) → "https://registry.npmjs.org/"  (2 packages moved with it)
+    artifact format  .tar.br → .tgz, integrity differs with it  2 of 2 lockfile entries: ansi-styles@4.3.0, chalk@4.1.2
+      ansi-styles@4.3.0  integrity sha512-Ks2iWE9HsTYJ1OOF+mZhIsvQgnE/c6qTmGCVEhbms+p3bcDqKA6QH8W7x29aO29LN6yRPhygKerYlvz5XwtsXg== → sha512-zbB9rCJAT1rbjiVDb2hqKFHNYLxgtk8NURxZ3IZwD3F6NtxbXZQCnnSi1Lkx+IDohdPlFp222wVALIheZJQSEg==
+      chalk@4.1.2  integrity sha512-h93UASIeCWTn7ymEiL1nAjMwVLecDSwL7ggIiIo5DsSAr8nbkQ0Fm0UCbRHrvHNkUasH5M/GvTZRs3EsV/g0GQ== → sha512-oKnbhFyRIXpUuez8iBMmyEa4nbj4IOQyuhc/wy9kY7/WVPcwIO9VA668Pu8RkO7+0G76SLROeyw9CpQ061i4mA==
+    registry url  https://registry.vlt.io/upstream/npm/ → https://registry.npmjs.org/  2 of 2 lockfile entries: ansi-styles@4.3.0, chalk@4.1.2
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > a scoped registry added 1`] = `
+vlt-lock.json  ./before.json → ./after-relock.json
+changed 1 package
+1 → 1 lockfile entries, 1 workspace
+
+Check first
+    option scoped-registries: @types (missing) → "https://registry.npmjs.org/"  (1 package moved with it)
+    @types/minimist@1.2.5  artifact format  .tar.br → .tgz, integrity differs with it
+    @types/minimist@1.2.5  registry url  https://registry.vlt.io/upstream/npm/ → https://registry.npmjs.org/
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > a scoped registry added, all 1`] = `
+vlt-lock.json  ./before.json → ./after-relock.json
+changed 1 package
+1 → 1 lockfile entries, 1 workspace
+
+Check first
+    option scoped-registries: @types (missing) → "https://registry.npmjs.org/"  (1 package moved with it)
+    @types/minimist@1.2.5  artifact format  .tar.br → .tgz, integrity differs with it
+      @types/minimist@1.2.5  integrity sha512-50oogd6qF/QPhxlYMGAKx3otQGIHrgXTK5uRzL1hexYPXo704QmotR52qzpinzRiZFbr2ABbquODLi835fCqWQ== → sha512-hov8bUuiLiyFPGyFPE1lwWhmzYbirOXQNNo40+y3zow8aFVTeyn3VWL0VFFfdNddA8S4Vf0Tc062rzyNr7Paag==
+    @types/minimist@1.2.5  registry url  https://registry.vlt.io/upstream/npm/ → https://registry.npmjs.org/
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > a workspace added 1`] = `
+vlt-lock.json  ./before.json → ./ws-added.json
+added 1 package
+2 → 3 lockfile entries, 3 → 4 workspaces
+
+Workspaces
+  + packages/c  1 dependency: mri 1.2.0
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > a workspace added on locked dependencies 1`] = `
+vlt-lock.json  ./before.json → ./ws-added-existing-deps.json
+no packages added, removed or changed
+2 → 2 lockfile entries, 3 → 4 workspaces
+
+Workspaces
+  + packages/e  2 dependencies: minimist 1.2.8, ms 2.1.3
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > a workspace moved 1`] = `
+vlt-lock.json  ./ws-renamed.json → ./ws-moved.json
+no packages added, removed or changed
+3 → 3 lockfile entries, 4 workspaces
+
+Workspaces
+    packages/c → libs/c  moved (inferred from its dependencies)
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > a workspace removed 1`] = `
+vlt-lock.json  ./ws-moved.json → ./ws-removed.json
+removed 1 package
+3 → 2 lockfile entries, 4 → 3 workspaces
+
+Workspaces
+  - libs/c  1 dependency: mri 1.2.0
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > an integrity replaced by hand 1`] = `
+vlt-lock.json  ./after.json → ./after.json
+changed 1 package
+2 → 2 lockfile entries, 1 workspace
+
+Check first
+    debug@4.3.7  integrity replaced  sha512-uPp5DdMDW4y+Y/UOKkISSUpDJk+Wswqw8c+lfT/+M7wyW1/kmYy6Hzskf7xpBselkKn7/poC7w+n8zf2pKgEQQ== → sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > catalog entries added and changed 1`] = `
+vlt-lock.json  ./before.json → ./unused-entry-added.json
+changed 1 package
+2 → 2 lockfile entries, 1 workspace
+
+Check first
+    option catalog: mri (missing) → "1.2.0"
+    option catalog: ms "2.1.2" → "2.1.3"
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > file and remote packages added 1`] = `
+vlt-lock.json  ./before.json → ./after.json
+added 4 packages
+1 → 5 lockfile entries, 1 workspace
+
+Check first
+    option registries: acme (missing) → "https://***@npm.example.com/"
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > nothing changed 1`] = `
+vlt-lock.json  ./lockfile.json → ./lockfile.json
+No changes.
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > vltpkg 5a05caac1: nine workspaces removed 1`] = `
+vlt-lock.json  5a05caac1~1 (1ff29f9) → 5a05caa
+removed 1 package, and changed 2 packages
+3 → 2 lockfile entries, 12 → 3 workspaces
+
+Check first
+    integrity  removed  2 of 2 lockfile entries: @eslint/js@9.39.3, @types/node@22.19.11
+
+Workspaces
+  - infra/cli-compiled           1 dependency: @vltpkg/infra-build (workspace infra/build) (dev)
+  - infra/cli-darwin-arm64       1 dependency: @vltpkg/infra-build (workspace infra/build) (dev)
+  - infra/cli-darwin-x64         1 dependency: @vltpkg/infra-build (workspace infra/build) (dev)
+  - infra/cli-linux-arm64        1 dependency: @vltpkg/infra-build (workspace infra/build) (dev)
+  - infra/cli-linux-x64          1 dependency: @vltpkg/infra-build (workspace infra/build) (dev)
+  - infra/cli-win32-x64          1 dependency: @vltpkg/infra-build (workspace infra/build) (dev)
+  - src/gui (@vltpkg/gui)        1 dependency: @eslint/js 9.39.3 (dev)
+  - src/server (@vltpkg/server)  2 dependencies: @types/mime-types 3.0.1 (dev), @vltpkg/gui (workspace src/gui)
+  - src/vsr                      2 dependencies: @types/node 22.19.11 (dev), @vltpkg/gui (workspace src/gui) (dev)
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > vltpkg 5efc8dbac: a registry migration 1`] = `
+vlt-lock.json  5efc8dbac~1 (31c46e3) → 5efc8db
+changed 1 package
+1 → 1 lockfile entries, 1 workspace
+
+Check first
+    option registries: npm "https://registry.npmjs.org/" → (removed)  (1 package moved with it)
+    option registry: "https://registry.npmjs.org/" → "https://registry.vlt.io/upstream/npm/"  (1 package moved with it)
+    semver@7.8.5  registry url  https://registry.npmjs.org/ → https://registry.vlt.io/upstream/npm/
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > vltpkg a56616c7b: a workspace added 1`] = `
+vlt-lock.json  a56616c7b~1 (1fed73c) → a56616c
+no packages added, removed or changed
+10 → 10 lockfile entries, 4 → 5 workspaces
+
+Workspaces
+  + src/project (@vltpkg/project)  10 dependencies: @eslint/js 9.39.5 (dev), @types/node 22.20.1 (dev), eslint 9.39.5 (dev), path-scurry 2.0.2, prettier 3.9.6 (dev), promise-call-limit 3.0.2, tap 21.8.0 (dev), typedoc 0.27.9 (dev), typescript 5.7.3 (dev), typescript-eslint 8.67.0 (dev)
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > vltpkg f274da884..e771c55ea: stored-only 1`] = `
+vlt-lock.json  f274da8 → e771c55
+no packages added, removed or changed
+26 → 26 lockfile entries, 45 workspaces
+`
+
+exports[`test/commands/diff/text.ts > TAP > fixtures > vltpkg f9956d13 1`] = `
+vlt-lock.json  f9956d13~1 (18d8636) → f9956d1
+added 6 packages, removed 4 packages, and changed 13 packages
+80 → 82 lockfile entries, 2 workspaces
+`
+
+exports[`test/commands/diff/text.ts > TAP > layout > a cell wraps with a hanging indent 1`] = `
+vlt-lock.json  ./before.json →
+  ./after.json
+changed 2 packages
+2 → 2 lockfile entries, 1 workspace
+
+Workspaces
+  + a  no dependencies
+  + packages/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+      no dependencies
+`
+
+exports[`test/commands/diff/text.ts > TAP > layout > wrapped to 40 columns 1`] = `
+vlt-lock.json  ./after.json →
+  ./after.json
+changed 1 package
+2 → 2 lockfile entries, 1 workspace
+
+Check first
+    debug@4.3.7  integrity replaced
+      sha512-uPp5DdMDW4y+Y/UOKkISSUpDJk+Wswqw8c+lfT/+M7wyW1/kmYy6Hzskf7xpBselkKn7/poC7w+n8zf2pKgEQQ==
+      →
+      sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
+`
+
+exports[`test/commands/diff/text.ts > TAP > rows of results the fixtures do not give > all 1`] = `
+vlt-lock.json  ./before.json → ./after.json
+changed 2 packages
+2 → 40 lockfile entries, 1 workspace
+
+Check first
+    unclassified lockfile extra  (none) → 1
+    unclassified tuple ~npm~ms@2.1.3  2 differences
+      padding  null → (none), slot 11  a → b
+    p0@1.0.0  bins  added {"p":"p.js"}
+    flags  0 → 8  11 of 40 lockfile entries
+      p0@1.0.0, p1@1.0.0, p2@1.0.0, p3@1.0.0, p4@1.0.0, p5@1.0.0, p6@1.0.0, p7@1.0.0, p8@1.0.0, p9@1.0.0, p10@1.0.0
+    p0@1.0.0  integrity  removed (was sha512-one==)
+    p0@1.0.0  location  ./a → ./b
+    p1@1.0.0  location  ./c → ./d
+    types target  added  11 of 40 lockfile entries
+      p0@1.0.0, p1@1.0.0, p2@1.0.0, p3@1.0.0, p4@1.0.0, p5@1.0.0, p6@1.0.0, p7@1.0.0, p8@1.0.0, p9@1.0.0, p10@1.0.0
+
+Workspaces
+  + packages/none (@x/none)              no dependencies
+  - packages/old                         3 dependencies: a (unresolved) (peer), b (c@1.0.0), d (git github:x/d#aaaaaaa) (optional)
+    packages/from → packages/to (@x/to)  moved (inferred from its dependencies)
+`
+
+exports[`test/commands/diff/text.ts > TAP > rows of results the fixtures do not give > folded 1`] = `
+vlt-lock.json  ./before.json → ./after.json
+changed 2 packages
+2 → 40 lockfile entries, 1 workspace
+
+Check first
+    unclassified lockfile extra  (none) → 1
+    unclassified tuple ~npm~ms@2.1.3  2 differences (--all lists them)
+    p0@1.0.0  bins  added {"p":"p.js"}
+    flags  0 → 8  11 of 40 lockfile entries (--all lists them)
+    p0@1.0.0  integrity  removed (was sha512-one==)
+    p0@1.0.0  location  ./a → ./b
+    p1@1.0.0  location  ./c → ./d
+    types target  added  11 of 40 lockfile entries (--all lists them)
+
+Workspaces
+  + packages/none (@x/none)              no dependencies
+  - packages/old                         3 dependencies: a (unresolved) (peer), b (c@1.0.0), d (git github:x/d#aaaaaaa) (optional)
+    packages/from → packages/to (@x/to)  moved (inferred from its dependencies)
+`
+
+exports[`test/commands/diff/text.ts > TAP > text from a lockfile, a ref or a path prints as data > must match snapshot 1`] = `
+vlt-lock.json  ./a\\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f}.json → topic\\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f} (fffffff)
+added 1 package, and changed 1 package
+2 → 3 lockfile entries, 1 → 2 workspaces
+
+Check first
+    unclassified tuple ~npm~ms@2.1.3 slot 11  \\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f} → (none)
+    option catalog: ms\\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f} (missing) → "^2\\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f}"
+    debug@4.3.7  integrity replaced  sha512-uPp5DdMDW4y+Y/UOKkISSUpDJk+Wswqw8c+lfT/+M7wyW1/kmYy6Hzskf7xpBselkKn7/poC7w+n8zf2pKgEQQ== → sha512-\\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f}
+    debug@4.3.7  stored name  debug → debug\\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f}
+    head lockfile: debug@4.3.7 is stored under the name "debug\\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f}"
+    url https://registry.vlt.io/upstream/npm/ev%C2%9B%E2%80%AE%E2%80%8Bil/-/ev%C2%9B%E2%80%AE%E2%80%8Bil-1.0.0.tgz is not where its registry serves it  1 of 1 new versions: ev\\u{9b}\\u{202e}\\u{200b}il@1.0.0
+
+Workspaces
+  + packages/w\\u{9b}\\u{202e}\\u{200b}  1 dependency: ev\\u{9b}\\u{202e}\\u{200b}il 1.0.0
+`
+
+exports[`test/commands/diff/text.ts > TAP > versions new on head that need a look > must match snapshot 1`] = `
+vlt-lock.json  ./before.json → ./after.json
+added 7 packages
+1 → 8 lockfile entries, 1 workspace
+
+Check first
+    head lockfile: color-convert@2.0.1 is stored under the name "colour-convert"
+    no integrity  2 of 7 new versions: chalk@4.1.2, color-name@1.1.4
+    unknown flag bits in stored flags 12  2 of 7 new versions: has-flag@4.0.0, supports-color@7.2.0
+    unknown flag bits in stored flags 8  1 of 7 new versions: git github:npm/abbrev-js#v4.0.0
+    url https://mirror.example/ansi-styles-4.3.0.tgz is not where its registry serves it  1 of 7 new versions: ansi-styles@4.3.0
+`
