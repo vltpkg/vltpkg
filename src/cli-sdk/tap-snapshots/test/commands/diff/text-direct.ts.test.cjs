@@ -178,7 +178,7 @@ exports[`test/commands/diff/text-direct.ts > TAP > fixtures > peer-set-rekey-sin
 Direct dependencies
     react 17.0.2 → 18.2.0  major, prod, spec 17.0.2 → 18.2.0  root  -1 package
       now the peer of use-sync-external-store 1.2.0
-      - object-assign  prod ^4.1.1 → object-assign 4.1.1
+      - object-assign 4.1.1 (prod ^4.1.1)
 `
 
 exports[`test/commands/diff/text-direct.ts > TAP > fixtures > peer-set-rekey-workspaces: after to split 1`] = `
@@ -431,7 +431,7 @@ Direct dependencies
       now the peer of p0 1.0.0, p1 1.0.0, p10 1.0.0, p11 1.0.0, p2 1.0.0, p3 1.0.0, p4 1.0.0, p5 1.0.0, p6 1.0.0, p7 1.0.0, p8 1.0.0, p9 1.0.0
       a (prod → optional)  (unresolved) → a 1.0.0
       b (prod → dev)
-      + c  peer ^1 (unresolved)
+      + c (unresolved) (peer ^1)
 
 Also
     1 package with more or fewer peer variants: zustand@4.5.5 (-1)

@@ -182,9 +182,6 @@ Workspaces
 
 Direct dependencies
   - @vltpkg/server (workspace src/server)  prod, spec workspace:*  src/cli-sdk
-
-Also
-    1 package no longer dev-only: @types/node@22.19.11
 `
 
 exports[`test/commands/diff/text.ts > TAP > fixtures > vltpkg 5efc8dbac: a registry migration 1`] = `

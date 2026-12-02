@@ -515,6 +515,13 @@ export type LockfileDiff = {
    * version, say differently, grouped by cause
    */
   content: ContentChange[]
+  /**
+   * The versions (`name@version`) that importers reach on both sides,
+   * and only through dev dependencies on one side, under that side
+   * (`head`: now dev-only), whatever the stored flags say. Sorted by
+   * kind, name, then version.
+   */
+  devOnly?: { base?: PackageRef[]; head?: PackageRef[] }
   /** the packages with versions that came, went, moved or re-keyed */
   packages: PackageChange[]
 }
