@@ -1,0 +1,119 @@
+import { resolve } from 'node:path'
+import t from 'tap'
+import type { Test } from 'tap'
+import { allVariants, runVariant, Variants } from './fixtures/run.ts'
+import type { Variant } from '@vltpkg/infra-build'
+import type { SharedCommandOptions } from './fixtures/run.ts'
+
+type Output = Parameters<
+  NonNullable<SharedCommandOptions['onOutput']>
+>[0]
+
+// 28 rows; the last one folds 9 packages
+const pair = resolve(
+  import.meta.dirname,
+  '../../../src/graph/test/fixtures/lockfile-diff/vltpkg-f9956d13',
+)
+const args = [
+  'diff',
+  'lockfile',
+  resolve(pair, 'before.json'),
+  resolve(pair, 'after.json'),
+  '--view=tui',
+]
+
+/**
+ * The viewer in a pseudo-terminal of 80x24. Each step waits for its
+ * text in what was printed since the step before, then acts; a run
+ * that stops on a step is killed. Keys wait for the frame of a first
+ * `j`: from then on the terminal is in raw mode, and Ctrl+C is a key.
+ */
+const viewer = (
+  t: Test,
+  variant: Variant,
+  ...steps: [string, (o: Output) => void][]
+) => {
+  let from = 0
+  let timer: NodeJS.Timeout | undefined
+  return runVariant(Variants[variant], t, args, {
+    tty: true,
+    project: { 'vlt.json': '{}' },
+    onOutput: o => {
+      timer ??= setTimeout(() => o.kill('SIGKILL'), 60_000).unref()
+      const [step] = steps
+      if (!step || !o.output.slice(from).includes(step[0])) return
+      steps.shift()
+      from = o.output.length
+      if (!steps.length) clearTimeout(timer)
+      step[1](o)
+    },
+  })
+}
+
+const count = (text: string, part: string) =>
+  text.split(part).length - 1
+
+t.test(
+  'vlt diff lockfile --view=tui',
+  { skip: process.platform === 'win32' },
+  async t => {
+    for (const variant of allVariants) {
+      t.test(variant, async t => {
+        t.test('keys, a resize and q', async t => {
+          const { status, raw } = await viewer(
+            t,
+            variant,
+            [' 1/28', o => o.write('j')],
+            [' 2/28', o => o.write('jjjjj')],
+            // the keys of one read all count
+            [' 7/28', o => o.write('G')],
+            [' 28/28', o => o.write('k')],
+            [' 27/28', o => o.write('j\r')],
+            ['ajv-i18n@4.2.0', o => o.resize(80, 12)],
+            [' 28/28', o => o.resize(60, 12)],
+            [' 28/28', o => o.write('q')],
+          )
+          t.equal(status, 0)
+          t.equal(
+            count(raw.output, '\u001b[3J'),
+            0,
+            'scrollback kept',
+          )
+          t.equal(
+            count(raw.output, '\u001b[?1049l'),
+            1,
+            'screen left',
+          )
+        })
+
+        t.test('SIGTERM', async t => {
+          const { signal, raw } = await viewer(t, variant, [
+            ' 1/28',
+            o => o.kill('SIGTERM'),
+          ])
+          t.equal(signal, '15')
+          t.equal(
+            count(raw.output, '\u001b[3J'),
+            0,
+            'scrollback kept',
+          )
+          t.equal(
+            count(raw.output, '\u001b[?1049l'),
+            1,
+            'screen left',
+          )
+        })
+
+        t.test('Ctrl+C', async t => {
+          const { status } = await viewer(
+            t,
+            variant,
+            [' 1/28', o => o.write('j')],
+            [' 2/28', o => o.write('\u0003')],
+          )
+          t.equal(status, 130)
+        })
+      })
+    }
+  },
+)

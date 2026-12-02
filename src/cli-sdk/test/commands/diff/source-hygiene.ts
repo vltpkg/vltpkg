@@ -14,6 +14,7 @@ const roots = [
   'src/cli-sdk/src/commands/diff.ts',
   'src/cli-sdk/test/commands/diff',
   'src/cli-sdk/test/commands/diff.ts',
+  'infra/smoke-test/test/diff-viewer.ts',
 ]
 
 // TAB, LF and CR are allowed

@@ -786,6 +786,8 @@ export const definition = j
                       coding agents to read. Supported by every command;
                       use \`json\` when the output has to be parsed.
                     - agent: Alias for \`markdown\`.
+                    - tui: An interactive viewer. (Only \`vlt diff
+                      lockfile\`, and only from the command line.)
 
                     If the requested view format is not supported for the
                     current command, or if no option is provided, then it
@@ -802,6 +804,7 @@ export const definition = j
         'silent',
         'markdown',
         'agent',
+        'tui',
       ] as const,
     },
   })

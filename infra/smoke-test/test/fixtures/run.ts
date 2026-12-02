@@ -80,6 +80,8 @@ export type SharedCommandOptions = {
       kill: (signal?: NodeJS.Signals) => void
       /** to stdin, eg to answer a prompt; one per spawn */
       write: (data: string) => void
+      /** the size of the terminal; only with `tty` */
+      resize: (columns: number, rows: number) => void
     },
   ) => void
 }
@@ -216,6 +218,7 @@ const spawnCommand = async (
               proc.kill(s)
             }
             const write = (d: string) => proc.write(d)
+            const resize = (c: number, r: number) => proc.resize(c, r)
             proc.onData(data => {
               // node-pty does not allow for separating stdout and stderr so we have
               // to treat all data as both stdout and stderr. This means we can't
@@ -229,7 +232,7 @@ const spawnCommand = async (
                 'TTY',
                 stripVTControlCharacters(ansiToAnsi(data)),
               )
-              onOutput?.({ ...outputs, kill, write })
+              onOutput?.({ ...outputs, kill, write, resize })
             })
             proc.onExit(({ exitCode, signal }) =>
               res({
@@ -256,19 +259,20 @@ const spawnCommand = async (
       const write = (d: string) => {
         proc.stdin.write(d)
       }
+      const resize = () => {}
       proc.stdout.on('data', d => {
         const chunk = `${d.toString()}`
         outputs.stdout += chunk
         outputs.output += chunk
         debugLog?.('STDOUT', chunk)
-        onOutput?.({ ...outputs, kill, write })
+        onOutput?.({ ...outputs, kill, write, resize })
       })
       proc.stderr.on('data', d => {
         const chunk = `${d.toString()}`
         outputs.stderr += chunk
         outputs.output += chunk
         debugLog?.('STDERR', chunk)
-        onOutput?.({ ...outputs, kill, write })
+        onOutput?.({ ...outputs, kill, write, resize })
       })
       proc.on('close', (code, signal) =>
         res({

@@ -8,6 +8,7 @@ import { jsonUntrusted } from '../../src/commands/diff/escape.ts'
 import { lockfileDiffText } from '../../src/commands/diff/text.ts'
 import { definition } from '../../src/config/definition.ts'
 import type { LoadedConfig } from '../../src/config/index.ts'
+import { loadLazyView } from '../../src/view.ts'
 
 const fixtures = resolve(
   import.meta.dirname,
@@ -27,6 +28,7 @@ const load = async (t: Test, mocks: Record<string, unknown> = {}) => {
     '../../src/output.ts': {
       stdout: (s: string) => printed.push(s),
       stderr: () => {},
+      isCI: () => false,
     },
     ...mocks,
   })
@@ -92,7 +94,7 @@ t.test('views', async t => {
   const { mod } = await load(t)
   project(t)
   const args = ['lockfile', same, same]
-  const views = ['human', 'json', 'silent']
+  const views = ['human', 'json', 'silent', 'tui']
   await t.rejects(mod.command(cli(t, args, { view: 'inspect' })), {
     cause: { code: 'EUSAGE', found: 'inspect', validOptions: views },
   })
@@ -173,6 +175,11 @@ t.test('the result and its views', async t => {
   t.test('json', async t => {
     t.equal(mod.views.json(r), undefined)
     t.strictSame(printed, [jsonUntrusted(r.diff)])
+  })
+
+  t.test('tui is loaded when asked for', async t => {
+    const tui = await loadLazyView(mod.views.tui)
+    t.equal(tui.name, 'viewer')
   })
 })
 
@@ -346,6 +353,13 @@ t.test('exit status', async t => {
   const help = vlt(['diff', 'lockfile', '--help', '--exit-code'])
   t.equal(help.status, 0)
   t.match(help.stdout, 'vlt diff lockfile <a> <b>')
+})
+
+t.test('--view=tui prints the text off a terminal', async t => {
+  const { vlt } = repo(t)
+  const human = vlt(['diff', 'lockfile', '--view=human'])
+  t.match(human.stdout, '\nchanged 2 packages\n')
+  t.strictSame(vlt(['diff', 'lockfile', '--view=tui']), human)
 })
 
 t.test('options only read from the command line', async t => {
