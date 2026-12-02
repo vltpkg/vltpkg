@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import type { InspectOptions } from 'node:util'
 import { formatWithOptions } from 'node:util'
 import type { CommandUsage } from './index.ts'
+import { fence, MAX_TEXT, oneLine } from './markdown.ts'
 import { mirrorLimitAdvice } from './mirror-limit.ts'
 
 export const formatOptions = {
@@ -53,6 +54,9 @@ const formatToString = (v: unknown, format: Formatter): string =>
 const formatArray = (v: unknown, format: Formatter, joiner = ', ') =>
   Array.isArray(v) ? v.join(joiner) : /* c8 ignore next */ format(v)
 
+/** the most characters of one error line in the markdown view */
+export const MAX_ERROR_LINE = 400
+
 export const indent = (lines: string, num = 2) =>
   lines
     .split('\n')
@@ -90,6 +94,7 @@ export const printErr = (
   usage: CommandUsage,
   stderr: (...a: string[]) => void,
   baseOpts?: ErrorFormatOptions,
+  context: { view?: string; command?: string } = {},
 ) => {
   const format: Formatter = (arg: unknown, opts) => {
     const { maxLines = 200, ...rest } = {
@@ -104,6 +109,10 @@ export const printErr = (
       lines.push(`... ${totalLines - maxLines} lines hidden ...`)
     }
     return lines.join('\n')
+  }
+
+  if (context.view === 'markdown') {
+    return printMarkdownErr(e, stderr, format, context.command)
   }
 
   const err = parseError(e)
@@ -184,6 +193,66 @@ const printKnown = (
     stderr('')
   }
   for (const field of exit) stderr(fieldLine(field))
+}
+
+/**
+ * The error in the markdown view: the same titles and labels, with no
+ * colour, usage, CI log dump or issue link. Every line is cleaned and
+ * cut to {@link MAX_ERROR_LINE}, and a failed task's output to its tail.
+ */
+const printMarkdownErr = (
+  e: unknown,
+  stderr: (...a: string[]) => void,
+  format: Formatter,
+  command?: string,
+) => {
+  const print = (line: string) =>
+    stderr(oneLine(line, MAX_ERROR_LINE))
+  const err = parseError(e)
+  const known = printCode(err, (arg, opts) =>
+    format(arg, { ...opts, colors: false }),
+  )
+  if (known) {
+    print(fieldLine(known.title))
+    for (const field of known.fields) print(indent(fieldLine(field)))
+    if (known.child) {
+      const { fields, output, exit } = known.child
+      for (const field of fields) print(fieldLine(field))
+      const tail =
+        output &&
+        fence(`${output.stderr}\n${output.stdout}`, 'text', {
+          max: MAX_TEXT / 2,
+          tail: true,
+        })
+      if (tail) {
+        print('Output:')
+        stderr(tail)
+      }
+      for (const field of exit) print(fieldLine(field))
+    }
+  } else if (err) {
+    print(`${err.name}: ${err.message}`)
+  }
+  const code = err?.cause?.code
+  if (code === 'EUSAGE') {
+    const help =
+      command && command !== 'help' ?
+        `vlt help ${command}`
+      : 'vlt help'
+    print(`Run \`${help}\` for usage`)
+  } else if (code === 'EQUERY') {
+    print('Run `vlt help query` for the query syntax')
+  }
+  const limit = mirrorLimitAdvice(e)
+  if (limit) print(limit)
+  const fileWritten =
+    !known || known.file ? writeErrorLog(e, format) : null
+  if (fileWritten) {
+    print('')
+    print(`Full details written to: ${fileWritten}`)
+  } else if (!err) {
+    print(format(e, { colors: false }))
+  }
 }
 
 const printCode = (

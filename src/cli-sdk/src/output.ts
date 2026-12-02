@@ -407,10 +407,13 @@ export const outputCommand = async <T>(
 
     await flushTelemetry()
 
-    printErr(err, usage, stderr, {
-      ...formatOptions,
-      colors: stderrColor,
-    })
+    printErr(
+      err,
+      usage,
+      stderr,
+      { ...formatOptions, colors: stderrColor },
+      { view: conf.values.view, command: commandName },
+    )
 
     // stop pending requests, so the process can exit on its own
     conf.abort()

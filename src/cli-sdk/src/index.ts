@@ -14,7 +14,8 @@ import {
   stderr,
   stdout,
 } from './output.ts'
-import { indent } from './print-err.ts'
+import { oneLine } from './markdown.ts'
+import { indent, MAX_ERROR_LINE } from './print-err.ts'
 import { loadCommand } from './load-command.ts'
 import { mark } from '@vltpkg/output/trace'
 import { notifyUpdate } from './update-notifier.ts'
@@ -48,45 +49,62 @@ const loadVlt = async (cwd: string, argv: string[]) => {
       cause,
       validOptions: validValues,
     } = err.cause
+    // there is no config yet, so the view comes from argv or the env
+    const markdown = wantsMarkdown(argv)
+    const print = (line: unknown) =>
+      stderr(markdown ? oneLine(line, MAX_ERROR_LINE) : line)
     const isConfigFile = typeof path === 'string'
     const msg =
       isConfigFile ? `Problem in Config File ${path}`
       : code === 'ECONFIG' ? 'Config Error'
       : 'Invalid Option Flag'
     const validOptions =
-      wanted || name || code === 'ECONFIG' ? undefined
+      wanted || name || code === 'ECONFIG' || markdown ? undefined
       : isConfigFile ? getSortedKeys()
       : getSortedCliOptions()
-    stderr(msg)
-    stderr(err.message)
-    if (name) stderr(indent(`Field: ${format(name)}`))
+    print(msg)
+    print(err.message)
+    if (name) print(indent(`Field: ${format(name)}`))
     if (found !== undefined) {
-      stderr(
+      print(
         indent(
           `Found: ${isConfigFile ? JSON.stringify(found) : format(found)}`,
         ),
       )
     }
-    if (wanted) stderr(indent(`Wanted: ${format(wanted)}`))
+    if (wanted) print(indent(`Wanted: ${format(wanted)}`))
     if (Array.isArray(validValues)) {
-      stderr(indent(`Valid values: ${validValues.join(', ')}`))
+      print(indent(`Valid values: ${validValues.join(', ')}`))
     }
     // eg the global project can't be created
-    if (isError(cause)) stderr(indent(`Cause: ${cause.message}`))
+    if (isError(cause)) print(indent(`Cause: ${cause.message}`))
     if (validOptions) {
       stderr(indent('Valid Options:'))
       stderr(indent(validOptions.join('\n'), 4))
     }
     // `vlt help` would fail the same way
     if (code !== 'ECONFIG') {
-      stderr(
-        indent(
-          `Run 'vlt help' for more information about available options.`,
-        ),
+      print(
+        markdown ?
+          'Run `vlt help` for usage'
+        : indent(
+            `Run 'vlt help' for more information about available options.`,
+          ),
       )
     }
     return flushAndExit(process.exitCode || 1)
   }
+}
+
+// the last `--view` before `--`, else VLT_VIEW; a vlt.json view is unseen
+const wantsMarkdown = (argv: string[]) => {
+  let view = process.env.VLT_VIEW
+  for (const [i, arg] of argv.entries()) {
+    if (arg === '--') break
+    if (arg === '--view') view = argv[i + 1]
+    else if (arg.startsWith('--view=')) view = arg.slice(7)
+  }
+  return view === 'markdown' || view === 'agent'
 }
 
 const run = async () => {
