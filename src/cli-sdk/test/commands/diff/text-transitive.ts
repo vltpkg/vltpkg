@@ -355,6 +355,59 @@ t.test('a move a direct row says is not repeated', async t => {
     ],
     'the peer is said by the direct row',
   )
+
+  // one workspace drops foo 1, another adds foo 2: two direct rows,
+  // and no move between them
+  const [wa, wb, wc] = ['a', 'b', 'c'].map(n =>
+    joinDepIDTuple(['workspace', `packages/${n}`]),
+  )
+  const p = pkg('p@1.0.0')
+  const split = (foo: DepID, from: DepID, spec: string) =>
+    lock(
+      [p, foo],
+      [
+        [from, 'foo', `prod ${spec} ${foo}`],
+        [wa!, 'x', `prod * ${p}`],
+        [wb!, 'y', `prod * ${p}`],
+        [wc!, 'p', `prod ^1.0.0 ${p}`],
+        [p, 'foo', `peer * ${foo}`],
+      ],
+    )
+  const result = diff(
+    split(one, wa!, '^1.0.0'),
+    split(two, wb!, '^2.0.0'),
+  )
+  t.strictSame(
+    lines(result),
+    ['foo 1.0.0 → 2.0.0  major  3 workspaces'],
+    'two direct rows',
+  )
+  t.equal(
+    lines(result, true)[0],
+    'foo 1.0.0 → 2.0.0  major  3 workspaces: packages/a, packages/b, packages/c  for p 1.0.0',
+  )
+})
+
+t.test('the first row printed lists the workspaces', async t => {
+  const [wa, wb] = ['a', 'b'].map(n =>
+    joinDepIDTuple(['workspace', `packages/${n}`]),
+  )
+  const top = pkg('top@1.0.0')
+  const side = (aa: string, zz: string) =>
+    lock(
+      [top, pkg(`aa@${aa}`), pkg(`zz@${zz}`)],
+      [
+        [wa!, 'top', `prod ^1.0.0 ${top}`],
+        [wb!, 'top', `prod ^1.0.0 ${top}`],
+        [top, 'aa', `prod ^1.0.0 ${pkg(`aa@${aa}`)}`],
+        [top, 'zz', `prod * ${pkg(`zz@${zz}`)}`],
+      ],
+    )
+  const result = diff(side('1.0.0', '1.0.0'), side('1.0.1', '2.0.0'))
+  t.strictSame(lines(result, true).slice(0, 2), [
+    'zz 1.0.0 → 2.0.0  major  under top  2 workspaces: packages/a, packages/b  for top 1.0.0',
+    'aa 1.0.0 → 1.0.1  patch  under top  2 workspaces  for top 1.0.0',
+  ])
 })
 
 t.test('via, under, and in one order', async t => {
@@ -763,7 +816,7 @@ t.test('text from a lockfile prints as data', async t => {
   }
   const all = text(result, true)
   const raw =
-    /[\u{0}-\u{8}\u{b}\u{c}\u{e}-\u{1f}\u{7f}-\u{9f}\u{ad}\u{61c}\u{180e}\u{200b}-\u{200f}\u{2028}-\u{202e}\u{2060}-\u{206f}\u{feff}\u{fff9}-\u{fffb}\u{ffff}\u{e0000}-\u{e0fff}]/u
+    /[\u{0}-\u{8}\u{b}-\u{1f}\u{7f}-\u{9f}\u{ad}\u{61c}\u{180e}\u{200b}-\u{200f}\u{2028}-\u{202e}\u{2060}-\u{206f}\u{feff}\u{fff9}-\u{fffb}\u{ffff}\u{e0000}-\u{e0fff}]/u
   t.notOk(raw.test(all), 'no raw control or format character')
   t.notOk(raw.test(text(result)), 'nor without --all')
   t.matchSnapshot(all)
