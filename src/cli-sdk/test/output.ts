@@ -820,6 +820,30 @@ t.test('markdown view', async t => {
     t.strictSame(await print(t, undefined), [])
     t.strictSame(await print(t, ''), [])
   })
+
+  t.test('help', async t => {
+    const logs = t.capture(console, 'log').args
+    const cmd: Command<undefined> = {
+      async command() {},
+      usage: () =>
+        ({
+          usage: () => 'usage',
+          usageMarkdown: () => '⚠️ a \\\\ b\n',
+        }) as unknown as Jack,
+      views: {},
+    }
+    const values = { help: true, view: 'markdown' }
+    await outputCommand(cmd, { values } as LoadedConfig)
+    await outputCommand(cmd, {
+      command: 'help',
+      positionals: [],
+      values,
+    } as unknown as LoadedConfig)
+    const [usage, index = ''] = logs().map(([s]) => String(s))
+    t.equal(usage, 'a \\ b', 'markdown usage of the command')
+    t.match(index, /^vlt .*\n\n```text\n/, 'vlt -h prints the index')
+    checkMarkdown(t, index)
+  })
 })
 
 t.test('--global', async t => {

@@ -2,6 +2,8 @@ import { loadPackageJson } from 'package-json-from-dist'
 import chalk from 'chalk'
 import { commandAliases } from './config/definition.ts'
 import type { Commands } from './config/definition.ts'
+import type { CommandUsage } from './load-command.ts'
+import { clean, compare, fence } from './markdown.ts'
 
 const { version } = loadPackageJson(
   import.meta.filename,
@@ -457,3 +459,33 @@ Get support: https://${s('bold', 'vlt.community')}
 
 ${s('dim', `Run \`vlt help <command>\` for detailed information about a specific command.`)}`
 }
+
+/**
+ * The help index of the markdown view: every command on one line, as
+ * `name (aliases) args: description`.
+ */
+export const generateMarkdownHelp = (): string => {
+  const rows = [...allCommands]
+    .sort((a, b) => compare(a.name, b.name))
+    .map(cmd => {
+      const aliases =
+        cmd.aliases.length ? `(${cmd.aliases.join(', ')})` : ''
+      const left = [cmd.name, aliases, cmd.args]
+        .filter(Boolean)
+        .join(' ')
+      return `${left}: ${cmd.desc}`
+    })
+  return `vlt ${version}: ${rows.length} commands. Run \`vlt help <command>\` for the usage and options of one.
+
+${fence(rows.join('\n'), 'text')}`
+}
+
+/**
+ * The usage of one command in the markdown view: jackspeak's markdown
+ * with literal backslashes (it escapes them, also in code) and no emoji.
+ */
+export const commandMarkdownHelp = (usage: CommandUsage): string =>
+  clean(usage().usageMarkdown(), { multiline: true })
+    .replace(/\\\\/g, '\\')
+    .replace(/\p{Extended_Pictographic} */gu, '')
+    .trim()

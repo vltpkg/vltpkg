@@ -163,3 +163,52 @@ Print the full help output for the CLI, or help for a specific command
       ​--all
 
 `
+
+exports[`test/commands/help.ts > TAP > markdown view > index 1`] = `
+vlt {{VERSION}}: 42 commands. Run \`vlt help <command>\` for the usage and options of one.
+
+\`\`\`text
+access <command> [<args>]: Manage package access and team permissions
+bugs [<spec>]: Open the bug tracker for a package
+build (b) <selector>: Build packages with lifecycle scripts
+cache [add|ls|info|clean|delete|delete-before|delete-all|verify|prune-store]: Manage the package cache
+ci: Clean install (frozen lockfile)
+config [get|pick|list|set|delete|edit|location]: Get or set configuration
+create <initializer> [args...]: Create a new project from a template
+deploy <target-dir>: Copy a workspace and its production dependencies into a folder
+deprecate <pkg>[@<version>] <message>: Deprecate a package or version range
+dist-tag [add|rm|ls] [<args>]: Manage package distribution tags
+docs: Open the docs of the current project
+exec (x) <executable>: Execute a package bin
+exec-cache (xc) [ls|delete|info|install]: Manage the exec cache
+exec-local (xl) <command>: Execute a local package bin
+help (h, ?) [<command>]: Show help for a command
+init: Initialize a new project
+install (i, add) [<package>...]: Install dependencies
+list (ls): List installed packages
+login: Authenticate with a registry
+logout: Log out from a registry
+outdated [package-names...]: List dependencies with newer versions available
+pack: Create a tarball from a package
+ping [<registry-alias>]: Ping configured registries
+pkg (p) <command>: Manage package metadata
+profile <command> [<args>]: Get or set registry profile properties
+publish (pub): Publish package to registry
+query (q) <selector>: Query for packages in the project
+registry <alias> <command>: Run an account command against a named registry
+repo [<spec>]: Open the repository page for a package
+run (r, run-script) <script>: Run a script defined in package.json
+run-exec (rx) <script>: Run a script &/or fallback to executing a binary
+setup [<account>]: Configure your vlt.io account registries
+skills [list|link|init]: Manage agent skills
+stage [publish|list|view|approve|reject|download]: Stage a package for a person to approve and publish
+token [add|rm]: Manage authentication tokens
+trust [github|list|revoke]: Manage the CI workflows trusted to publish a package
+uninstall (rm) [<package>...]: Remove dependencies
+unpublish <pkg>[@<version>]: Remove a package from the registry
+update (u): Update package versions to latest in-range
+version <increment>: Bump package version
+view (info, show) <pkg>[@<version>] [<field>]: View registry information about a package
+whoami: Display the current user
+\`\`\`
+`

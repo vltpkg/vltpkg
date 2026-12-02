@@ -21,7 +21,7 @@ export const usage: CommandUsage = () =>
     command: 'view',
     usage: [
       '<pkg>[@<version>] [<field>]',
-      '<pkg>[@<version>] [--view=human | json]',
+      '<pkg>[@<version>] [--view=human | json | markdown]',
     ],
     description: `View registry information about a package.
 
@@ -67,7 +67,7 @@ export const usage: CommandUsage = () =>
     },
     options: {
       view: {
-        value: '[human | json]',
+        value: '[human | json | markdown]',
         description:
           'Output format. Defaults to human-readable or json if no tty.',
       },

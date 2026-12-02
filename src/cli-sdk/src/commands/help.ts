@@ -4,8 +4,10 @@ import type { CommandFn, CommandUsage } from '../load-command.ts'
 import { loadCommand } from '../load-command.ts'
 import { getCommand } from '../config/definition.ts'
 import {
+  commandMarkdownHelp,
   generateDefaultHelp,
   generateFullHelp,
+  generateMarkdownHelp,
 } from '../custom-help.ts'
 
 export const usage: CommandUsage = () =>
@@ -27,8 +29,13 @@ export const usage: CommandUsage = () =>
   })
 
 export const command: CommandFn<string> = async conf => {
+  const markdown = conf.values.view === 'markdown'
+
   // If no positional arguments, show general help
   if (conf.positionals.length === 0) {
+    // the markdown view lists every command, with or without --all
+    if (markdown) return generateMarkdownHelp()
+
     // Check for color support (prefer explicit config, fall back to TTY detection)
     const colors = conf.values.color ?? process.stdout.isTTY
 
@@ -51,5 +58,7 @@ export const command: CommandFn<string> = async conf => {
   }
 
   const command = await loadCommand(canonicalCmd)
-  return command.usage().usage()
+  return markdown ?
+      commandMarkdownHelp(command.usage)
+    : command.usage().usage()
 }

@@ -143,9 +143,10 @@ workspace-a
 exports[`test/commands/list.ts > TAP > list > should have usage 1`] = `
 Usage:
   vlt ls
-  vlt ls [package-names...] [--view=human | json | mermaid | svg | png | count]
+  vlt ls [package-names...] [--view=human | json | mermaid | svg | png | count |
+  markdown]
   vlt ls [--scope=<query>] [--target=<query>] [--view=human | json | mermaid |
-  svg | png | count]
+  svg | png | count | markdown]
 
 List installed dependencies matching given package names or query selectors.
 
@@ -206,7 +207,7 @@ workspace.
       png to render the dependency graph as an image and open it. Count outputs
       the number of dependency relationships in the result.
 
-      ​--view=[human | json | mermaid | svg | png | count]
+      ​--view=[human | json | mermaid | svg | png | count | markdown]
 
     global
       List globally installed packages.

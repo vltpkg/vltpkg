@@ -10,7 +10,7 @@ Usage:
 
 \`\`\`
 vlt view <pkg>[@<version>] [<field>]
-vlt view <pkg>[@<version>] [--view=human | json]
+vlt view <pkg>[@<version>] [--view=human | json | markdown]
 \`\`\`
 
 View registry information about a package.
@@ -86,7 +86,7 @@ vlt view . version
 Output format. Defaults to human-readable or json if no tty.
 
 \`\`\`
---view=[human | json]
+--view=[human | json | markdown]
 \`\`\`
 
 `

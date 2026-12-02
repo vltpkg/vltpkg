@@ -30,7 +30,7 @@ export const usage: CommandUsage = () =>
       '',
       '[package-names...]',
       '[--target=<query>] [--workspace=<path>]',
-      '[--view=human | json | count]',
+      '[--view=human | json | count | markdown]',
     ],
     description: `List dependencies that have newer versions available, and
       what is keeping them from being upgraded.
@@ -110,7 +110,7 @@ export const usage: CommandUsage = () =>
           'Limit the report to the dependencies of the workspaces in the given group(s).',
       },
       view: {
-        value: '[human | json | count]',
+        value: '[human | json | count | markdown]',
         description:
           'Output format. Defaults to human-readable or json if no tty. Count outputs the number of outdated dependencies.',
       },

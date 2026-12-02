@@ -88,7 +88,7 @@ skills on install.
     view
       Output format. mermaid: list only.
 
-      ​--view=[human | json | mermaid]
+      ​--view=[human | json | mermaid | markdown]
 
 `
 

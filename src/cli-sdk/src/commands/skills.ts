@@ -120,7 +120,7 @@ export const usage: CommandUsage = () =>
         description: 'init: create the skill in this workspace.',
       },
       view: {
-        value: '[human | json | mermaid]',
+        value: '[human | json | mermaid | markdown]',
         description: 'Output format. mermaid: list only.',
       },
     },
