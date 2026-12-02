@@ -5,6 +5,16 @@
  * Make sure to inspect the output below.  Do not ignore changes!
  */
 'use strict'
+exports[`test/commands/diff/text-full.ts > TAP > a directory dependency added > its dependencies changed 1`] = `
+
+In full
+    local-a (file local-a)
+      it is on both sides, reached by
+        root: local-a@file:./local-a
+      dependencies of it
+        + minimist 1.2.8 (prod 1.2.8)
+`
+
 exports[`test/commands/diff/text-full.ts > TAP > a directory dependency added > must match snapshot 1`] = `
 
 In full
@@ -146,12 +156,12 @@ In full
     zustand
       4.5.5, instance 1 of 3 was on base, reached by
         packages/b: zustand@4.5.5 → 4.5.5
+      4.5.5, instance 1 of 3 is on head, reached by
+        2 workspaces: zustand@4.5.5 → 4.5.5
       4.5.5, instance 2 of 3 is on both sides, reached by
         packages/c: zustand@4.5.5 → 4.5.5
       4.5.5, instance 3 of 3 was on base, reached by
         packages/a: zustand@4.5.5 → 4.5.5
-      4.5.5, instance 1 of 2 is on head, reached by
-        2 workspaces: zustand@4.5.5 → 4.5.5
       dependencies of 4.5.5, between two instances
         immer (peerOptional)  (unresolved) → immer 10.1.1
       dependencies of 4.5.5 on base (1 instance)
@@ -165,12 +175,12 @@ exports[`test/commands/diff/text-full.ts > TAP > peer variants regrouped > must 
 
 In full
     zustand
-      4.5.5, instance 1 of 2 is on both sides, reached by
+      4.5.5, instance 1 of 3 is on both sides, reached by
         packages/b: zustand@4.5.5 → 4.5.5
-      4.5.5, instance 2 of 2 is on both sides, reached by
-        packages/a: zustand@4.5.5 → 4.5.5
       4.5.5, instance 2 of 3 is on head, reached by
         packages/c: zustand@4.5.5 → 4.5.5
+      4.5.5, instance 3 of 3 is on both sides, reached by
+        packages/a: zustand@4.5.5 → 4.5.5
       dependencies of 4.5.5 on head (1 instance)
         @types/react (peerOptional) >=16.8 → 18.3.3
         immer (peerOptional) >=9.0.6 → (unresolved)
@@ -230,6 +240,8 @@ In full
         packages/c: ms@2.0.0 → 2.0.0
       2.1.2 was on base, reached by
         packages/a: ms@2.1.2 → 2.1.2
+      2.1.3 was on base, reached by
+        packages/b: ms@2.1.3 → 2.1.3
       2.1.3 is on head, reached by
         2 workspaces (packages/a, packages/b): ms@2.1.3 → 2.1.3
       artifact of 2.0.0
@@ -248,6 +260,8 @@ In full
         packages/c: ms@2.0.0 → 2.0.0
       2.1.2 was on base, reached by
         packages/a: ms@2.1.2 → 2.1.2
+      2.1.3 was on base, reached by
+        packages/b: ms@2.1.3 → 2.1.3
       2.1.3 is on head, reached by
         2 workspaces: ms@2.1.3 → 2.1.3
       artifact of 2.0.0

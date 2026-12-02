@@ -216,6 +216,18 @@ t.test('a directory dependency added', async t => {
       ['local-a'],
     ),
   )
+  const result = edited(
+    'file-link-remote/file-added.json',
+    'file-link-remote/file-added.json',
+    head => {
+      head.edges['file~local-a minimist'] =
+        'prod 1.2.8 ~npm~minimist@1.2.8'
+    },
+  )
+  t.matchSnapshot(
+    inFull(t, result, ['local-a']),
+    'its dependencies changed',
+  )
 })
 
 t.test('peer variants regrouped', async t => {
