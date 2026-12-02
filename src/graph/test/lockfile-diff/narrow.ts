@@ -450,11 +450,17 @@ t.test('dev-only versions are those selected', async t => {
   )
   t.equal(result.diff.devOnly?.head?.length, 6)
   const { diff, graphs } = result
+  const chalk = named('chalk')(result)
+  t.strictSame(
+    narrowLockfileDiff(diff, graphs, { selected: chalk }).devOnly,
+    { head: [{ name: 'chalk', version: '4.1.2' }] },
+  )
   t.strictSame(
     narrowLockfileDiff(diff, graphs, {
-      selected: named('chalk')(result),
+      selected: { base: chalk.base, head: none },
     }).devOnly,
     { head: [{ name: 'chalk', version: '4.1.2' }] },
+    'selected on the other side',
   )
   t.notOk(
     'devOnly' in

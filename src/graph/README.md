@@ -142,9 +142,9 @@ are the `{ base, head }` graphs the diff was made from, and
 them. A package entry is kept when one of its instances was selected
 on its side, a `dependencies` entry when what it resolves to was, a
 `workspaces` entry when its importer was, and a `content` group and
-`devOnly` keep only their selected members. Each kept entry says which
-side kept it (`matched`: `base`, `head` or `both`). With
-`options.importers` (the importers inside a scope, on each side),
+`devOnly` keep only their members selected on either side. Each kept
+entry says which side kept it (`matched`: `base`, `head` or `both`).
+With `options.importers` (the importers inside a scope, on each side),
 every list of importers is cut down to those. `filter` holds
 `options.scope` and `options.target` as given, the number of package
 entries `kept` `of` all, how many kept entries matched on `head`, and

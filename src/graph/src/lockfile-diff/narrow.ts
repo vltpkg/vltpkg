@@ -25,9 +25,9 @@ type SideName = keyof SelectedIDs
  * dependency changes and of the ends of its moves and retargets; a
  * dependency edit by what it resolves to; a workspace by its importer;
  * a content change by its members, of which only the selected ones
- * stay, and so do the selected `devOnly` versions. With `importers`
- * (the importers inside a scope, on each side), every list of
- * importers is cut down to those. `differs`, `totals`, `options`,
+ * stay, and so do the `devOnly` versions selected on either side. With
+ * `importers` (the importers inside a scope, on each side), every list
+ * of importers is cut down to those. `differs`, `totals`, `options`,
  * `unclassified`, `inconsistencies` and `brings` stay those of the
  * whole lockfiles.
  */
@@ -185,8 +185,10 @@ export const narrowLockfileDiff = (
 
   const devOnly: NonNullable<LockfileDiff['devOnly']> = {}
   for (const side of ['base', 'head'] as const) {
-    const refs = rest.devOnly?.[side]?.filter(r =>
-      picked(side, keyOf(r), r.version),
+    const refs = rest.devOnly?.[side]?.filter(
+      r =>
+        picked('base', keyOf(r), r.version) ||
+        picked('head', keyOf(r), r.version),
     )
     if (refs?.length) devOnly[side] = refs
   }
