@@ -17,35 +17,39 @@ const fixtures = resolve(
   '../../../../graph/test/fixtures/lockfile-diff',
 )
 
-const side = (name: string) => {
-  const data = JSON.parse(
-    readFileSync(resolve(fixtures, 'vltpkg-f9956d13', name), 'utf8'),
-  ) as LockfileData
+/** the props of a committed pair of lockfiles */
+const pair = (dir: string): AppProps => {
+  const side = (name: string) => {
+    const data = JSON.parse(
+      readFileSync(resolve(fixtures, dir, name), 'utf8'),
+    ) as LockfileData
+    return {
+      data,
+      graph: lockfile.loadStandalone(data, { projectRoot: fixtures }),
+    }
+  }
+  const file = (name: string): LockfileDiffTypes.Side => ({
+    kind: 'file',
+    arg: `./${name}`,
+    path: `./${name}`,
+    absent: false,
+  })
+  const b = side('before.json')
+  const h = side('after.json')
   return {
-    data,
-    graph: lockfile.loadStandalone(data, { projectRoot: fixtures }),
+    diff: lockfileDiff(b, h, {
+      base: file('before.json'),
+      head: file('after.json'),
+    }),
+    base: b.graph,
+    head: h.graph,
+    color: false,
+    all: false,
   }
 }
-const file = (name: string): LockfileDiffTypes.Side => ({
-  kind: 'file',
-  arg: `./${name}`,
-  path: `./${name}`,
-  absent: false,
-})
 
 // 28 rows in three sections; the last row folds 9 packages
-const b = side('before.json')
-const h = side('after.json')
-const props: AppProps = {
-  diff: lockfileDiff(b, h, {
-    base: file('before.json'),
-    head: file('after.json'),
-  }),
-  base: b.graph,
-  head: h.graph,
-  color: false,
-  all: false,
-}
+const props = pair('vltpkg-f9956d13')
 
 const mount = (
   t: Test,
@@ -177,6 +181,47 @@ t.test('a fold opens in place', async t => {
   t.match(plain.at(-1), / 1\/28$/)
 })
 
+t.test('a fold taller than the window', async t => {
+  // one row that folds 26 records, in a window of 20 lines
+  const tall = pair('vltpkg-e771c55ea')
+  const last = '>     @types/validate-npm-package-name@4.0.2'
+  const { press } = mount(t, tall)
+  await setTimeout(60)
+  let frame = await press('\r')
+  t.match(cursorRow(frame), [/^> {3}26 records stored differently/])
+  frame = await press('G')
+  t.strictSame(
+    cursorRow(frame),
+    [last],
+    'the cursor reaches every member',
+  )
+  t.equal(frame.at(-2), last)
+  t.match(frame.at(-1), / 1\/1$/)
+  fits(t, frame, 80, 24)
+  frame = await press('k')
+  t.strictSame(cursorRow(frame), ['>     @types/unist@3.0.3'])
+  frame = await press('\r')
+  t.match(cursorRow(frame), [/^> {3}26 records/], 'Enter closes it')
+  t.notOk(frame.includes('      @types/debug@4.1.13'))
+
+  t.test('with every fold open', async t => {
+    const { press } = mount(t, { ...tall, all: true })
+    await setTimeout(60)
+    t.strictSame(cursorRow(await press('G')), [last])
+  })
+})
+
+t.test('a Transitive fold opens in place', async t => {
+  const { press } = mount(t, pair('vltpkg-7b624ae1d'))
+  await setTimeout(60)
+  let frame = await press('Gkkk')
+  t.match(cursorRow(frame), [/^> \+ 11 dev-only packages /])
+  t.notOk(frame.includes('      @cacheable/memory 2.2.0'))
+  frame = await press('\rj')
+  t.strictSame(cursorRow(frame), ['>     @cacheable/memory 2.2.0'])
+  t.ok(frame.includes('      @cacheable/utils 2.5.0'))
+})
+
 t.test('a toggles the text of --all', async t => {
   const { press } = mount(t)
   await setTimeout(60)
@@ -191,8 +236,11 @@ t.test('a toggles the text of --all', async t => {
   t.test('from the command line, every fold open', async t => {
     const { press } = mount(t, { all: true })
     await setTimeout(60)
+    // up from the last row onto the last member of the re-keyed fold
     const frame = await press('Gkkkk')
-    t.match(cursorRow(frame), [/^> {3}9 packages re-keyed/])
+    t.strictSame(cursorRow(frame), [
+      '>     volar-service-yaml@0.0.71',
+    ])
     t.ok(frame.includes('      ajv-i18n@4.2.0'))
     t.strictSame(
       await press('\r'),

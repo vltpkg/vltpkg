@@ -21,6 +21,7 @@ export const viewer = async (
 ): Promise<string | undefined> => {
   const { stdin, stdout, env } = process
   const flags = commandLine(conf)
+  const all = flags.all === true
   if (
     flags.view !== 'tui' ||
     !stdin.isTTY ||
@@ -29,7 +30,7 @@ export const viewer = async (
     env.TERM === 'dumb' ||
     stdout.columns < 60 ||
     stdout.rows < 10 ||
-    !lockfileDiffDocument(r.diff).sections.length
+    !lockfileDiffDocument(r.diff, { all }).sections.length
   ) {
     return views.human(r, options, conf)
   }
@@ -37,7 +38,7 @@ export const viewer = async (
     $(App, {
       ...r,
       color: !!options.colors,
-      all: flags.all === true,
+      all,
     }),
     // Ctrl+C reaches the app, which knows its exit status
     { alternateScreen: true, exitOnCtrlC: false },

@@ -248,6 +248,11 @@ t.test('dev-only and optional-only families', async t => {
   const all = lines(family('dev', 10), true)
   t.equal(all[0], '+ 10 dev-only packages  via top')
   t.equal(all[1], '+ q0 1.0.0  dev  via top  root')
+  t.strictSame(
+    transitiveSection(family('dev', 10)).rows[0]?.members,
+    Array.from({ length: 10 }, (_, i) => `q${i} 1.0.0`),
+    'the fold names what it folds, for the viewer',
+  )
   t.equal(
     lines(family('prod', 10)).length,
     10,

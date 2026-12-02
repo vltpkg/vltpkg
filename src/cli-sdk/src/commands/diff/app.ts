@@ -158,7 +158,8 @@ export const App = (props: AppProps): ReactElement => {
     keys = '↑↓ scroll  esc back  q quit'
     at = `${top + 1}/${lines.length}`
   } else {
-    const body: { text: string; row?: number }[] = []
+    // `row` and `member` mark the lines the cursor stops on
+    const body: { text: string; row?: number; member?: number }[] = []
     let row = 0
     for (const { title, rows: list } of m.list(state.all)) {
       body.push({ text: '' }, { text: title })
@@ -168,17 +169,22 @@ export const App = (props: AppProps): ReactElement => {
       } of list) {
         const open = state.all || state.expanded.includes(row)
         body.push(
-          { text: first, row: row++ },
+          { text: first, row, member: 0 },
           ...sub.map(text => ({ text })),
-          ...(open ?
-            members.map(name => ({ text: `      ${name}` }))
-          : []),
+          ...(open ? members : []).map((name, i) => ({
+            text: `      ${name}`,
+            row,
+            member: i + 1,
+          })),
         )
+        row++
       }
     }
     const cursor = Math.min(state.cursor, row - 1)
+    const isCursor = (l: { row?: number; member?: number }) =>
+      l.row === cursor && l.member === state.member
     const top = windowTop(
-      body.findIndex(l => l.row === cursor),
+      body.findIndex(isCursor),
       body.length,
       height,
     )
@@ -186,7 +192,7 @@ export const App = (props: AppProps): ReactElement => {
       ...m.doc(state.all).header,
       ...body
         .slice(top, top + height)
-        .map(l => (l.row === cursor ? mark(l.text) : l.text)),
+        .map(l => (isCursor(l) ? mark(l.text) : l.text)),
     ]
     keys = '↑↓ move  ⏎ unfold  / search  a all  q quit'
     at = `${cursor + 1}/${row}`
