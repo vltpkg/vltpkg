@@ -1,0 +1,47 @@
+import { render } from 'ink'
+import { createElement as $ } from 'react'
+import type { LoadedConfig } from '../../config/index.ts'
+import { isCI } from '../../output.ts'
+import type { ViewOptions } from '../../view.ts'
+import { commandLine, views } from '../diff.ts'
+import type { DiffResult } from '../diff.ts'
+import { App } from './app.ts'
+import { lockfileDiffDocument } from './text.ts'
+
+/**
+ * `--view=tui`: the lockfile diff in a fullscreen viewer on the
+ * terminal's alternate screen. It starts only when asked for on the
+ * command line, on two terminals of at least 60x10 outside CI, and when
+ * the text has rows; otherwise the static text prints.
+ */
+export const viewer = async (
+  r: DiffResult,
+  options: ViewOptions,
+  conf: LoadedConfig,
+): Promise<string | undefined> => {
+  const { stdin, stdout, env } = process
+  const flags = commandLine(conf)
+  if (
+    flags.view !== 'tui' ||
+    !stdin.isTTY ||
+    !stdout.isTTY ||
+    isCI() ||
+    env.TERM === 'dumb' ||
+    stdout.columns < 60 ||
+    stdout.rows < 10 ||
+    !lockfileDiffDocument(r.diff).sections.length
+  ) {
+    return views.human(r, options, conf)
+  }
+  const app = render(
+    $(App, {
+      ...r,
+      color: !!options.colors,
+      all: flags.all === true,
+    }),
+    // Ctrl+C reaches the app, which knows its exit status
+    { alternateScreen: true, exitOnCtrlC: false },
+  )
+  if ((await app.waitUntilExit()) === 130) process.exitCode = 130
+  return undefined
+}

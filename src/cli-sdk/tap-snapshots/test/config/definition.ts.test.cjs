@@ -769,6 +769,7 @@ Object {
       - silent: Suppress all output to stdout.
       - markdown: Compact, bounded plain Markdown for AI coding agents to read. Supported by every command; use \`json\` when the output has to be parsed.
       - agent: Alias for \`markdown\`.
+      - tui: An interactive viewer. (Only \`vlt diff lockfile\`, and only from the command line.)
       
       If the requested view format is not supported for the current command, or if no option is provided, then it will fall back to the default.
     ),
@@ -785,6 +786,7 @@ Object {
       "silent",
       "markdown",
       "agent",
+      "tui",
     ],
   },
   "workspace": Object {
