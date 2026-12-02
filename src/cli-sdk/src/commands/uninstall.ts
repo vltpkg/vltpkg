@@ -17,6 +17,7 @@ import {
 import type { SelfRefused } from '../self-update.ts'
 import { lazyView } from '../view.ts'
 import type { Views } from '../view.ts'
+import { withDiff } from './install/summary.ts'
 
 export type UninstallResult = {
   /**
@@ -74,6 +75,10 @@ export const views = {
     async () =>
       (await import('./install/reporter.ts')).InstallReporter,
   ),
+  markdown: lazyView(
+    async () =>
+      (await import('./install/markdown.ts')).installMarkdownView,
+  ),
 } as const satisfies Views<UninstallCommandResult>
 
 export const command: CommandFn<
@@ -104,7 +109,12 @@ export const command: CommandFn<
     conf.globalRoot ?
       await runningStoreDep(conf.globalRoot)
     : undefined
-  const { graph, skills } = await uninstall(
+  // the graph layer names the whole reify result `diff`
+  const {
+    graph,
+    skills,
+    diff: reified,
+  } = await uninstall(
     {
       ...conf.options,
       allowScripts,
@@ -123,5 +133,8 @@ export const command: CommandFn<
       binDir?.dir ?? conf.globalBinDir,
     )
   }
-  return { graph, ...(skills ? { skills } : null) }
+  return withDiff(
+    { graph, ...(skills ? { skills } : null) },
+    reified?.diff,
+  )
 }
