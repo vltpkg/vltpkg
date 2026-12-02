@@ -80,9 +80,7 @@ const generate = (packages: number, workspaces: number) => {
 
 t.test('10,000 packages, 500 workspaces, 5% bumped', async t => {
   const { base, head, bumped } = generate(10_000, 500)
-  // the CPU time of this thread: what other test files running at the
-  // same time take is not counted
-  const start = process.threadCpuUsage()
+  const start = performance.now()
   const result = lockfileDiff(
     { data: base, graph: loadStandalone(base, { projectRoot }) },
     { data: head, graph: loadStandalone(head, { projectRoot }) },
@@ -92,8 +90,7 @@ t.test('10,000 packages, 500 workspaces, 5% bumped', async t => {
     },
   )
   JSON.stringify(result)
-  const { user, system } = process.threadCpuUsage(start)
-  const ms = (user + system) / 1000
+  const ms = performance.now() - start
   t.strictSame(result.unclassified, [])
   t.equal(result.totals.changed, bumped)
   t.ok(ms < 3000, `took ${Math.round(ms)} ms`)

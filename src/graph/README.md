@@ -115,12 +115,12 @@ instances compared with no instance of the other side list their own
 dependencies. `totals` counts `added`, `removed` and `changed` in
 `name@version` units. `sets` holds the importer sets that entries
 point to by index. `inconsistencies` lists records whose stored name
-is not the name in their id, and instances of a new version that
-record another artifact than its first one, and stored dev or optional
-flags the edges contradict. A difference that no entry of the result
-names is listed in `unclassified` with its raw values. The result is
-plain data in a fixed order and holds no url credentials. Its types
-are in the `LockfileDiffTypes` namespace.
+is not the name in their id, instances of a new version that record
+another artifact than its first one, and stored dev or optional flags
+the edges contradict. A difference that no entry of the result names
+is listed in `unclassified` with its raw values. The result is plain
+data in a fixed order and holds no url credentials. Its types are in
+the `LockfileDiffTypes` namespace.
 
 Each version entry says, per side, which importers depend on one of
 its instances (`direct`) and which reach one, through workspaces too
