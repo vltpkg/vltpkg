@@ -168,6 +168,8 @@ no value is found, it will return `undefined`.
 - `cwd` The current working dir for the git command. Particularly for
   `find` and `is` and `isClean`, it's good to know that this defaults
   to `process.cwd()`, as one might expect.
+- `input` Text written to the stdin of git, which is then closed (for
+  modes such as `git cat-file --batch`).
 - `timeout` Milliseconds a git command gets: then it is killed, its
   pipes are closed (a helper git started may still hold them, eg one
   connecting to a host that doesn't answer), and it fails without a

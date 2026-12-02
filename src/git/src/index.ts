@@ -21,6 +21,8 @@ export type GitOptions = PickManifestOptions &
     git?: string | false
     /** the current working directory to perform git operations in */
     cwd?: string
+    /** written to git's stdin, which is then closed */
+    input?: string
     /** Parsed git specifier to be cloned, if we have one */
     spec?: Spec
     /**

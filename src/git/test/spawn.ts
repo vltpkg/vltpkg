@@ -26,6 +26,25 @@ t.test('setup repo', t => {
   })
 })
 
+t.test('input', async t => {
+  t.match(
+    await spawn(['hash-object', '--stdin'], {
+      cwd: repo,
+      input: 'hello\n',
+    }),
+    { stdout: 'ce013625030ba8dba906f756967f9e9ca394464a' },
+    'written to stdin, which is closed',
+  )
+  t.match(
+    await spawn(['--version'], {
+      cwd: repo,
+      input: 'x'.repeat(16 * 1024 * 1024),
+    }),
+    { status: 0, stdout: /^git version / },
+    'git that ends without reading it',
+  )
+})
+
 t.test('argument test for allowReplace', async t => {
   // Note: the *actual* impact of allowReplace:true is tested in
   // test/clone.js, since it covers the use case that is relevant
