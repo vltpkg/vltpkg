@@ -1,5 +1,6 @@
 import t from 'tap'
 import type { Test } from 'tap'
+import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
 import {
@@ -294,6 +295,23 @@ t.test('close while warm is waiting releases it', async t => {
   await pool.close()
   await warmed
   t.equal(pool.workerCount, 0)
+})
+
+t.test('close before a ready is read lets the process exit', t => {
+  // in a child, so nothing else keeps the event loop alive
+  const fixture = resolve(
+    import.meta.dirname,
+    'fixtures/close-booting-pool.ts',
+  )
+  const { status, stderr } = spawnSync(process.execPath, [fixture], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      NODE_OPTIONS: '--no-warnings --experimental-strip-types',
+    },
+  })
+  t.equal(status, 0, 'exits once close() settles', { stderr })
+  t.end()
 })
 
 t.test('a worker error reply rejects as that error', async t => {
