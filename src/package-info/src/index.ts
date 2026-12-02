@@ -55,7 +55,7 @@ export type { ResolveRequest } from './resolve-batch.ts'
 import { Monorepo } from '@vltpkg/workspaces'
 import { XDG } from '@vltpkg/xdg'
 import { createHash, randomBytes } from 'node:crypto'
-import { lstatSync } from 'node:fs'
+import { lstatSync, statSync } from 'node:fs'
 import {
   mkdir,
   readFile,
@@ -1912,9 +1912,21 @@ export class PackageInfoClient {
         if (file === undefined)
           throw this.#resolveError(spec, options, 'no file path')
         const path = pathResolve(from, file)
+        const isLink = f.bareSpec.startsWith('link:')
+        if (
+          isLink &&
+          statSync(path, { throwIfNoEntry: false })?.isDirectory() ===
+            false
+        ) {
+          throw this.#resolveError(
+            spec,
+            options,
+            'link: target is not a directory',
+          )
+        }
         // a link: target may have no package.json, or not exist yet
         if (
-          f.bareSpec.startsWith('link:') &&
+          isLink &&
           spec.name !== '(unknown)' &&
           !lstatSync(pathResolve(path, 'package.json'), {
             throwIfNoEntry: false,

@@ -3909,6 +3909,7 @@ t.test('link: spec manifests', async t => {
         version: '1.0.0',
       }),
     },
+    'notes.txt': 'not a directory',
   })
   const o = { ...options, from }
   t.strictSame(await manifest('x@link:./nopkg', o), { name: 'x' })
@@ -3918,6 +3919,15 @@ t.test('link: spec manifests', async t => {
     version: '1.0.0',
   })
   await t.rejects(manifest('link:./nopkg', o), 'nameless')
+  const notDir = {
+    message: 'link: target is not a directory',
+    cause: { code: 'ERESOLVE' },
+  }
+  await t.rejects(manifest('x@link:./notes.txt', o), notDir)
+  await t.rejects(
+    manifest(Spec.parseArgs('link:./notes.txt'), o),
+    notDir,
+  )
 })
 
 t.test('fails on non-200 response', async t => {
