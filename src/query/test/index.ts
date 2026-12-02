@@ -595,6 +595,25 @@ t.test('Query.hasSecuritySelectors', async t => {
   )
   t.notOk(Query.hasSecuritySelectors(':foo'), 'should return false')
   t.notOk(Query.hasSecuritySelectors(':has'), 'should return false')
+  for (const query of [
+    ':is(#a, :malware)',
+    ':not(:cve)',
+    '#a, :root > :has(:shell)',
+    ':severity(high)',
+    ':sev(critical)',
+  ]) {
+    t.ok(Query.hasSecuritySelectors(query), `should detect ${query}`)
+  }
+  for (const query of [
+    '[name=":fs"]',
+    '#a /* :malware */',
+    ':malware(',
+  ]) {
+    t.notOk(
+      Query.hasSecuritySelectors(query),
+      `should not detect ${query}`,
+    )
+  }
 })
 
 t.test('getQueryTokens', t => {
