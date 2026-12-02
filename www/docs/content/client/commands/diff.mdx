@@ -40,8 +40,8 @@ A side is one of:
   `vlt diff lockfile :2 :3` compares the two sides of a merge
   conflict.
 - A file, only when it is written as a path: it starts with `./`,
-  `../` or `/` (on Windows also `.\`, `..\`, `\` or a drive letter)
-  and is relative to the current directory. `/dev/null` is a missing
+  `../` or `/` (also `.\`, `..\`, `\` or a drive letter) and is
+  relative to the current directory. `/dev/null` is a missing
   lockfile. A bare name such as `old.json` is read as a revision, so
   write `./old.json`.
 
