@@ -6,6 +6,7 @@ import {
   directSection,
   peerVariants,
 } from './text-direct.ts'
+import { allOnlyRows, transitiveSection } from './text-transitive.ts'
 
 type ContentField = LockfileDiffTypes.ContentField
 type ContentMember = LockfileDiffTypes.ContentMember
@@ -418,11 +419,13 @@ export const lockfileDiffDocument = (
     return { header: [...header, 'No changes.'], sections: [] }
   }
   header.push(sentence(diff.totals), counts(diff))
+  const also = alsoSection(diff, { all })
   const sections = [
     { title: 'Check first', rows: checkFirst(diff, all) },
     { title: 'Workspaces', rows: diff.workspaces.map(workspaceRow) },
     directSection(diff, { all }),
-    alsoSection(diff, { all }),
+    transitiveSection(diff, { all }),
+    { ...also, rows: [...also.rows, ...allOnlyRows(diff, { all })] },
   ]
   return { header, sections: sections.filter(s => s.rows.length) }
 }
