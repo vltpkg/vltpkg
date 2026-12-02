@@ -1,0 +1,13 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~ms@2.0.0": [4,"ms","sha512-LFKPCGttPO1wLPW3ag83nLF7tLRmEizCZYe0Oby9GFOCIWeU08NKopoBLuMJ7jW75DC6CJL7UbM7kyFDYHxPXA==","https://registry.vlt.io/upstream/npm/ms/-/ms-2.0.0.tar.br"],
+    "~npm~ms@2.1.3": [4,"ms","sha512-HIi0+JymwtYoEoGiei07w61t95JkwRnzJs+Sgdjzz859UnhyrCpqMxNBxX7gqWkRQEVC7ZV3Cmh3hkUvzceh1A==","https://registry.vlt.io/upstream/npm/ms/-/ms-2.1.3.tar.br"]
+  },
+  "edges": {
+    "workspace~packages+a ms": "prod 2.1.3 ~npm~ms@2.1.3",
+    "workspace~packages+b ms": "prod 2.1.3 ~npm~ms@2.1.3",
+    "workspace~packages+c ms": "prod 2.0.0 ~npm~ms@2.0.0"
+  }
+}

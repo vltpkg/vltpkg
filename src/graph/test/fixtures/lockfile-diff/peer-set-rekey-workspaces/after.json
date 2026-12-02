@@ -1,0 +1,19 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~js-tokens@4.0.0": [4,"js-tokens","sha512-gjmoC1aleDsl2ENRGkAQE/UzGDYb7xI9FT5ex44S8OqV+wKh9VVbaAGdUrdUZPqj79LY5+RM4ehb1mbIGWgtbw==","https://registry.vlt.io/upstream/npm/js-tokens/-/js-tokens-4.0.0.tar.br"],
+    "~npm~loose-envify@1.4.0": [4,"loose-envify","sha512-Un04HvnLulLlWEfy5pdgxg4zMTbGEmOHBnyM5egfZkpZgR5KM2JKW8KOaz3t/cilVGHwUvxTS5rXUHrXww0yWQ==","https://registry.vlt.io/upstream/npm/loose-envify/-/loose-envify-1.4.0.tar.br",null,null,null,null,{  "loose-envify": "cli.js"}],
+    "~npm~react@18.2.0": [0,"react","sha512-/3IjMdb2L9QbBdWiW5e3P2/npwMBaU9mHCSCUzNln0ZCYbcfTsGbTJrU/kGemdH2IWmB2ioZ+zkxtmq6g09fGQ==","https://registry.vlt.io/upstream/npm/react/-/react-18.2.0.tgz"],
+    "~npm~use-sync-external-store@1.2.0~peer.0df72515a50372ba": [0,"use-sync-external-store","sha512-eEgnFxGQ1Ife9bzYs6VLi8/4X6CObHMw9Qr9tPY43iKwsPw8xE8+EFsf/2cFZ5S3esXgpWgtSCtLNS41F+sKPA==","https://registry.vlt.io/upstream/npm/use-sync-external-store/-/use-sync-external-store-1.2.0.tgz"]
+  },
+  "edges": {
+    "workspace~packages+a react": "prod 18.2.0 ~npm~react@18.2.0",
+    "workspace~packages+a use-sync-external-store": "prod 1.2.0 ~npm~use-sync-external-store@1.2.0~peer.0df72515a50372ba",
+    "workspace~packages+b react": "prod 18.2.0 ~npm~react@18.2.0",
+    "workspace~packages+b use-sync-external-store": "prod 1.2.0 ~npm~use-sync-external-store@1.2.0~peer.0df72515a50372ba",
+    "~npm~loose-envify@1.4.0 js-tokens": "prod ^3.0.0 || ^4.0.0 ~npm~js-tokens@4.0.0",
+    "~npm~react@18.2.0 loose-envify": "prod ^1.1.0 ~npm~loose-envify@1.4.0",
+    "~npm~use-sync-external-store@1.2.0~peer.0df72515a50372ba react": "peer ^16.8.0 || ^17.0.0 || ^18.0.0 ~npm~react@18.2.0"
+  }
+}
