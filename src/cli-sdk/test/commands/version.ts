@@ -159,7 +159,7 @@ t.test('views', async t => {
       newVersion: '1.0.1',
       dir: '/test',
     }
-    t.equal(cmd.views.human(result), 'a: v1.0.1')
+    t.equal(cmd.views.human(result), '🔖 a 1.0.0 → 1.0.1')
   })
 
   t.test('human view - with commit', async t => {
@@ -168,9 +168,12 @@ t.test('views', async t => {
       oldVersion: '1.0.0',
       newVersion: '1.0.1',
       dir: '/test',
-      committed: ['package.json'],
+      committed: [resolve('package.json')],
     }
-    t.equal(cmd.views.human(result), 'a: v1.0.1 +commit')
+    t.equal(
+      cmd.views.human(result),
+      '🔖 a 1.0.0 → 1.0.1\n📝 Committed package.json',
+    )
   })
 
   t.test('human view - with tag', async t => {
@@ -181,7 +184,10 @@ t.test('views', async t => {
       dir: '/test',
       tag: 'v1.0.1',
     }
-    t.equal(cmd.views.human(result), 'a: v1.0.1 +tag')
+    t.equal(
+      cmd.views.human(result),
+      '🔖 a 1.0.0 → 1.0.1\n🏷️ Tagged v1.0.1',
+    )
   })
 
   t.test('human view - with commit and tag', async t => {
@@ -190,10 +196,30 @@ t.test('views', async t => {
       oldVersion: '1.0.0',
       newVersion: '1.0.1',
       dir: '/test',
-      committed: ['package.json'],
+      committed: [resolve('package.json')],
       tag: 'v1.0.1',
     }
-    t.equal(cmd.views.human(result), 'a: v1.0.1 +commit +tag')
+    t.equal(
+      cmd.views.human(result),
+      '🔖 a 1.0.0 → 1.0.1\n📝 Committed package.json\n🏷️ Tagged v1.0.1',
+    )
+  })
+
+  t.test('human view - colors', async t => {
+    const result = {
+      name: 'a',
+      oldVersion: '1.0.0',
+      newVersion: '1.0.1',
+      dir: '/test',
+      committed: [resolve('package.json')],
+      tag: 'v1.0.1',
+    }
+    t.equal(
+      cmd.views.human(result, { colors: true }),
+      '🔖 \x1b[1ma\x1b[22m 1.0.0 → \x1b[33m1.0.1\x1b[39m\n' +
+        '📝 Committed package.json\n' +
+        '🏷️ Tagged \x1b[1mv1.0.1\x1b[22m',
+    )
   })
 })
 
@@ -1343,22 +1369,30 @@ t.test('human view with arrays', async t => {
         oldVersion: '1.0.0',
         newVersion: '1.0.1',
         dir: '/test/a',
+        committed: [resolve('packages', 'a', 'package.json')],
+        tag: 'a-v1.0.1',
       },
       {
         name: 'b',
         oldVersion: '2.0.0',
         newVersion: '2.0.1',
         dir: '/test/b',
-        committed: ['package.json'],
-        tag: 'v2.0.1',
+        committed: [resolve('packages', 'b', 'package.json')],
+        tag: 'b-v2.0.1',
       },
     ]
 
-    const output = cmd.views.human(results)
-    const lines = output.split('\n').filter(Boolean)
-    t.equal(lines.length, 2)
-    t.equal(lines[0], 'a: v1.0.1')
-    t.equal(lines[1], 'b: v2.0.1 +commit +tag')
+    t.equal(
+      cmd.views.human(results),
+      [
+        '├─ 🔖 a 1.0.0 → 1.0.1',
+        `│    📝 Committed ${join('packages', 'a', 'package.json')}`,
+        '│    🏷️ Tagged a-v1.0.1',
+        '└─ 🔖 b 2.0.0 → 2.0.1',
+        `     📝 Committed ${join('packages', 'b', 'package.json')}`,
+        '     🏷️ Tagged b-v2.0.1',
+      ].join('\n'),
+    )
   })
 })
 
