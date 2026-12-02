@@ -324,7 +324,8 @@ export const diffLockfileOptions = (
  *
  * - `defaults`: a `from` entry equal to a built-in default is no entry.
  * - `unpinnedNpm`: see {@link withoutUnpinnedNpm}.
- * - `aliases`: only the `registries` entries in use are compared.
+ * - `aliases`: only the `registries` entries in use (plus `npm` and
+ *   `defaultRegistryAlias`) are compared.
  */
 export const diffStoredOptions = (
   fromOptions: LockfileData['options'],
