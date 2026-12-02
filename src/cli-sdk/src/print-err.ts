@@ -57,6 +57,12 @@ const formatArray = (v: unknown, format: Formatter, joiner = ', ') =>
 /** the most characters of one error line in the markdown view */
 export const MAX_ERROR_LINE = 400
 
+/**
+ * The results of failed tasks whose output is already in the markdown
+ * view's task report on stdout, so the error does not print it again.
+ */
+export const reportedOutput = new WeakSet()
+
 export const indent = (lines: string, num = 2) =>
   lines
     .split('\n')
@@ -158,6 +164,8 @@ type Field = [label: string, value: string]
 type ChildError = {
   fields: Field[]
   output?: { stderr: string; stdout: string }
+  /** the output is in the markdown view's task report */
+  reported?: boolean
   exit: Field[]
 }
 
@@ -216,7 +224,7 @@ const printMarkdownErr = (
     print(fieldLine(known.title))
     for (const field of known.fields) print(indent(fieldLine(field)))
     if (known.child) {
-      const { fields, output, exit } = known.child
+      const { fields, output, reported, exit } = known.child
       for (const field of fields) print(fieldLine(field))
       const tail =
         output &&
@@ -224,7 +232,9 @@ const printMarkdownErr = (
           max: MAX_TEXT / 2,
           tail: true,
         })
-      if (tail) {
+      if (reported) {
+        print('Output: in the task report on stdout')
+      } else if (tail) {
         print('Output:')
         stderr(tail)
       }
@@ -298,6 +308,7 @@ const printCode = (
         } = cause.cause
         const child: ChildError = {
           fields: [['Command', `${command}`]],
+          reported: reportedOutput.has(cause.cause),
           exit: [],
         }
         if (args && Array.isArray(args) && args.length) {
