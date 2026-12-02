@@ -1,5 +1,6 @@
 import { baseDepID, joinDepIDTuple, splitDepID } from '@vltpkg/dep-id'
 import type { DepID } from '@vltpkg/dep-id'
+import { refOf } from '@vltpkg/graph'
 import type {
   Graph,
   LockfileDiff,
@@ -22,7 +23,6 @@ import type { NodeLike } from '@vltpkg/types'
 
 type Advisories = LockfileDiffTypes.Advisories
 type Advisory = LockfileDiffTypes.Advisory
-type PackageRef = LockfileDiffTypes.PackageRef
 type UncheckedReason = LockfileDiffTypes.UncheckedReason
 type Unchecked = Advisories['unchecked'][number]
 
@@ -33,7 +33,7 @@ type Unchecked = Advisories['unchecked'][number]
 export const AUDIT_SELECTOR =
   ':is(:malware, :cve, :severity(critical), :severity(high), :severity(medium), :severity(low), :squat(critical), :obfuscated)'
 
-export type LookupOptions = {
+type LookupOptions = {
   /**
    * The registries of whoever runs the command, built-in defaults
    * included. Never those of a lockfile: that is what is reviewed.
@@ -48,9 +48,10 @@ export type LookupOptions = {
  * A package is asked about only when its id's registry is the public
  * npm registry by the registries given, and the lockfile resolves it
  * from the public npm registry or the one given for `npm`; any other
- * is unchecked, with the reason. A
- * `name@version` is one package, whatever its instances and sides.
- * Never throws: a lookup that fails says so in its status.
+ * is unchecked, with the reason. A `name@version` is one package,
+ * whatever its ids, instances and sides: it is asked about once and
+ * its report answers each of its ids in the returned archive. Never
+ * throws: a lookup that fails says so in its status.
  */
 export const lookupAdvisories = async (
   sides: { base: Iterable<Node>; head: Iterable<Node> },
@@ -60,20 +61,18 @@ export const lookupAdvisories = async (
   advisories: Advisories
 }> => {
   const nodes: [Unchecked['side'], Node, UncheckedReason?][] = []
-  const asked = new Map<DepID, Node>()
+  // one node per name@version
+  const asked = new Map<string, Node>()
   for (const side of ['base', 'head'] as const) {
     for (const node of sides[side]) {
       if (node.importer) continue
       const reason = eligibility(node, registries)
       nodes.push([side, node, reason])
-      if (!reason) asked.set(baseDepID(node.id), node)
+      if (!reason) asked.set(unitOf(node), node)
     }
   }
 
-  let archive: SecurityArchiveLike = new Map<
-    DepID,
-    PackageReportData
-  >()
+  const reports = new Map<string, PackageReportData>()
   let status: Advisories['status'] = 'complete'
   if (asked.size) {
     try {
@@ -83,31 +82,31 @@ export const lookupAdvisories = async (
         retries: 1,
         quiet: true,
       })
-      archive = found
       if (found.timedOut) status = 'timeout'
+      for (const [unit, node] of asked) {
+        const report = found.get(node.id)
+        if (report) reports.set(unit, report)
+      }
     } catch {
       status = 'failed'
     }
   }
-  if (
-    status === 'complete' &&
-    [...asked.keys()].some(id => !archive.has(id))
-  ) {
+  if (status === 'complete' && reports.size < asked.size) {
     status = 'partial'
   }
 
   const lost: UncheckedReason =
     status === 'timeout' || status === 'failed' ? status : 'unscanned'
-  const checked = new Set<DepID>()
+  const archive = new Map<DepID, PackageReportData>()
   const unchecked = new Map<string, Unchecked>()
   for (const [side, node, reason] of nodes) {
-    const id = baseDepID(node.id)
-    if (!reason && archive.has(id)) {
-      checked.add(id)
+    const report = reason ? undefined : reports.get(unitOf(node))
+    if (report) {
+      archive.set(node.id, report)
       continue
     }
-    unchecked.set(`${side} ${id}`, {
-      ...refOf(id),
+    unchecked.set(`${side} ${baseDepID(node.id)}`, {
+      ...refOf(node),
       side,
       reason: reason ?? lost,
     })
@@ -116,7 +115,7 @@ export const lookupAdvisories = async (
     archive,
     advisories: {
       status,
-      checked: checked.size,
+      checked: reports.size,
       unchecked: [...unchecked.values()].sort(byUnchecked),
       introduced: [],
       fixed: [],
@@ -230,7 +229,7 @@ const selectedAlerts = async (
     for (const { type, severity, props } of alerts) {
       const id = advisoryID(props)
       own.set(id ?? type, {
-        ...refOf(node.id),
+        ...refOf(node),
         ...(id === undefined ? undefined : { id }),
         type,
         severity,
@@ -257,7 +256,7 @@ const eligibility = (
 ): UncheckedReason | undefined => {
   const [kind, alias] = splitDepID(node.id)
   if (kind !== 'registry') return 'not-registry'
-  const { name, version } = refOf(node.id)
+  const { name, version } = refOf(node)
   if (
     !NAME.test(name) ||
     !parse(version) ||
@@ -287,20 +286,10 @@ const eligibility = (
 const withSlash = (url: string) =>
   url.endsWith('/') ? url : `${url}/`
 
-/** a package read from its id */
-const refOf = (id: DepID): PackageRef => {
-  const [kind, first, second = ''] = splitDepID(id)
-  if (kind !== 'registry') {
-    return {
-      kind,
-      name: first,
-      version: kind === 'git' ? second : '',
-    }
-  }
-  const at = second.lastIndexOf('@')
-  return at > 0 ?
-      { name: second.slice(0, at), version: second.slice(at + 1) }
-    : { name: second, version: '' }
+/** the `name@version` a registry package is asked about as */
+const unitOf = (node: Node) => {
+  const { name, version } = refOf(node)
+  return `${name}@${version}`
 }
 
 /** npm's url-safe package name, legacy uppercase allowed */
