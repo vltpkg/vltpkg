@@ -136,7 +136,11 @@ const getFileTypeInfo = (
     return { path, id, isDirectory: true }
   }
 
-  return { path, id, isDirectory: !!st?.isDirectory() }
+  return {
+    path,
+    id,
+    isDirectory: !!target.realpathSync()?.lstatSync()?.isDirectory(),
+  }
 }
 
 const isStringArray = (a: unknown): a is string[] =>

@@ -632,6 +632,49 @@ t.test('link: specs', async t => {
   })
 })
 
+t.test(
+  'a file: symlink to a directory is linked in place',
+  async t => {
+    const projectRoot = t.testdir({
+      real: {
+        'package.json': JSON.stringify({
+          name: 'real',
+          version: '1.0.0',
+        }),
+      },
+      sym: t.fixture('symlink', 'real'),
+    })
+    const graph = new Graph({
+      projectRoot,
+      ...configData,
+      mainManifest: { name: 'root', version: '1.0.0' },
+    })
+    const packageInfo = {
+      async manifest(spec: Spec) {
+        return { name: spec.name, version: '1.0.0' }
+      },
+    } as PackageInfoClient
+    await appendNodes(
+      packageInfo,
+      graph,
+      graph.mainImporter,
+      [
+        asDependency({
+          spec: Spec.parse('real', 'file:./sym', configData),
+          type: 'prod',
+        }),
+      ],
+      new PathScurry(projectRoot),
+      configData,
+      new Set<DepID>(),
+    )
+    t.equal(
+      graph.nodes.get(joinDepIDTuple(['file', 'sym']))?.location,
+      'sym',
+    )
+  },
+)
+
 t.test('resolve against the correct registries', async t => {
   const mainManifest = {
     version: '1.0.0',
