@@ -184,12 +184,10 @@ export const inFullSection = (
         [
           from === undefined ? '' : `from ${esc(from)}`,
           a.format ? `format .${a.format}` : '',
-          a.resolved === undefined ?
-            ''
-          : `resolved ${esc(a.resolved)}`,
-          a.integrity === undefined ?
-            'no integrity recorded'
-          : `integrity ${esc(a.integrity)}`,
+          a.resolved ? `resolved ${esc(a.resolved)}` : '',
+          a.integrity ?
+            `integrity ${esc(a.integrity)}`
+          : 'no integrity recorded',
           bins.length ? `bins ${bins.join(', ')}` : '',
         ].filter(Boolean),
       )
