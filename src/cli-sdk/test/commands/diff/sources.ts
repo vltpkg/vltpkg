@@ -736,6 +736,8 @@ t.test('importer manifests of a git side', async t => {
     'packages/big',
     'packages/missing',
     'packages/u',
+    // one object per line of what git reads
+    'packages/a\nb',
     'packages/zz',
   ]
   write(
@@ -779,6 +781,7 @@ t.test('importer manifests of a git side', async t => {
     'packages/aa',
     'packages/big',
     'packages/missing',
+    'packages/a\nb',
   ]) {
     t.equal(base.importerManifest(path), undefined, path)
   }
@@ -1073,6 +1076,31 @@ t.test('a partial clone whose remote is gone', async t => {
     cause: { code: 'EDIFF', found: /^fatal: / },
   })
 })
+
+t.test(
+  'a tree that git cannot read is not an absent side',
+  async t => {
+    const { dir, git, write, commit, options } = repo(t)
+    write('vlt-lock.json', L(1))
+    commit('one')
+    write('vlt-lock.json', L(2))
+    commit('two')
+    const tree = git('rev-parse', 'HEAD~1^{tree}')
+    const object = resolve(
+      dir,
+      '.git/objects',
+      tree.slice(0, 2),
+      tree.slice(2),
+    )
+    chmodSync(object, 0o644)
+    rmSync(object)
+    await t.rejects(resolveSides(['HEAD~1', 'HEAD'], options), {
+      message:
+        /^git could not read the lockfile of HEAD~1 \([0-9a-f]{12}\)$/,
+      cause: { code: 'EDIFF', found: 'fatal: not a tree object' },
+    })
+  },
+)
 
 t.test('a lockfile in git over the cap is not read', async t => {
   const { dir, git, write, commit, options } = repo(t)

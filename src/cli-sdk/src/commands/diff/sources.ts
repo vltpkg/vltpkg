@@ -318,17 +318,33 @@ const revisionSide = async (
   info: SideInfo,
   projectRoot: string,
   prefix: string,
-) =>
-  (await objectSide(
+) => {
+  const read = await objectSide(
     info,
     projectRoot,
     `${info.commit}:${prefix}${LOCKFILE}`,
     `${info.commit}:${prefix}`,
-  )) ?? side({ ...info, absent: true })
+  )
+  if (read) return read
+  // absent only when git reads the tree and finds no lockfile in it
+  const listed = await git(projectRoot, [
+    'ls-tree',
+    String(info.commit),
+    '--',
+    LOCKFILE,
+  ])
+  if (listed.ok && !listed.stdout)
+    return side({ ...info, absent: true })
+  throw sideError(
+    `git could not read the lockfile of ${sideLabel(info)}`,
+    lastLine(listed.stderr),
+  )
+}
 
 /**
  * The side of a lockfile in git (`object`), with the importer
- * manifests of `tree`; `undefined` when there is no such path.
+ * manifests of `tree`; `undefined` when git quietly finds no such
+ * path, as it does for a missing path and for a tree it cannot read.
  */
 const objectSide = async (
   info: SideInfo,
@@ -337,7 +353,6 @@ const objectSide = async (
   tree: string,
 ) => {
   const blob = await verify(projectRoot, object)
-  // a missing path fails quietly, a tree git cannot read does not
   if (!blob.ok && !blob.stderr) return undefined
   const label = sideLabel(info)
   const size =
