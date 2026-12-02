@@ -31,7 +31,11 @@ if [[ "$mode" == refused ]]; then
     echo "apt installed vlt against $(node --version)" >&2
     exit 1
   fi
-  grep -F "Depends: nodejs (>= " /tmp/install.log
+  # apt 2: "Depends: nodejs (>= …", apt 3: "Depends nodejs (>= …"
+  if ! grep -E 'Depends:? nodejs \(>= ' /tmp/install.log; then
+    cat /tmp/install.log >&2
+    exit 1
+  fi
   exit 0
 fi
 

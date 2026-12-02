@@ -14,8 +14,9 @@ dnf install -y -q dnf5-plugins >/dev/null
 dnf config-manager addrepo --from-repofile=/repo/rpm/vlt.repo
 dnf install -y -q vlt >/dev/null
 
-# gpgcheck=1 already refused an unsigned package; check the signature is ours
-rpm -qi vlt | grep -E '^Signature +: .*Key ID'
+# gpgcheck=1 already refused an unsigned package; check the signature
+# verifies against the key dnf imported
+rpm --checksig /repo/rpm/vlt-*.noarch.rpm | grep -F 'signatures OK'
 
 source "$(dirname "$0")/installed.sh"
 check_installed "$version" dnf
