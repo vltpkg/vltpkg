@@ -116,11 +116,10 @@ export type CacheEntryOptions = {
   integrity?: Integrity
   /**
    * Accept `integrity` as the body's actual integrity instead of hashing
-   * it. Set by `decode()` and `decodeHead()`, since an entry's integrity
-   * was checked or recorded before it was stored and `cache-unzip` may
-   * have un-gzipped the body in place since then, and by
-   * `RegistryClient.request()` for a caller's `trustIntegrity`. Never
-   * inferred from the registry that served it.
+   * it. Set for entries decoded from the cache, whose integrity was
+   * checked or recorded before they were stored (`cache-unzip` may have
+   * un-gzipped the body in place since), and when a caller passes
+   * `trustIntegrity` to `RegistryClient.request()`.
    */
   trustIntegrity?: boolean
 
