@@ -242,8 +242,8 @@ Check first
     p0@1.0.0  integrity  removed (was sha512-one==)
     p0@1.0.0  location  ./a → ./b
     p1@1.0.0  location  ./c → ./d
-    types target  added  11 of 40 lockfile entries
-      p0@1.0.0, p1@1.0.0, p2@1.0.0, p3@1.0.0, p4@1.0.0, p5@1.0.0, p6@1.0.0, p7@1.0.0, p8@1.0.0, p9@1.0.0, p10@1.0.0
+    types target  added node  6 of 40 lockfile entries: p0@1.0.0, p2@1.0.0, p4@1.0.0, p6@1.0.0, p8@1.0.0, p10@1.0.0
+    types target  added browser  5 of 40 lockfile entries: p1@1.0.0, p3@1.0.0, p5@1.0.0, p7@1.0.0, p9@1.0.0
 
 Workspaces
   + packages/none (@x/none)              no dependencies
@@ -264,7 +264,8 @@ Check first
     p0@1.0.0  integrity  removed (was sha512-one==)
     p0@1.0.0  location  ./a → ./b
     p1@1.0.0  location  ./c → ./d
-    types target  added  11 of 40 lockfile entries (--all lists them)
+    types target  added node  6 of 40 lockfile entries: p0@1.0.0, p2@1.0.0, p4@1.0.0, p6@1.0.0, p8@1.0.0, p10@1.0.0
+    types target  added browser  5 of 40 lockfile entries: p1@1.0.0, p3@1.0.0, p5@1.0.0, p7@1.0.0, p9@1.0.0
 
 Workspaces
   + packages/none (@x/none)              no dependencies
@@ -283,7 +284,7 @@ Check first
     debug@4.3.7  integrity replaced  sha512-uPp5DdMDW4y+Y/UOKkISSUpDJk+Wswqw8c+lfT/+M7wyW1/kmYy6Hzskf7xpBselkKn7/poC7w+n8zf2pKgEQQ== → sha512-\\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f}
     debug@4.3.7  stored name  debug → debug\\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f}
     head lockfile: debug@4.3.7 is stored under the name "debug\\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f}"
-    url https://registry.vlt.io/upstream/npm/ev%C2%9B%E2%80%AE%E2%80%8Bil/-/ev%C2%9B%E2%80%AE%E2%80%8Bil-1.0.0.tgz is not where its registry serves it  1 of 1 new versions: ev\\u{9b}\\u{202e}\\u{200b}il@1.0.0
+    ev\\u{9b}\\u{202e}\\u{200b}il@1.0.0  url https://registry.vlt.io/upstream/npm/ev%C2%9B%E2%80%AE%E2%80%8Bil/-/ev%C2%9B%E2%80%AE%E2%80%8Bil-1.0.0.tgz is not where its registry serves it
 
 Workspaces
   + packages/w\\u{9b}\\u{202e}\\u{200b}  1 dependency: ev\\u{9b}\\u{202e}\\u{200b}il 1.0.0
@@ -298,6 +299,6 @@ Check first
     head lockfile: color-convert@2.0.1 is stored under the name "colour-convert"
     no integrity  2 of 7 new versions: chalk@4.1.2, color-name@1.1.4
     unknown flag bits in stored flags 12  2 of 7 new versions: has-flag@4.0.0, supports-color@7.2.0
-    unknown flag bits in stored flags 8  1 of 7 new versions: git github:npm/abbrev-js#v4.0.0
-    url https://mirror.example/ansi-styles-4.3.0.tgz is not where its registry serves it  1 of 7 new versions: ansi-styles@4.3.0
+    git github:npm/abbrev-js#v4.0.0  unknown flag bits in stored flags 8
+    ansi-styles@4.3.0  url https://mirror.example/ansi-styles-4.3.0.tgz is not where its registry serves it
 `

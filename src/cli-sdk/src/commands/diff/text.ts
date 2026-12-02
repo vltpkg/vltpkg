@@ -258,22 +258,36 @@ const checkFirst = (diff: LockfileDiff, all: boolean) => {
         : []
     })
     const tail = integrity.length ? ', integrity differs with it' : ''
-    const [first, ...more] = c.members
-    const said: TextRow =
-      first && !more.length ?
-        {
-          cells: [
-            `${refText(first)}  ${words}  ${change(shared ? c : first)}${tail}`,
-          ],
-        }
-      : group(
-          `${words}  ${shared ? change(c) : c.change}${tail}  ` +
-            `${c.members.length} of ${entries} lockfile entries`,
-          c.members.map(refText),
-        )
-    rows.push(
-      all && integrity.length ? { ...said, sub: integrity } : said,
-    )
+    // one row per before and after value; integrity added or removed
+    // groups in bulk
+    const buckets = new Map<string, ContentMember[]>()
+    for (const m of c.members) {
+      push(
+        buckets,
+        shared ? change(c)
+        : c.field === 'integrity' ? c.change
+        : change(m),
+        m,
+      )
+    }
+    for (const [what, members] of buckets) {
+      const [first, ...more] = members
+      const said: TextRow =
+        first && !more.length ?
+          {
+            cells: [
+              `${refText(first)}  ${words}  ${change(shared ? c : first)}${tail}`,
+            ],
+          }
+        : group(
+            `${words}  ${what}${tail}  ` +
+              `${members.length} of ${entries} lockfile entries`,
+            members.map(refText),
+          )
+      rows.push(
+        all && integrity.length ? { ...said, sub: integrity } : said,
+      )
+    }
   }
 
   for (const i of diff.inconsistencies) {
@@ -314,11 +328,14 @@ const checkFirst = (diff: LockfileDiff, all: boolean) => {
   for (const [cause, names] of [...causes].sort(([a], [b]) =>
     cmp(a, b),
   )) {
+    const [one, ...more] = names
     rows.push(
-      group(
-        `${cause}  ${names.length} of ${added} new versions`,
-        names,
-      ),
+      one && !more.length ?
+        { cells: [`${one}  ${cause}`] }
+      : group(
+          `${cause}  ${names.length} of ${added} new versions`,
+          names,
+        ),
     )
   }
   return rows
