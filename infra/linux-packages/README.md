@@ -10,9 +10,6 @@ apt and dnf repository served at https://pkg.vlt.io.
   in `<repo>` and writes its signed metadata. Needs `apt-ftparchive`,
   `createrepo_c`, `rpmsign` and `gpg`, and the signing key's
   fingerprint in `VLT_SIGNING_KEY`.
-- `test/apt.sh` and `test/dnf.sh` install vlt from a repository
-  mounted at `/repo` inside a Debian, Ubuntu or Fedora container. CI
-  runs them in the Linux Packages jobs.
 
 On Ubuntu, `sudo apt-get install apt-utils rpm createrepo-c` provides
 the tools.
