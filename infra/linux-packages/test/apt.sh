@@ -17,7 +17,7 @@ apt-get update -qq
 apt-get install -y -qq ca-certificates curl >/dev/null
 
 if [[ "$mode" == nodesource ]]; then
-  curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
+  curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - >/dev/null
 fi
 
 install -d -m 755 /etc/apt/keyrings
