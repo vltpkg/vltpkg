@@ -38,8 +38,10 @@ type Item = {
   only?: 'dev' | 'optional'
   /** `via`, `under` or `for` */
   by: string
-  /** the workspaces that reach it, or the versions that stay */
+  /** the versions that stay */
   at: string
+  /** index into `sets`: the workspaces that reach it, in place of `at` */
+  set?: number
   /** with `all`, the dependents of a replacement */
   dependents?: string
   sub: string[]
@@ -111,18 +113,6 @@ const cellsOf = (...cells: string[]) => {
   return cells
 }
 
-const row = (i: Item): TextRow => ({
-  sign: i.sign,
-  cells: cellsOf(
-    i.what,
-    [i.words, i.only].filter(Boolean).join(', '),
-    i.by,
-    i.at,
-    i.dependents ?? '',
-  ),
-  sub: i.sub,
-})
-
 /**
  * `Transitive`: one row per replacement, addition, removal,
  * re-resolution and change of dependencies that no direct row says.
@@ -137,10 +127,19 @@ export const transitiveSection = (
   diff: LockfileDiff,
   { all = false }: TextOptions = {},
 ): TextSection => {
-  const where = placeText(diff, all)
-  const reach = (set?: number) =>
-    set === undefined ? '' : where(set)
   const said = directVersions(diff)
+  const moveKey = (
+    { kind, name }: Pick<PackageRef, 'kind' | 'name'>,
+    from: string,
+    to: string,
+  ) => JSON.stringify([kind, name, from, to])
+  const directMoves = new Set(
+    diff.dependencies.flatMap(({ movement, from, to }) =>
+      movement && from?.target && to?.target ?
+        [moveKey(to.target, from.target.version, to.target.version)]
+      : [],
+    ),
+  )
   const forText = (names: string[]) =>
     names.length ? `for ${capped([...new Set(names)], all)}` : ''
   /** the importers and packages whose slot moved */
@@ -148,14 +147,12 @@ export const transitiveSection = (
     ...(m.importers === undefined ? [] : pathsOf(diff, m.importers)),
     ...consumers.map(consumerText),
   ]
-  /** the two versions are what a direct row names */
+  /** a direct row moves between the two versions */
   const directMove = (
     p: Pick<PackageRef, 'kind' | 'name'>,
     from: string,
     to: string,
-  ) =>
-    said.has(versionKey('base', { ...p, version: from })) &&
-    said.has(versionKey('head', { ...p, version: to }))
+  ) => directMoves.has(moveKey(p, from, to))
   const subOf = (moves: SlotMove[]) =>
     all ?
       [
@@ -206,7 +203,7 @@ export const transitiveSection = (
             undefined
           ),
         by: viaText(to?.via),
-        at: reach(to?.reach?.head),
+        set: to?.reach?.head,
         dependents:
           all ? forText(mine.flatMap(m => dependents(m))) : '',
         sub: subOf(mine),
@@ -243,7 +240,7 @@ export const transitiveSection = (
         words: next.length ? `next to ${next.join(', ')}` : '',
         only: onlyOf(v, v.on),
         by: viaText(v.via),
-        at: reach(v.reach?.[v.on]),
+        set: v.reach?.[v.on],
       })
     }
 
@@ -306,7 +303,7 @@ export const transitiveSection = (
 
   const byOrder = (a: Item, b: Item) => cmp(a.order, b.order)
   const rest = new Set(items)
-  const folds: TextRow[] = []
+  const folds: (TextRow | Item)[] = []
   const fold = (
     cells: string[],
     members: Item[],
@@ -317,7 +314,7 @@ export const transitiveSection = (
     const last = cells.length - 1
     if (!all) cells[last] = `${cells[last]} (--all lists them)`
     folds.push({ sign, cells })
-    if (all) folds.push(...members.sort(byOrder).map(row))
+    if (all) folds.push(...members.sort(byOrder))
   }
 
   // a dev-only or optional-only family: the same versions or sign, the
@@ -372,14 +369,29 @@ export const transitiveSection = (
     retargets,
   )
 
+  // in the order they print, so a shared set lists its workspaces on
+  // the first row
+  const where = placeText(diff, all)
+  const row = (i: TextRow | Item): TextRow =>
+    !('rank' in i) ? i : (
+      {
+        sign: i.sign,
+        cells: cellsOf(
+          i.what,
+          [i.words, i.only].filter(Boolean).join(', '),
+          i.by,
+          i.set === undefined ? i.at : where(i.set),
+          i.dependents ?? '',
+        ),
+        sub: i.sub,
+      }
+    )
   return {
     title: 'Transitive',
     rows: [
-      ...[...rest]
-        .sort((a, b) => a.rank - b.rank || byOrder(a, b))
-        .map(row),
+      ...[...rest].sort((a, b) => a.rank - b.rank || byOrder(a, b)),
       ...folds,
-    ],
+    ].map(row),
   }
 }
 
@@ -469,7 +481,8 @@ export const allOnlyRows = (
       cells: [
         `artifacts of the ${plural(artifacts.length, 'new version')}:`,
       ],
-      sub: artifacts.sort(cmp),
+      // in package order: by name, then version
+      sub: artifacts,
     })
   }
   if (lone.length) {
