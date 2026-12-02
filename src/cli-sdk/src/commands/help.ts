@@ -2,7 +2,7 @@ import { error } from '@vltpkg/error-cause'
 import { commandUsage } from '../config/usage.ts'
 import type { CommandFn, CommandUsage } from '../load-command.ts'
 import { loadCommand } from '../load-command.ts'
-import { getCommand } from '../config/definition.ts'
+import { commands, getCommand } from '../config/definition.ts'
 import {
   commandMarkdownHelp,
   generateDefaultHelp,
@@ -51,9 +51,10 @@ export const command: CommandFn<string> = async conf => {
   const canonicalCmd = getCommand(cmdName)
 
   if (!canonicalCmd) {
-    throw error(`Unknown command: ${cmdName}`, {
+    throw error('Unknown command', {
       found: cmdName,
       code: 'EUSAGE',
+      validOptions: [...new Set(Object.values(commands))],
     })
   }
 

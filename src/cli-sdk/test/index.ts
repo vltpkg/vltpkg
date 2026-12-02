@@ -190,6 +190,20 @@ t.test('unknown config', async t => {
   t.matchSnapshot(logs.join('\n'))
 })
 
+t.test('unknown config with a close match', async t => {
+  t.intercept(process, 'exit', {
+    value: () => {
+      throw new Error()
+    },
+  })
+  const { logs } = await run(t, { argv: ['--registr=x'] })
+  t.ok(logs.includes('  Did you mean `--registry`?'))
+  t.equal(
+    logs.at(-1),
+    "  Run 'vlt help' for more information about available options.",
+  )
+})
+
 t.test('invalid option value', async t => {
   let exitCode = 0
   t.intercept(process, 'exit', {
@@ -274,7 +288,6 @@ t.test('unknown flag in the markdown view', async t => {
 
   const textForm = await logs(['--nope', '--', '--view=markdown'])
   t.equal(textForm.at(-1), text)
-  t.ok(textForm.includes('  Valid Options:'))
 
   process.env.VLT_VIEW = 'agent'
   t.strictSame(await logs(['--nope']), markdown)

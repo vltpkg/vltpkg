@@ -176,13 +176,6 @@ t.test('getSortedKeys', async t => {
   t.matchSnapshot(getSortedKeys(), 'sorted keys')
 })
 
-t.test('getSortedCliDefinitions', async t => {
-  const { getSortedCliOptions } = await t.mockImport<
-    typeof import('../../src/config/definition.ts')
-  >('../../src/config/definition.ts')
-  t.matchSnapshot(getSortedCliOptions(), 'sorted CLI definitions')
-})
-
 t.test('silent view option is valid', async t => {
   const { values } = definition.parse(['--view', 'silent'])
   t.equal(values.view, 'silent')

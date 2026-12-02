@@ -8,7 +8,7 @@ import { isGraphRunError } from '@vltpkg/graph-run'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { InspectOptions } from 'node:util'
-import { formatWithOptions } from 'node:util'
+import { formatWithOptions, styleText } from 'node:util'
 import type { CommandUsage } from './index.ts'
 import { fence, MAX_TEXT, oneLine } from './markdown.ts'
 import { mirrorLimitAdvice } from './mirror-limit.ts'
@@ -22,6 +22,8 @@ export const formatOptions = {
 export type ErrorFormatOptions = InspectOptions & {
   maxLines?: number
 }
+
+type Style = (f: Parameters<typeof styleText>[0], s: string) => string
 
 export type Formatter = (
   arg: unknown,
@@ -68,6 +70,37 @@ export const indent = (lines: string, num = 2) =>
     .split('\n')
     .map(l => ' '.repeat(num) + l)
     .join('\n')
+
+// Levenshtein distance
+const distance = (a: string, b: string) => {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i]
+    for (let j = 1; j <= b.length; j++) {
+      /* c8 ignore next 5 - indexes are always in range */
+      row[j] = Math.min(
+        (row[j - 1] ?? 0) + 1,
+        (prev[j] ?? 0) + 1,
+        (prev[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
+      )
+    }
+    prev = row
+  }
+  /* c8 ignore next */
+  return prev[b.length] ?? 0
+}
+
+/** The closest candidate to `found`, by the npm CLI's did-you-mean rule. */
+export const didYouMean = (found: string, candidates: string[]) => {
+  let best: string | undefined
+  let max = found.length * 0.4
+  for (const c of candidates) {
+    if (c === found) continue
+    const d = distance(found, c)
+    if (d < max) [best, max] = [c, d]
+  }
+  return best
+}
 
 const writeErrorLog = (e: unknown, format: Formatter) => {
   try {
@@ -121,9 +154,14 @@ export const printErr = (
     return printMarkdownErr(e, stderr, format, context.command)
   }
 
+  const style: Style = (f, s) =>
+    baseOpts?.colors ? styleText(f, s, { validateStream: false }) : s
+
   const err = parseError(e)
-  const knownError = printCode(err, format)
-  if (knownError) printKnown(knownError, usage, stderr)
+  const knownError = printCode(err, format, context.command)
+  if (knownError) {
+    printKnown(knownError, usage, stderr, style, context.command)
+  }
   const limit = mirrorLimitAdvice(e)
   if (limit) stderr(`⚠️ ${limit}`)
   const fileWritten =
@@ -169,10 +207,19 @@ type ChildError = {
   exit: Field[]
 }
 
+/** a usage error, for the short block of the human view */
+type UsageError = {
+  found?: string
+  /** the closest valid value to the one found */
+  match?: string
+  /** the accepted values */
+  expected?: string
+}
+
 /** what printCode found in an error it knows, printed by printKnown */
 type KnownError = {
-  /** print the command's usage before the title */
-  usage?: boolean
+  /** a usage error, printed with the command's usage lines */
+  usage?: UsageError
   title: Field
   /** printed indented under the title */
   fields: Field[]
@@ -183,12 +230,27 @@ type KnownError = {
 
 const fieldLine = ([label, value]: Field) => `${label}: ${value}`
 
+/** the help a usage error points to */
+const usageHelp = (command?: string) =>
+  command && command !== 'help' ? `vlt help ${command}` : 'vlt help'
+
 const printKnown = (
   known: KnownError,
   usage: CommandUsage,
   stderr: (...a: string[]) => void,
+  style: Style,
+  command?: string,
 ) => {
-  if (known.usage) stderr(usage().usage())
+  if (known.usage) {
+    return printUsageError(
+      known.title,
+      known.usage,
+      usage,
+      stderr,
+      style,
+      command,
+    )
+  }
   stderr(fieldLine(known.title))
   for (const field of known.fields) stderr(indent(fieldLine(field)))
   if (!known.child) return
@@ -201,6 +263,55 @@ const printKnown = (
     stderr('')
   }
   for (const field of exit) stderr(fieldLine(field))
+}
+
+/** a usage error: a short block with the usage lines, not the full help */
+const printUsageError = (
+  title: Field,
+  { found, match, expected }: UsageError,
+  usage: CommandUsage,
+  stderr: (...a: string[]) => void,
+  style: Style,
+  command?: string,
+) => {
+  // unknown commands are routed to `vlt help`
+  const isHelp = command === 'help'
+  const details: string[] = []
+  if (found) details.push(`Found: ${found}`)
+  if (match) {
+    details.push(
+      `Did you mean \`${isHelp ? `vlt ${match}` : match}\`?`,
+    )
+  }
+  if (expected) details.push(`Expected one of: ${expected}`)
+  stderr('')
+  stderr(style(['bold', 'red'], `✖ ${fieldLine(title)}`))
+  if (details.length) {
+    stderr('')
+    stderr(indent(details.join('\n')))
+  }
+  if (!isHelp) {
+    stderr('')
+    // only the usage lines, not the full help
+    stderr(
+      indent(
+        usage()
+          .usage()
+          .replace(/\n\n[\s\S]*/, ''),
+      ),
+    )
+  }
+  stderr('')
+  stderr(
+    indent(
+      style(
+        'dim',
+        isHelp ?
+          'Run `vlt help` to list all commands.'
+        : `Run \`${usageHelp(command)}\` for all options.`,
+      ),
+    ),
+  )
 }
 
 /**
@@ -217,8 +328,10 @@ const printMarkdownErr = (
   const print = (line: string) =>
     stderr(oneLine(line, MAX_ERROR_LINE))
   const err = parseError(e)
-  const known = printCode(err, (arg, opts) =>
-    format(arg, { ...opts, colors: false }),
+  const known = printCode(
+    err,
+    (arg, opts) => format(arg, { ...opts, colors: false }),
+    command,
   )
   if (known) {
     print(fieldLine(known.title))
@@ -245,11 +358,7 @@ const printMarkdownErr = (
   }
   const code = err?.cause?.code
   if (code === 'EUSAGE') {
-    const help =
-      command && command !== 'help' ?
-        `vlt help ${command}`
-      : 'vlt help'
-    print(`Run \`${help}\` for usage`)
+    print(`Run \`${usageHelp(command)}\` for usage`)
   } else if (code === 'EQUERY') {
     print('Run `vlt help query` for the query syntax')
   }
@@ -268,6 +377,7 @@ const printMarkdownErr = (
 const printCode = (
   err: ParsedError | null,
   format: Formatter,
+  command?: string,
 ): KnownError | undefined => {
   if (!err) return
 
@@ -337,17 +447,24 @@ const printCode = (
 
     case 'EUSAGE': {
       const { found, validOptions } = err.cause
+      const usage: UsageError = {}
       if (found) {
-        fields.push(['Found', format(found)])
+        usage.found = format(found)
+        fields.push(['Found', usage.found])
       }
-      if (validOptions) {
-        fields.push([
-          'Valid options',
-          formatArray(validOptions, format),
-        ])
+      if (typeof found === 'string' && Array.isArray(validOptions)) {
+        usage.match = didYouMean(
+          found,
+          validOptions.filter(o => typeof o === 'string'),
+        )
+      }
+      // unknown commands are routed to `vlt help`, which lists them
+      if (validOptions && command !== 'help') {
+        usage.expected = formatArray(validOptions, format)
+        fields.push(['Valid options', usage.expected])
       }
       return {
-        usage: true,
+        usage,
         title: ['Usage Error', err.message],
         fields,
       }

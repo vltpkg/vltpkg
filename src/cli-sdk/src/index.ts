@@ -3,10 +3,7 @@ import { asRootError, findRootError } from '@vltpkg/output/error'
 import { isError } from '@vltpkg/types'
 import { setVltJsonOnly } from '@vltpkg/workspaces'
 import { loadPackageJson } from 'package-json-from-dist'
-import {
-  getSortedCliOptions,
-  getSortedKeys,
-} from './config/definition.ts'
+import { getSortedKeys } from './config/definition.ts'
 import { Config } from './config/index.ts'
 import {
   flushAndExit,
@@ -15,7 +12,7 @@ import {
   stdout,
 } from './output.ts'
 import { oneLine } from './markdown.ts'
-import { indent, MAX_ERROR_LINE } from './print-err.ts'
+import { didYouMean, indent, MAX_ERROR_LINE } from './print-err.ts'
 import { loadCommand } from './load-command.ts'
 import { mark } from '@vltpkg/output/trace'
 import { notifyUpdate } from './update-notifier.ts'
@@ -58,10 +55,16 @@ const loadVlt = async (cwd: string, argv: string[]) => {
       isConfigFile ? `Problem in Config File ${path}`
       : code === 'ECONFIG' ? 'Config Error'
       : 'Invalid Option Flag'
+    // the markdown view gets no list of keys or close match
+    const unknownKey =
+      !wanted && !name && code !== 'ECONFIG' && !markdown
     const validOptions =
-      wanted || name || code === 'ECONFIG' || markdown ? undefined
-      : isConfigFile ? getSortedKeys()
-      : getSortedCliOptions()
+      unknownKey && isConfigFile ? getSortedKeys() : undefined
+    // a close match, not the full list, for an unknown flag
+    const match =
+      unknownKey && !isConfigFile && typeof found === 'string' ?
+        didYouMean(found.replace(/^-+|=.*/gs, ''), getSortedKeys())
+      : undefined
     print(msg)
     print(err.message)
     if (name) print(indent(`Field: ${format(name)}`))
@@ -82,6 +85,7 @@ const loadVlt = async (cwd: string, argv: string[]) => {
       stderr(indent('Valid Options:'))
       stderr(indent(validOptions.join('\n'), 4))
     }
+    if (match) stderr(indent(`Did you mean \`--${match}\`?`))
     // `vlt help` would fail the same way
     if (code !== 'ECONFIG') {
       print(

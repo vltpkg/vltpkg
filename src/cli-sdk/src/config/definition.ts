@@ -1,4 +1,3 @@
-import { error } from '@vltpkg/error-cause'
 import { XDG } from '@vltpkg/xdg'
 import { jack } from 'jackspeak'
 
@@ -1157,17 +1156,6 @@ export const defaultValues: Record<string, unknown> =
       def.default,
     ]),
   )
-
-export const getSortedCliOptions = () => {
-  const defs = definition.toJSON()
-  return getSortedKeys().map((k: keyof typeof defs) => {
-    const def = defs[k]
-    /* c8 ignore next */
-    if (!def) throw error('invalid key found', { found: k })
-    if (def.type === 'boolean') return `--${k}`
-    return `--${k}=<${def.hint ?? k}>`
-  })
-}
 
 export const getSortedKeys = () =>
   Object.keys(definition.toJSON()).sort((a, b) => a.localeCompare(b))
