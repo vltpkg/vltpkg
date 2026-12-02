@@ -19,3 +19,33 @@ Update it with `vlt install -g vlt`, see
 [Updating vlt](/client/commands/install#updating-vlt). Install other
 command line tools the same way, see
 [Global Installs](/client/global-installs).
+
+### Debian and Ubuntu
+
+On Debian, and on Ubuntu before 26.04, add Node.js 22 from
+[NodeSource](https://nodesource.com/) first:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo bash -
+```
+
+Then add the vlt repository and install `vlt`:
+
+```bash
+sudo curl -fsSLo /etc/apt/keyrings/vlt.asc https://pkg.vlt.io/vlt.asc
+echo "deb [signed-by=/etc/apt/keyrings/vlt.asc] https://pkg.vlt.io/deb stable main" \
+  | sudo tee /etc/apt/sources.list.d/vlt.list
+sudo apt update
+sudo apt install vlt
+```
+
+`apt upgrade` updates it.
+
+### Fedora
+
+```bash
+sudo dnf config-manager addrepo --from-repofile=https://pkg.vlt.io/rpm/vlt.repo
+sudo dnf install vlt
+```
+
+`dnf upgrade` updates it.
