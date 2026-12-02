@@ -306,7 +306,7 @@ const byAdvisory = (a: Advisory, b: Advisory) =>
   cmp(a.id, b.id) ||
   cmp(a.type, b.type)
 
-const byUnchecked = (a: Unchecked, b: Unchecked) =>
+export const byUnchecked = (a: Unchecked, b: Unchecked) =>
   cmp(a.side, b.side) ||
   cmp(a.reason, b.reason) ||
   cmp(a.kind, b.kind) ||
