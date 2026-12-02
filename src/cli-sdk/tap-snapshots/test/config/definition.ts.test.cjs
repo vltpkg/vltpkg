@@ -20,6 +20,7 @@ Object {
   "create": "create",
   "deploy": "deploy",
   "deprecate": "deprecate",
+  "diff": "diff",
   "dist-tag": "dist-tag",
   "docs": "docs",
   "exec": "exec",
@@ -83,7 +84,7 @@ Object {
     ],
   },
   "all": Object {
-    "description": "Show all commands, bins, and flags",
+    "description": "Show everything: with \`vlt help\`, all commands, bins, and flags; with \`vlt diff lockfile\`, what the text folds into a count or leaves out (there it only counts when given on the command line).",
     "short": "a",
     "type": "boolean",
   },
@@ -231,6 +232,10 @@ Object {
     "hint": "name",
     "type": "string",
   },
+  "exit-code": Object {
+    "description": "With \`vlt diff lockfile\`: exit with 1 when the lockfiles differ, 0 when they are the same, and 2 on any failure. Only counts when given on the command line.",
+    "type": "boolean",
+  },
   "expect-lockfile": Object {
     "description": "Fail if lockfile is missing or out of date. Used by ci command to enforce lockfile integrity.",
     "type": "boolean",
@@ -272,6 +277,7 @@ Object {
       "config",
       "create",
       "deprecate",
+      "diff",
       "dist-tag",
       "docs",
       "exec",
@@ -831,6 +837,7 @@ Array [
   "dry-run",
   "editor",
   "environment",
+  "exit-code",
   "expect-lockfile",
   "expect-results",
   "fallback-command",
