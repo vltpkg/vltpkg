@@ -37,6 +37,7 @@ import {
   validRange,
   Version,
 } from '../src/index.ts'
+import type { ReleaseType } from '../src/index.ts'
 import increments from './fixtures/increments.ts'
 import { excludes, includes } from './fixtures/ranges.ts'
 
@@ -1104,7 +1105,7 @@ t.test('subset', t => {
 
 t.test('diff', t => {
   // the cases of node-semver's own diff() test
-  const cases: [string, string, string | null][] = [
+  const cases: [string, string, ReleaseType | null][] = [
     ['1.2.3', '0.2.3', 'major'],
     ['0.2.3', '1.2.3', 'major'],
     ['1.4.5', '0.2.3', 'major'],
