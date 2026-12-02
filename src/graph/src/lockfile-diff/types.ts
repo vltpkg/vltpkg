@@ -328,7 +328,7 @@ export type Artifact = {
 /**
  * The direct dependency a version hangs under: the nearest one an edit
  * touched, else the nearest one. Ties go to the lowest name, then
- * version.
+ * version, by code unit.
  */
 export type Via = {
   /** the dependency's name in its importer */
