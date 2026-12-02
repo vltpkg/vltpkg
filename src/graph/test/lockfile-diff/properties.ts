@@ -12,6 +12,7 @@ import { lockfileDiff } from '../../src/lockfile-diff/index.ts'
 import { redactResult } from '../../src/lockfile-diff/redact.ts'
 import type {
   LockfileDiff,
+  LockfileSide,
   Unclassified,
 } from '../../src/lockfile-diff/types.ts'
 import {
@@ -114,25 +115,20 @@ const read = (path: string | null): LockfileData =>
     ) as LockfileData)
   : { lockfileVersion: 1, options: {}, nodes: {}, edges: {} }
 
+const side = (data: LockfileData): LockfileSide => ({
+  data,
+  graph: loadStandalone(data, { projectRoot: fixtures }),
+})
+
 const run = (
   [a, b]: [string | null, string | null],
-  base = read(a),
-  head = read(b),
+  base = side(read(a)),
+  head = side(read(b)),
 ) =>
-  lockfileDiff(
-    {
-      data: base,
-      graph: loadStandalone(base, { projectRoot: fixtures }),
-    },
-    {
-      data: head,
-      graph: loadStandalone(head, { projectRoot: fixtures }),
-    },
-    {
-      base: { kind: 'file', arg: a ?? '', absent: !a },
-      head: { kind: 'file', arg: b ?? '', absent: !b },
-    },
-  )
+  lockfileDiff(base, head, {
+    base: { kind: 'file', arg: a ?? '', absent: !a },
+    head: { kind: 'file', arg: b ?? '', absent: !b },
+  })
 
 const byJSON = (a: unknown, b: unknown) => {
   const x = JSON.stringify(a)
@@ -273,8 +269,8 @@ t.test('key order does not change the result', async t => {
         JSON.stringify(
           run(
             pair,
-            shuffleKeys(read(a), seed),
-            shuffleKeys(read(b), seed + 100),
+            side(shuffleKeys(read(a), seed)),
+            side(shuffleKeys(read(b), seed + 100)),
           ),
         ),
         json,
@@ -665,13 +661,14 @@ t.test('a single edit to head is named in the result', async t => {
       const marker = `edit${i}x${j}x`
       const written = applyEdit(head, kind, marker, pick)
       if (written === false) continue
-      let result: LockfileDiff
+      let sides: [LockfileSide, LockfileSide]
       try {
-        result = run(pair, base, head)
+        sides = [side(base), side(head)]
       } catch {
         // an edit the loader refuses is not a lockfile to compare
         continue
       }
+      const result = run(pair, ...sides)
       edited++
       const json = JSON.stringify(result)
       const at = `${a} ${b}: ${kind}`

@@ -86,16 +86,22 @@ export const table = <T>(keyOf: (value: T) => string): Table<T> => {
 
 type Units = Map<string, Map<string, Node[]>>
 
-/** what an instance with no counterpart is compared on: its artifact */
+/**
+ * what an instance with no counterpart is compared on: its artifact,
+ * location, type target and unknown flag bits
+ */
 const ARTIFACT = new Set<ContentField>([
   'name',
   'integrity',
   'origin',
   'format',
+  'flags',
   'resolved',
   'commit',
+  'location',
   'bins',
   'platform',
+  'typeTarget',
 ])
 
 /**

@@ -600,6 +600,27 @@ t.test('instances of one version', async t => {
       [],
       'an extra instance with the same artifact',
     )
+    t.strictSame(
+      run(
+        side([1]),
+        side([1, 2], [rec('foo'), [...rec('foo'), null, './x']]),
+      ).content.map(g => [g.field, g.members]),
+      [
+        [
+          'location',
+          [
+            {
+              name: 'foo',
+              version: '1.0.0',
+              base: foo(1),
+              head: foo(2),
+              to: './x',
+            },
+          ],
+        ],
+      ],
+      'an extra instance at another location',
+    )
   })
 })
 
