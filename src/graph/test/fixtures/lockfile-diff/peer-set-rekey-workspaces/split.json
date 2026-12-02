@@ -1,0 +1,29 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~js-tokens@4.0.0": [4,"js-tokens","sha512-gjmoC1aleDsl2ENRGkAQE/UzGDYb7xI9FT5ex44S8OqV+wKh9VVbaAGdUrdUZPqj79LY5+RM4ehb1mbIGWgtbw==","https://registry.vlt.io/upstream/npm/js-tokens/-/js-tokens-4.0.0.tar.br"],
+    "~npm~loose-envify@1.4.0": [4,"loose-envify","sha512-Un04HvnLulLlWEfy5pdgxg4zMTbGEmOHBnyM5egfZkpZgR5KM2JKW8KOaz3t/cilVGHwUvxTS5rXUHrXww0yWQ==","https://registry.vlt.io/upstream/npm/loose-envify/-/loose-envify-1.4.0.tar.br",null,null,null,null,{  "loose-envify": "cli.js"}],
+    "~npm~object-assign@4.1.1": [4,"object-assign","sha512-/vkEh5+cal7ALBZYELczrL/JKBQIUq3u2FMkcXOfxrbLLRvtzdD+oZJC7vC+uj5h8khhtYQ0LlkFp0xg/mkvOA==","https://registry.vlt.io/upstream/npm/object-assign/-/object-assign-4.1.1.tar.br"],
+    "~npm~prop-types@15.8.1": [4,"prop-types","sha512-6XEUEsV1tMwnPNj5xnkcCa+by2k7hUSqCklxSZbMxyNpURh/zyHKOzC9q7wWYT21uQmN0he2vzT60oijBt/++A==","https://registry.vlt.io/upstream/npm/prop-types/-/prop-types-15.8.1.tar.br"],
+    "~npm~react-is@16.13.1": [4,"react-is","sha512-zs0Q1OvccwNRjHT4uj2gdjwTqmoAPQIBAc+Dv/RzZXXLxgrl2YZMfD6pIdEub1SAe2qQ0CLWyorktaRw402YnA==","https://registry.vlt.io/upstream/npm/react-is/-/react-is-16.13.1.tar.br"],
+    "~npm~react@16.14.0": [4,"react","sha512-j2Y/dwcviH35qGMJlDuuaRQPZBCd6+cr9o8a7fqhT0Bly6N1QDWXNpZi3IYL3DcEJkCkUXmABr/khJo6w4D9vg==","https://registry.vlt.io/upstream/npm/react/-/react-16.14.0.tar.br"],
+    "~npm~react@18.2.0": [0,"react","sha512-/3IjMdb2L9QbBdWiW5e3P2/npwMBaU9mHCSCUzNln0ZCYbcfTsGbTJrU/kGemdH2IWmB2ioZ+zkxtmq6g09fGQ==","https://registry.vlt.io/upstream/npm/react/-/react-18.2.0.tgz"],
+    "~npm~use-sync-external-store@1.2.0~peer.0df72515a50372ba": [0,"use-sync-external-store","sha512-eEgnFxGQ1Ife9bzYs6VLi8/4X6CObHMw9Qr9tPY43iKwsPw8xE8+EFsf/2cFZ5S3esXgpWgtSCtLNS41F+sKPA==","https://registry.vlt.io/upstream/npm/use-sync-external-store/-/use-sync-external-store-1.2.0.tgz"]
+  },
+  "edges": {
+    "workspace~packages+a react": "prod 18.2.0 ~npm~react@18.2.0",
+    "workspace~packages+a use-sync-external-store": "prod 1.2.0 ~npm~use-sync-external-store@1.2.0~peer.0df72515a50372ba",
+    "workspace~packages+b react": "prod 16.14.0 ~npm~react@16.14.0",
+    "workspace~packages+b use-sync-external-store": "prod 1.2.0 ~npm~use-sync-external-store@1.2.0~peer.0df72515a50372ba",
+    "~npm~loose-envify@1.4.0 js-tokens": "prod ^3.0.0 || ^4.0.0 ~npm~js-tokens@4.0.0",
+    "~npm~prop-types@15.8.1 loose-envify": "prod ^1.4.0 ~npm~loose-envify@1.4.0",
+    "~npm~prop-types@15.8.1 object-assign": "prod ^4.1.1 ~npm~object-assign@4.1.1",
+    "~npm~prop-types@15.8.1 react-is": "prod ^16.13.1 ~npm~react-is@16.13.1",
+    "~npm~react@16.14.0 loose-envify": "prod ^1.1.0 ~npm~loose-envify@1.4.0",
+    "~npm~react@16.14.0 object-assign": "prod ^4.1.1 ~npm~object-assign@4.1.1",
+    "~npm~react@16.14.0 prop-types": "prod ^15.6.2 ~npm~prop-types@15.8.1",
+    "~npm~react@18.2.0 loose-envify": "prod ^1.1.0 ~npm~loose-envify@1.4.0",
+    "~npm~use-sync-external-store@1.2.0~peer.0df72515a50372ba react": "peer ^16.8.0 || ^17.0.0 || ^18.0.0 ~npm~react@18.2.0"
+  }
+}
