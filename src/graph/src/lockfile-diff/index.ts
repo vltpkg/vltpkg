@@ -29,7 +29,7 @@ export const lockfileDiff = (
   const root = paths.delete('.') ? ['.'] : []
   const count = (records: object) => Object.keys(records).length
   const options = optionsDiff(base.data, head.data)
-  const workspaces = workspacesDiff(base.graph, head.graph, absent)
+  const workspaces = workspacesDiff(baseImporters, headImporters)
   const { differs, unclassified } = complete(
     base.data,
     head.data,

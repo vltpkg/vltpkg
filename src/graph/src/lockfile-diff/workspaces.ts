@@ -1,6 +1,5 @@
 import { splitDepID } from '@vltpkg/dep-id'
 import { resolvedCommit } from '../git-pin.ts'
-import type { Graph } from '../graph.ts'
 import { importerPath } from '../lockfile/load-standalone.ts'
 import type { Node } from '../node.ts'
 import { byCodeUnit } from './complete.ts'
@@ -14,23 +13,16 @@ import type {
  * The importers on one side only, each with its dependencies. One
  * removed and one added importer with the same dependencies, which no
  * other removed or added importer has, are one workspace that moved.
- * An absent side has no importers.
  */
 export const workspacesDiff = (
-  base: Graph,
-  head: Graph,
-  absent: { base: boolean; head: boolean },
+  base: Node[],
+  head: Node[],
 ): WorkspaceChange[] => {
-  const importers = (graph: Graph, isAbsent: boolean) =>
-    new Map(isAbsent ? [] : [...graph.importers].map(n => [n.id, n]))
-  const baseImporters = importers(base, absent.base)
-  const headImporters = importers(head, absent.head)
-  const removed = new Set(
-    [...baseImporters.values()].filter(n => !headImporters.has(n.id)),
-  )
-  const added = new Set(
-    [...headImporters.values()].filter(n => !baseImporters.has(n.id)),
-  )
+  const ids = (nodes: Node[]) => new Set(nodes.map(n => n.id))
+  const baseIds = ids(base)
+  const headIds = ids(head)
+  const removed = new Set(base.filter(n => !headIds.has(n.id)))
+  const added = new Set(head.filter(n => !baseIds.has(n.id)))
 
   const res: WorkspaceChange[] = []
   const to = unique(added)

@@ -29,19 +29,14 @@ const lock = (
     edges,
   }) as LockfileData
 
-const both = { base: false, head: false }
+const importers = (data: LockfileData | string) => [
+  ...loadStandalone(typeof data === 'string' ? fixture(data) : data, {
+    projectRoot,
+  }).importers,
+]
 
-const diff = (
-  a: LockfileData | string,
-  b: LockfileData | string,
-  absent = both,
-) => {
-  const graph = (data: LockfileData | string) =>
-    loadStandalone(typeof data === 'string' ? fixture(data) : data, {
-      projectRoot,
-    })
-  return workspacesDiff(graph(a), graph(b), absent)
-}
+const diff = (a: LockfileData | string, b: LockfileData | string) =>
+  workspacesDiff(importers(a), importers(b))
 
 const mri = {
   name: 'mri',
@@ -360,13 +355,11 @@ t.test('what a dependency resolves to', async t => {
   ] satisfies WorkspaceChange[])
 })
 
-t.test('an absent side has no importers', async t => {
-  const empty = lock({})
+t.test('a side with no importers', async t => {
   t.strictSame(
-    diff(empty, 'workspaces/ws-added.json', {
-      base: true,
-      head: false,
-    }).map(w => [w.change, 'path' in w && w.path, w.name]),
+    workspacesDiff([], importers('workspaces/ws-added.json')).map(
+      w => [w.change, 'path' in w && w.path, w.name],
+    ),
     [
       ['added', '.', undefined],
       ['added', 'packages/a', undefined],
@@ -376,10 +369,9 @@ t.test('an absent side has no importers', async t => {
     'the root too',
   )
   t.strictSame(
-    diff('workspaces/before.json', empty, {
-      base: false,
-      head: true,
-    }).map(w => w.change),
+    workspacesDiff(importers('workspaces/before.json'), []).map(
+      w => w.change,
+    ),
     ['removed', 'removed', 'removed'],
   )
 })
