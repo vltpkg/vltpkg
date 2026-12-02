@@ -4,7 +4,10 @@ import {
   claimsOf,
   complete,
 } from '../../src/lockfile-diff/complete.ts'
-import type { LockfileDiff } from '../../src/lockfile-diff/types.ts'
+import type {
+  LockfileDiff,
+  PackageChange,
+} from '../../src/lockfile-diff/types.ts'
 import type { LockfileData } from '../../src/lockfile/types.ts'
 
 const root = joinDepIDTuple(['file', '.'])
@@ -334,6 +337,9 @@ t.test('what options and workspaces entries claim', async t => {
       lock(b),
       absent,
       claimsOf(lock(a), lock(b), absent, {
+        importers: [],
+        sets: [],
+        dependencies: [],
         options: [],
         workspaces: [],
         content: [],
@@ -522,6 +528,9 @@ t.test('what content entries claim', async t => {
       y,
       both,
       claimsOf(x, y, both, {
+        importers: [],
+        sets: [],
+        dependencies: [],
         options: [],
         workspaces: [],
         content,
@@ -776,6 +785,9 @@ t.test('what package entries claim', async t => {
       head,
       both,
       claimsOf(base, head, both, {
+        importers: [],
+        sets: [],
+        dependencies: [],
         options: [],
         workspaces: [],
         content: [],
@@ -819,3 +831,252 @@ t.test('what package entries claim', async t => {
     'node ids are claimed by the version entry that lists them',
   )
 })
+
+t.test(
+  'what dependency edits, retargets, slot lists and same-id changes claim',
+  async t => {
+    const id = (spec: string) =>
+      joinDepIDTuple(['registry', 'npm', spec])
+    const a = id('a@1.0.0')
+    const b = id('b@1.0.0')
+    const peer = (n: number) =>
+      joinDepIDTuple(['registry', 'npm', 'c@1.0.0', `peer.${n}`])
+    const old = id('old@1.0.0')
+    const fresh = id('fresh@1.0.0')
+    const w = joinDepIDTuple(['workspace', 'w'])
+    const added = joinDepIDTuple(['workspace', 'new'])
+    const shared = {
+      [a]: [0, 'a'],
+      [b]: [0, 'b'],
+      [peer(1)]: [0, 'c'],
+      [peer(2)]: [0, 'c'],
+    }
+    const base = lock({
+      nodes: { ...shared, [old]: [0, 'old'] },
+      edges: {
+        [`${root} dep`]: `prod ^1 ${b}`,
+        [`${root} wrongrow`]: `prod ^1 ${b}`,
+        [`${root} wrongval`]: `prod ^1 ${b}`,
+        [`${root} peer`]: `prod * ${peer(1)}`,
+        [`${root} bad`]: 'garbage',
+        [`${w} peer`]: `prod * ${peer(1)}`,
+        [`${a} e`]: `prod ^1 ${b}`,
+        [`${a} f`]: `prod ^1 ${b}`,
+        [`${a} peer`]: `prod * ${peer(1)}`,
+        [`${old} k`]: `prod ^1 ${b}`,
+      },
+    })
+    const head = lock({
+      nodes: { ...shared, [fresh]: [0, 'fresh'] },
+      edges: {
+        [`${root} dep`]: `prod ^1.1 ${b}`,
+        [`${root} wrongrow`]: `prod ^2 ${b}`,
+        [`${root} wrongval`]: `prod ^3 ${b}`,
+        [`${root} peer`]: `prod * ${peer(2)}`,
+        [`${root} bad`]: `prod * ${b}`,
+        [`${root} added`]: `prod ^1 ${b}`,
+        [`${w} peer`]: `prod * ${peer(2)}`,
+        [`${added} x`]: `prod * ${b}`,
+        [`${a} e`]: `prod ^2 ${b}`,
+        [`${a} f`]: `prod ^2 ${b}`,
+        [`${a} peer`]: `prod * ${peer(2)}`,
+        [`${fresh} g`]: `prod ^1 ${b}`,
+        [`${fresh} h`]: `prod ^1 ${b}`,
+        [`${fresh} i`]: `prod * ${peer(2)}`,
+        [`${fresh} j`]: `prod * ${peer(2)}`,
+        [`${fresh} bad`]: 'garbage',
+      },
+    })
+    const toB = (spec: string) => ({
+      type: 'prod' as const,
+      spec,
+      target: { name: 'b', version: '1.0.0' },
+    })
+    const c = { name: 'c', version: '1.0.0' }
+    const result: Pick<LockfileDiff, 'dependencies' | 'packages'> = {
+      dependencies: [
+        { name: 'added', to: toB('^1'), importers: 0 },
+        {
+          name: 'dep',
+          from: toB('^1'),
+          to: toB('^1.1'),
+          importers: 0,
+        },
+        // another importer's edit
+        {
+          name: 'wrongrow',
+          from: toB('^1'),
+          to: toB('^2'),
+          importers: 1,
+        },
+        // not what the record says
+        {
+          name: 'wrongval',
+          from: toB('^1'),
+          to: toB('^4'),
+          importers: 0,
+        },
+      ],
+      packages: [
+        {
+          name: 'a',
+          dependencies: [
+            {
+              id: a,
+              version: '1.0.0',
+              changes: [
+                {
+                  name: 'e',
+                  from: { type: 'prod', spec: '^1' },
+                  to: { type: 'prod', spec: '^2' },
+                },
+              ],
+            },
+          ],
+        },
+        {
+          name: 'c',
+          retargets: [
+            {
+              from: '1.0.0',
+              to: '1.0.0',
+              base: peer(1),
+              head: peer(2),
+              consumers: [
+                { name: 'a', version: '1.0.0', as: 'peer' },
+              ],
+            },
+            {
+              from: '1.0.0',
+              to: '1.0.0',
+              base: peer(1),
+              head: peer(2),
+              importers: 0,
+            },
+          ],
+        },
+        {
+          name: 'fresh',
+          versions: [
+            {
+              version: '1.0.0',
+              on: 'head',
+              head: [fresh],
+              instances: [
+                {
+                  slots: [
+                    { name: 'g', ...toB('^1') },
+                    { name: 'h', ...toB('^9') },
+                    {
+                      name: 'i',
+                      type: 'prod',
+                      spec: '*',
+                      target: c,
+                      id: peer(1),
+                    },
+                    {
+                      name: 'j',
+                      type: 'prod',
+                      spec: '*',
+                      target: c,
+                      id: peer(2),
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          name: 'old',
+          versions: [
+            {
+              version: '1.0.0',
+              on: 'base',
+              base: [old],
+              instances: [
+                { ids: [old], slots: [{ name: 'k', ...toB('^1') }] },
+              ],
+            },
+          ],
+        },
+        // a slot list of a side the entry has no ids for
+        {
+          name: 'zz',
+          versions: [
+            {
+              version: '1.0.0',
+              on: 'base',
+              base: [id('zz@1.0.0')],
+              instances: [{ side: 'head', slots: [] }],
+            },
+          ],
+        },
+      ],
+    }
+    const claimed = (
+      r: Pick<LockfileDiff, 'dependencies' | 'packages'>,
+    ) =>
+      complete(
+        base,
+        head,
+        both,
+        claimsOf(base, head, both, {
+          importers: ['.', 'new', 'w'],
+          sets: [[0], [2]],
+          options: [],
+          workspaces: [],
+          content: [],
+          ...r,
+        }),
+      ).unclassified.map(d => `${d.kind} ${d.key}`)
+
+    const left = [
+      `edge ${root} wrongrow`,
+      `edge ${root} wrongval`,
+      // not an edge record
+      `edge ${root} bad`,
+      `edge ${fresh} bad`,
+      // the retarget names another importer
+      `edge ${w} peer`,
+      // an importer on one side only, which no workspace entry names
+      `edge ${added} x`,
+      `importer ${added}`,
+      `edge ${a} f`,
+      // a slot list that says another spec or instance
+      `edge ${fresh} h`,
+      `edge ${fresh} i`,
+    ]
+    t.strictSame(claimed(result), left.sort())
+    t.strictSame(
+      claimed({ ...result, dependencies: [] }),
+      [...left, `edge ${root} added`, `edge ${root} dep`].sort(),
+      'the edits of an importer by their entries',
+    )
+    const without = (drop: (p: PackageChange) => PackageChange) =>
+      claimed({ ...result, packages: result.packages.map(drop) })
+    t.strictSame(
+      without(({ dependencies: _, ...p }) => p),
+      [...left, `edge ${a} e`].sort(),
+      'the slots of an id on both sides by its entry',
+    )
+    t.strictSame(
+      without(({ retargets: _, ...p }) => p),
+      [...left, `edge ${a} peer`, `edge ${root} peer`].sort(),
+      'another instance by a retarget',
+    )
+    t.strictSame(
+      without(p => ({
+        ...p,
+        versions: p.versions?.map(({ instances: _, ...v }) => v),
+      })),
+      [
+        ...left,
+        `edge ${fresh} g`,
+        `edge ${fresh} j`,
+        `edge ${old} k`,
+      ].sort(),
+      'the slots of an instance compared with nothing by its list',
+    )
+  },
+)

@@ -30,7 +30,7 @@ export type FieldChange = {
   storedOnly?: true
 }
 
-const KNOWN_FLAGS =
+export const KNOWN_FLAGS =
   LockfileNodeFlagOptional |
   LockfileNodeFlagDev |
   LockfileNodeFlagBrotli
@@ -44,7 +44,7 @@ const CAUSES = new Set<ContentField>([
   'flags',
 ])
 
-const formatOf = (flags: number) =>
+export const formatOf = (flags: number) =>
   flags & LockfileNodeFlagBrotli ? 'tar.br' : 'tgz'
 
 /**
@@ -263,8 +263,10 @@ const memberOf = (x: Node, y: Node): PackageRef => {
 }
 
 /** a copy with sorted keys, so the result does not follow the input */
-const ordered = (v: unknown): unknown =>
-  v && typeof v === 'object' ? JSON.parse(String(stable(v))) : v
+export const ordered = <T>(v: T): T =>
+  v && typeof v === 'object' ?
+    (JSON.parse(String(stable(v))) as T)
+  : v
 
 /** bin paths without a leading `./`, which name the same file */
 const plainBins = (bins: unknown) =>

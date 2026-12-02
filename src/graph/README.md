@@ -89,25 +89,37 @@ lockfile with no importers). `differs` comes from a comparison of the
 two files record by record, whatever their key order: top-level keys,
 option entries, node ids and every slot of their tuples, edges and
 importers. `options` lists each option entry that differs, with its
-old and new value. `workspaces` lists the importers added, removed or
-moved, each with its dependencies; a move is inferred from one removed
-and one added importer with the same dependencies. `content` lists
-what the records of an id on both sides say differently (integrity,
-the registry origin of the url, the artifact format, a pinned git
-commit, bins, platform, flags and other slots), with the old and new
-values, grouped by cause; `storedOnly` marks values that load the
-same. `packages` lists, per package, the versions with an instance on
-one side only (with their instance ids), the versions replaced by
-another (paired by the dependency slot that moved, or by name inside
-the caret range of the old version), the moves between its instances
-with their consumers and dependency changes, and the versions only
-re-keyed; `totals` counts `added`, `removed` and `changed` in
+old and new value, and for a registry entry the number of packages
+whose registry url moved with it. `workspaces` lists the importers
+added, removed or moved, each with its dependencies; a move is
+inferred from one removed and one added importer with the same
+dependencies. `dependencies` lists the edits to the dependencies of
+importers on both sides (added, removed, another type, spec or
+version, or a git dependency locked to another commit), each once with
+the importers that made it. `content` lists what the records of an id
+on both sides say differently (integrity, the registry origin of the
+url, the artifact format, a pinned git commit, bins, platform, flags
+and other slots), with the old and new values, grouped by cause;
+`storedOnly` marks values that load the same. `packages` lists, per
+package, the versions with an instance on one side only (with their
+instance ids), the versions replaced by another (paired by the
+dependency slot that moved, or by name inside the caret range of the
+old version), the moves between its instances with their consumers and
+dependency changes, the retargets (a slot moved onto a version that
+was already locked, or off one that stays; never counted), the
+versions only re-keyed, and the dependency changes of its instances on
+both sides. A version on one side only has its stored dev and optional
+flags and its bins; one new on head has what its record says it is
+fetched from (`origin` indexes the registry urls in `origins`);
+instances compared with no instance of the other side list their own
+dependencies. `totals` counts `added`, `removed` and `changed` in
 `name@version` units. `sets` holds the importer sets that entries
 point to by index. `inconsistencies` lists records whose stored name
-is not the name in their id. A difference that no entry of the result
-names is listed in `unclassified` with its raw values. The result is
-plain data in a fixed order and holds no url credentials. Its types
-are in the `LockfileDiffTypes` namespace.
+is not the name in their id, and instances of a new version that
+record another artifact than its first one. A difference that no entry
+of the result names is listed in `unclassified` with its raw values.
+The result is plain data in a fixed order and holds no url
+credentials. Its types are in the `LockfileDiffTypes` namespace.
 
 ### `reify(options): Promise<ReifyResult>`
 

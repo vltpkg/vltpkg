@@ -294,7 +294,7 @@ const matchImporters = (
 }
 
 /** one package at one version, whatever the instance */
-const unitOf = (node: Node) => {
+export const unitOf = (node: Node) => {
   const { key, version } = identityOf(node)
   return `${key}\0${version}`
 }

@@ -1,0 +1,12 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~mkdirp@3.0.1": [4,"mkdirp","sha512-Q4N+ju3jgiAl39tiU1EI/AJ6A1mstCAM1c5J4/FJSU90SGGYcsm30vtjMY2iFvsO7j8jNY3XfMCI4w59hdFBtg==","https://registry.vlt.io/upstream/npm/mkdirp/-/mkdirp-3.0.1.tar.br",null,null,null,null,{  "mkdirp": "dist/cjs/src/bin.js"}],
+    "~npm~nanoid@3.3.7": [0,"nanoid","sha512-eSRppjcPIatRIMC1U6UngP8XFcz8MQWGQdt1MTBQ7NaAmvXDfvNxbvWV3x2y6CdEUciCSsDHDQZbhYaB8QEo2g==","https://registry.vlt.io/upstream/npm/nanoid/-/nanoid-3.3.7.tgz",null,null,null,null,{  "nanoid": "bin/nanoid.cjs"}]
+  },
+  "edges": {
+    "file~_d mkdirp": "prod 3.0.1 ~npm~mkdirp@3.0.1",
+    "file~_d nanoid": "prod 3.3.7 ~npm~nanoid@3.3.7"
+  }
+}

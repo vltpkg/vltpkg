@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import t from 'tap'
 import { lockfileDiff } from '../../src/lockfile-diff/index.ts'
+import { table } from '../../src/lockfile-diff/packages.ts'
 import type { LockfileDiff } from '../../src/lockfile-diff/types.ts'
 import { loadStandalone } from '../../src/lockfile/load-standalone.ts'
 import type { LockfileData } from '../../src/lockfile/types.ts'
@@ -64,10 +65,6 @@ const counts = ({
   removed,
   changed,
 })
-
-/** the unclassified records that are not edges */
-const notEdges = (result: LockfileDiff) =>
-  result.unclassified.filter(d => d.kind !== 'edge')
 
 const root = 'file~_d'
 const ws = (path: string) => `workspace~${path.replace('/', '+')}`
@@ -379,9 +376,9 @@ t.test('a move: its consumers and its own dependencies', async t => {
     'the root, as an index of importers',
   )
   t.strictSame(
-    result.unclassified.map(d => d.key),
-    [`${root} debug`, `${root} ms`],
-    'only the edits to the importer: every edge of the move is named',
+    result.unclassified,
+    [],
+    'every edge of the move and of the importer is named',
   )
 })
 
@@ -666,7 +663,7 @@ t.test('kit pairs', async t => {
   const pair = (dir: string, a = 'before', b = 'after') => {
     const result = run(`${dir}/${a}.json`, `${dir}/${b}.json`)
     t.strictSame(
-      notEdges(result),
+      result.unclassified,
       [],
       `${dir} ${a} ${b}: no record left`,
     )
@@ -684,8 +681,6 @@ t.test('kit pairs', async t => {
         pairedBy,
       ],
     )
-  const importerEdge = (result: LockfileDiff) =>
-    result.unclassified.map(d => d.key)
 
   t.test('01 a production dependency added', async t => {
     const result = pair('add-prod-dep')
@@ -725,7 +720,6 @@ t.test('kit pairs', async t => {
     t.strictSame(find(result, 'ms').moves?.[0]?.consumers, [
       { name: 'debug', version: '4.3.7', was: '4.3.4' },
     ])
-    t.strictSame(importerEdge(result), [`${root} debug`])
   })
 
   t.test('03b minor upgrade', async t => {
@@ -767,7 +761,6 @@ t.test('kit pairs', async t => {
         pairedBy: 'slot',
       },
     ])
-    t.strictSame(importerEdge(result), [`${root} debug`])
   })
 
   t.test('05b patch downgrade', async t => {
@@ -775,7 +768,6 @@ t.test('kit pairs', async t => {
     t.strictSame(replaced(result, 'debug'), [
       ['4.3.7', '4.3.4', 'down', 'patch', 'slot'],
     ])
-    t.strictSame(importerEdge(result), [`${root} debug`])
   })
 
   t.test('06a a transitive dependency updated', async t => {
@@ -792,6 +784,12 @@ t.test('kit pairs', async t => {
           version: '7.2.0',
           on: 'head',
           head: [npm('supports-color@7.2.0')],
+          artifact: {
+            origin: 0,
+            format: 'tar.br',
+            integrity:
+              'sha512-UKfuujLkJQSxsCZBIOcwK0g1k18//LjPVAy8YJRzcNKWK2H1Kjio7d1m6N6UUJZVuS7mrWHRTK7EVzinAeNJkg==',
+          },
         },
       ],
       replacements: [
@@ -886,6 +884,11 @@ t.test('kit pairs', async t => {
             head: [
               'remote~https_c++registry.npmjs.org+ms+-+ms-2.1.2.tgz',
             ],
+            artifact: {
+              integrity:
+                'sha512-sGkPx+VjMtmA6MX27oA4FBFELFCZZ4S4XqeGOXCv68tT+jb3vk/RyaKWP0PTKyWtmLSM0b+adUTEvbs1PEaH2w==',
+              resolved: url,
+            },
           },
         ],
       },
@@ -965,4 +968,473 @@ t.test('vltpkg v1.0.1 to v1.9.0, trimmed', async t => {
   t.strictSame(find(result, 'cliui').moves?.[0]?.consumers, [
     { name: 'yargs', version: '18.1.0', was: '17.7.3' },
   ])
+})
+
+/** the importer paths of a set */
+const pathsOf = (result: LockfileDiff, set?: number) =>
+  result.sets[set ?? -1]?.map(i => result.importers[i])
+
+t.test(
+  'a slot moved onto a version that stays: a retarget',
+  async t => {
+    // a: ms 2.1.2 -> 2.1.3, which b already has; c: ms 1.0.0 -> 2.0.0
+    const result = run(
+      'multi-version-converge/before.json',
+      'multi-version-converge/after.json',
+    )
+    const ms = find(result, 'ms')
+    t.strictSame(
+      ms.retargets?.map(({ importers, ...m }) => ({
+        ...m,
+        importers: pathsOf(result, importers),
+      })),
+      [
+        {
+          from: '2.1.2',
+          to: '2.1.3',
+          head: npm('ms@2.1.3'),
+          movement: {
+            direction: 'up',
+            releaseType: 'patch',
+            withinCaret: true,
+          },
+          importers: ['packages/a'],
+        },
+      ],
+    )
+    t.strictSame(
+      ms.moves?.map(m => [
+        m.from,
+        m.to,
+        pathsOf(result, m.importers),
+      ]),
+      [['1.0.0', '2.0.0', ['packages/c']]],
+    )
+    t.strictSame(
+      counts(result),
+      { added: 0, removed: 1, changed: 1 },
+      'a retarget is not counted',
+    )
+  },
+)
+
+t.test('a retarget between two instances of one version', async t => {
+  const foo = (n: number) => npm(`foo@1.0.0~peer.${n}`)
+  const e = (v: string) => npm(`e@${v}`)
+  const side = (to: number) =>
+    lock(
+      {
+        [foo(1)]: rec('foo'),
+        [foo(2)]: rec('foo'),
+        [npm('p@1.0.0')]: rec('p'),
+        [npm('q@1.0.0')]: rec('q'),
+        [e('1.0.0')]: rec('e'),
+        [e('2.0.0')]: rec('e'),
+      },
+      [
+        [root, 'p', `prod * ${npm('p@1.0.0')}`],
+        [root, 'q', `prod * ${npm('q@1.0.0')}`],
+        [npm('p@1.0.0'), 'foo', `prod * ${foo(to)}`],
+        [npm('q@1.0.0'), 'foo', `prod * ${foo(2)}`],
+        [foo(1), 'e', `prod ^1 ${e('1.0.0')}`],
+        [foo(2), 'e', `prod ^2 ${e('2.0.0')}`],
+      ],
+    )
+  const result = run(side(1), side(2))
+  t.strictSame(result.packages, [
+    {
+      name: 'foo',
+      retargets: [
+        {
+          from: '1.0.0',
+          to: '1.0.0',
+          base: foo(1),
+          head: foo(2),
+          consumers: [{ name: 'p', version: '1.0.0' }],
+          dependencies: [
+            {
+              name: 'e',
+              from: {
+                type: 'prod',
+                spec: '^1',
+                target: { name: 'e', version: '1.0.0' },
+              },
+              to: {
+                type: 'prod',
+                spec: '^2',
+                target: { name: 'e', version: '2.0.0' },
+              },
+            },
+          ],
+        },
+      ],
+    },
+  ])
+  t.strictSame(counts(result), { added: 0, removed: 0, changed: 0 })
+  t.strictSame(result.unclassified, [])
+})
+
+t.test('the dependencies of an instance on both sides', async t => {
+  const foo = (v: string) => npm(`foo@${v}`)
+  const side = (spec: string, extra: EdgeRecord[] = []) =>
+    lock(
+      {
+        [foo('1.0.0')]: rec('foo'),
+        [foo('2.0.0')]: rec('foo'),
+        [npm('p@1.0.0')]: rec('p'),
+        [npm('e@1.0.0')]: rec('e'),
+      },
+      [
+        [root, 'foo', `prod 1 ${foo('1.0.0')}`],
+        [root, 'p', `prod 1 ${npm('p@1.0.0')}`],
+        [npm('p@1.0.0'), 'foo', `prod 2 ${foo('2.0.0')}`],
+        [foo('1.0.0'), 'e', `prod ${spec} ${npm('e@1.0.0')}`],
+        [foo('2.0.0'), 'e', `prod ${spec} ${npm('e@1.0.0')}`],
+        ...extra,
+      ],
+    )
+  const result = run(
+    side('^1'),
+    side('~1', [[foo('1.0.0'), 'f', 'optional ^1 MISSING']]),
+  )
+  const spec = {
+    name: 'e',
+    from: { type: 'prod', spec: '^1' },
+    to: { type: 'prod', spec: '~1' },
+  }
+  t.strictSame(result.packages, [
+    {
+      name: 'foo',
+      dependencies: [
+        {
+          id: foo('1.0.0'),
+          version: '1.0.0',
+          changes: [
+            spec,
+            {
+              name: 'f',
+              to: { type: 'optional', spec: '^1', unresolved: true },
+            },
+          ],
+        },
+        { id: foo('2.0.0'), version: '2.0.0', changes: [spec] },
+      ],
+    },
+  ])
+  t.strictSame(result.unclassified, [])
+})
+
+t.test('what a version on one side only says', async t => {
+  // esbuild and its platform packages added, bumped, removed
+  const dir = 'optional-platform-packages'
+  const added = run(`${dir}/before.json`, `${dir}/esbuild-added.json`)
+  const platform = added.packages.filter(p =>
+    p.name.startsWith('@esbuild/'),
+  )
+  t.equal(platform.length, 23)
+  t.ok(
+    platform.every(
+      p =>
+        p.versions?.[0]?.optional === true &&
+        p.versions[0].artifact?.platform,
+    ),
+    'optional, with the platform they run on',
+  )
+  t.strictSame(
+    find(added, '@esbuild/linux-x64').versions?.[0]?.artifact,
+    {
+      origin: 0,
+      format: 'tar.br',
+      integrity:
+        'sha512-ri2ojba/B3BlqyfnnbDnIlyA1rRlfFnlhJnb+CR1YK6tYJLQ6rxxNuZgrz0LdHngDNQLLMSQYH8cHpZ3GV4+UQ==',
+      platform: {
+        cpu: ['x64'],
+        engines: { node: '>=12' },
+        os: ['linux'],
+      },
+    },
+  )
+  const esbuild = find(added, 'esbuild').versions?.[0]
+  t.strictSame(esbuild?.bins, ['esbuild'])
+  t.equal(esbuild?.optional, undefined)
+  t.strictSame(
+    esbuild?.instances?.map(i => [i.side, i.ids, i.slots.length]),
+    [[undefined, undefined, 23]],
+    'its 23 platform packages',
+  )
+  t.ok(
+    esbuild?.instances?.[0]?.slots.every(
+      s => s.type === 'optional' && s.target?.version === '0.21.5',
+    ),
+  )
+
+  const bumped = run(
+    `${dir}/esbuild-added.json`,
+    `${dir}/esbuild-bumped.json`,
+  )
+  t.strictSame(
+    bumped.packages
+      .filter(p => !p.replacements)
+      .map(p => [p.name, p.versions?.map(v => v.on)]),
+    [['@esbuild/openbsd-arm64', ['head']]],
+    'esbuild and 23 platform packages replaced, one added',
+  )
+  t.equal(
+    find(bumped, 'esbuild').versions?.[1]?.instances,
+    undefined,
+    'a replacement compares its dependencies in its move',
+  )
+
+  const removed = run(
+    `${dir}/esbuild-bumped.json`,
+    `${dir}/before.json`,
+  )
+  const gone = find(removed, 'esbuild').versions?.[0]
+  t.strictSame(
+    [
+      gone?.on,
+      gone?.bins,
+      gone?.artifact,
+      gone?.instances?.[0]?.slots.length,
+    ],
+    ['base', ['esbuild'], undefined, 24],
+  )
+})
+
+t.test('what a version new on head is fetched from', async t => {
+  const result = run(
+    'add-prod-dep/before.json',
+    'add-prod-dep/after.json',
+  )
+  t.strictSame(result.origins, [
+    'https://registry.vlt.io/upstream/npm/',
+  ])
+  t.strictSame(find(result, 'chalk').versions?.[0]?.artifact, {
+    origin: 0,
+    format: 'tar.br',
+    integrity:
+      'sha512-h93UASIeCWTn7ymEiL1nAjMwVLecDSwL7ggIiIo5DsSAr8nbkQ0Fm0UCbRHrvHNkUasH5M/GvTZRs3EsV/g0GQ==',
+  })
+  const file = run(
+    'file-link-remote/before.json',
+    'file-link-remote/file-added.json',
+  )
+  t.strictSame(
+    file.packages.find(p => p.kind === 'file')?.versions?.[0]
+      ?.artifact,
+    { resolved: 'local-a' },
+  )
+  // nanoid gains a bin, mkdirp moves its bin
+  const bins = run(
+    'bin-map-changes/before.json',
+    'bin-map-changes/after.json',
+  )
+  t.strictSame(
+    ['nanoid', 'mkdirp'].map(name =>
+      find(bins, name).versions?.map(v => [
+        v.version,
+        v.bins,
+        v.artifact?.bins,
+      ]),
+    ),
+    [
+      [
+        ['2.1.11', undefined, undefined],
+        ['3.3.7', ['nanoid'], { nanoid: 'bin/nanoid.cjs' }],
+      ],
+      [
+        ['0.5.6', ['mkdirp'], undefined],
+        ['3.0.1', ['mkdirp'], { mkdirp: 'dist/cjs/src/bin.js' }],
+      ],
+    ],
+  )
+})
+
+t.test('the rest of the record of a new version', async t => {
+  const base = lock({ [npm('p@1.0.0')]: rec('p') }, [
+    [root, 'p', `prod * ${npm('p@1.0.0')}`],
+  ])
+  const head = lock(
+    {
+      [npm('p@1.0.0')]: rec('p'),
+      // an unknown flag bit, a location and a type target
+      [npm('a@1.0.0')]: [
+        12,
+        'a',
+        'sha512-a==',
+        'https://r.example/a/-/a-1.0.0.tar.br',
+        './x',
+        null,
+        null,
+        null,
+        null,
+        null,
+        'a-types',
+      ],
+      // not where the registry serves it
+      [npm('b@1.0.0')]: [
+        0,
+        'b',
+        'sha512-b==',
+        'https://r.example/x/b.tgz',
+      ],
+      // a format bit means nothing to a directory
+      'file~c': [4, 'c', null, 'c'],
+    },
+    [
+      [root, 'p', `prod * ${npm('p@1.0.0')}`],
+      [root, 'a', `prod * ${npm('a@1.0.0')}`],
+      [root, 'b', `prod * ${npm('b@1.0.0')}`],
+      [root, 'c', 'prod file:./c file~c'],
+      [npm('a@1.0.0'), 'w', `prod workspace:* ${ws('w')}`],
+    ],
+  )
+  const result = run(base, head)
+  const artifact = (name: string) =>
+    result.packages.find(p => p.name === name)?.versions?.[0]
+      ?.artifact
+  t.strictSame(result.origins, [
+    'https://r.example/',
+    'https://r.example/x/',
+  ])
+  t.strictSame(artifact('a'), {
+    origin: 0,
+    format: 'tar.br',
+    integrity: 'sha512-a==',
+    location: './x',
+    typeTarget: 'a-types',
+    flags: 12,
+  })
+  t.strictSame(artifact('b'), {
+    origin: 1,
+    format: 'tgz',
+    integrity: 'sha512-b==',
+    resolved: 'https://r.example/x/b.tgz',
+  })
+  t.strictSame(artifact('c'), { resolved: 'c', flags: 4 })
+  t.strictSame(
+    find(result, 'a').versions?.[0]?.instances?.[0]?.slots,
+    [
+      {
+        name: 'w',
+        type: 'prod',
+        spec: 'workspace:*',
+        target: { kind: 'workspace', name: 'w', version: '' },
+      },
+    ],
+    'a workspace has no instances to tell apart',
+  )
+  t.strictSame(result.unclassified, [])
+})
+
+t.test('instances of a new version that disagree', async t => {
+  const foo = (n: number) => npm(`foo@1.0.0~peer.${n}`)
+  const url =
+    'https://registry.vlt.io/upstream/npm/foo/-/foo-1.0.0.tgz'
+  const result = run(
+    lock({ [npm('p@1.0.0')]: rec('p') }, [
+      [root, 'p', `prod * ${npm('p@1.0.0')}`],
+    ]),
+    lock(
+      {
+        [npm('p@1.0.0')]: rec('p'),
+        [npm('q@1.0.0')]: rec('q'),
+        [npm('r@1.0.0')]: rec('r'),
+        [foo(1)]: [0, 'foo', 'sha512-one==', url],
+        // another integrity, and the url the first one stores
+        [foo(2)]: [2, 'foo', 'sha512-two=='],
+        // no integrity
+        [foo(3)]: [0, 'foo'],
+      },
+      [
+        [root, 'p', `prod * ${npm('p@1.0.0')}`],
+        [root, 'q', `prod * ${npm('q@1.0.0')}`],
+        [root, 'r', `prod * ${npm('r@1.0.0')}`],
+        [npm('p@1.0.0'), 'foo', `prod * ${foo(1)}`],
+        [npm('q@1.0.0'), 'foo', `prod * ${foo(2)}`],
+        [npm('r@1.0.0'), 'foo', `prod * ${foo(3)}`],
+      ],
+    ),
+  )
+  const version = find(result, 'foo').versions?.[0]
+  t.strictSame(
+    [version?.dev, version?.artifact?.integrity],
+    [[foo(2)], 'sha512-one=='],
+  )
+  t.strictSame(result.inconsistencies, [
+    {
+      side: 'head',
+      kind: 'artifact',
+      id: foo(2),
+      package: { name: 'foo', version: '1.0.0' },
+      field: 'integrity',
+      found: 'sha512-two==',
+    },
+    {
+      side: 'head',
+      kind: 'artifact',
+      id: foo(3),
+      package: { name: 'foo', version: '1.0.0' },
+      field: 'integrity',
+    },
+  ])
+})
+
+t.test('one more instance, with its own dependencies', async t => {
+  const foo = (n: number) => npm(`foo@1.0.0~peer.${n}`)
+  const side = (more: boolean) =>
+    lock(
+      {
+        [foo(1)]: rec('foo'),
+        ...(more ? { [foo(2)]: rec('foo') } : undefined),
+        [npm('p@1.0.0')]: rec('p'),
+        [npm('e@1.0.0')]: rec('e'),
+      },
+      [
+        [root, 'foo', `prod * ${foo(1)}`],
+        [root, 'p', `prod * ${npm('p@1.0.0')}`],
+        ...(more ?
+          ([
+            [npm('p@1.0.0'), 'foo', `prod * ${foo(2)}`],
+            [foo(2), 'e', `prod ^1 ${npm('e@1.0.0')}`],
+          ] as EdgeRecord[])
+        : []),
+      ],
+    )
+  const result = run(side(false), side(true))
+  t.strictSame(find(result, 'foo').versions, [
+    {
+      version: '1.0.0',
+      on: 'both',
+      base: [foo(1)],
+      head: [foo(1), foo(2)],
+      instances: [
+        {
+          side: 'head',
+          ids: [foo(2)],
+          slots: [
+            {
+              name: 'e',
+              type: 'prod',
+              spec: '^1',
+              target: { name: 'e', version: '1.0.0' },
+            },
+          ],
+        },
+      ],
+    },
+  ])
+  t.strictSame(result.unclassified, [])
+})
+
+t.test('a table of interned values', async t => {
+  const names = table<string>(s => s.toLowerCase())
+  t.strictSame(
+    ['b', 'a', 'B', 'c'].map(names.add),
+    [0, 1, 0, 2],
+    'one index per key',
+  )
+  const { values, final } = names.finish()
+  t.strictSame(values, ['a', 'b', 'c'])
+  t.strictSame([0, 1, 2, 3].map(final), [1, 0, 2, -1])
 })
