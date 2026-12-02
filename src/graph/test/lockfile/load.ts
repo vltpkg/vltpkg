@@ -19,6 +19,7 @@ import { appendNodes } from '../../src/ideal/append-nodes.ts'
 import { save } from '../../src/lockfile/save.ts'
 import {
   diffLockfileOptions,
+  diffStoredOptions,
   load,
   loadData,
   loadHidden,
@@ -2214,6 +2215,52 @@ t.test('diffLockfileOptions', async t => {
       'a changed modifier',
     )
   })
+})
+
+t.test('diffStoredOptions', async t => {
+  const github = defaultGitHosts.github
+  const block = {
+    'git-hosts': { github },
+    registries: { corp: 'https://corp.example/old/' },
+  }
+  t.strictSame(diffStoredOptions(block, block), [], 'same block')
+  t.strictSame(
+    diffStoredOptions(block, {
+      registries: block.registries,
+      'git-hosts': block['git-hosts'],
+    }),
+    [],
+    'reordered keys are not a change',
+  )
+  t.strictSame(
+    diffStoredOptions(block, {
+      registries: {
+        npm: 'https://acct.example/npm/',
+        corp: 'https://corp.example/new/',
+      },
+    }),
+    [
+      {
+        section: 'git-hosts',
+        key: 'github',
+        from: github,
+        to: undefined,
+      },
+      {
+        section: 'registries',
+        key: 'corp',
+        from: 'https://corp.example/old/',
+        to: 'https://corp.example/new/',
+      },
+      {
+        section: 'registries',
+        key: 'npm',
+        from: undefined,
+        to: 'https://acct.example/npm/',
+      },
+    ],
+    'without rules, every stored entry is compared as written',
+  )
 })
 
 t.test('the built-in npm mirror and registries.npm', async t => {
