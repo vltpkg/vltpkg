@@ -1,4 +1,5 @@
 import type { DepID } from '@vltpkg/dep-id'
+import type { ReleaseType } from '@vltpkg/semver'
 import type { DependencyTypeShort } from '@vltpkg/types'
 import type { Graph } from '../graph.ts'
 import type {
@@ -57,8 +58,16 @@ export type Unclassified = {
   head?: string
 }
 
-/** Record counts of each side. */
+/**
+ * Record counts of each side, and package counts in `name@version`
+ * units: `changed` is a version replaced by another, or a version on
+ * both sides whose content changed; `added` and `removed` are the
+ * versions that entered or left and are not an end of a replacement.
+ */
 export type Totals = {
+  added: number
+  removed: number
+  changed: number
   /** lockfile node records */
   entries: { base: number; head: number }
   /** lockfile edge records */
@@ -148,20 +157,23 @@ export type ContentField =
   | 'bins'
   | 'typeTarget'
 
-/** A record whose content changed, with its own values if any. */
-export type ContentMember = PackageRef & {
-  id: DepID
-  from?: unknown
-  to?: unknown
-}
+/**
+ * A record whose content changed, with its own values if any: one id
+ * on both sides, or two instances of one version under other ids.
+ */
+export type ContentMember = PackageRef &
+  ({ id: DepID } | { base: DepID; head: DepID }) & {
+    from?: unknown
+    to?: unknown
+  }
 
 /**
- * One cause of content changes at ids on both sides, and the records
- * it changed. `origin`, `format`, `dev`, `optional` and `flags` groups
+ * One cause of content changes at ids on both sides, or between two
+ * instances of a version, and the records it changed. `origin`, `format`, `dev`, `optional` and `flags` groups
  * hold their values once; any other field's values are on each member.
  * A value is left out when its side has none, and objects have their
  * keys sorted. Sorted by `field`, `change`, values, then `storedOnly`;
- * members by `id`.
+ * members by `id` (or `base`), then `head`.
  */
 export type ContentChange = {
   field: ContentField
@@ -191,6 +203,128 @@ export type Inconsistency = {
   found: string
 }
 
+/** One side of a dependency slot. */
+export type SlotSide = {
+  type: DependencyTypeShort
+  /** the spec as the lockfile stores it */
+  spec: string
+  /**
+   * What the slot resolves to. Left out when both sides resolve to the
+   * same package: its version or instance change is then a move of
+   * that package, which names this slot's package as a consumer.
+   */
+  target?: PackageRef
+  /** the lockfile records no target for it */
+  unresolved?: true
+}
+
+/**
+ * A dependency slot that differs between two instances: only `from`,
+ * removed; only `to`, added; both, its type, spec or target changed.
+ */
+export type SlotChange = {
+  name: string
+  from?: SlotSide
+  to?: SlotSide
+}
+
+/** How two versions of one package relate. */
+export type Movement = {
+  /** `other` when the two are not registry semver versions */
+  direction: 'up' | 'down' | 'other'
+  /** `diff()` of the two versions */
+  releaseType?: ReleaseType
+  /** the higher version satisfies `^<the lower one>` */
+  withinCaret?: boolean
+}
+
+/**
+ * A version with an instance (a lockfile record, one per peer context
+ * or modifier) on one side only, with every instance id of that
+ * version on each side, sorted. Sorted by `version`.
+ */
+export type VersionEntry = {
+  version: string
+  on: 'base' | 'head' | 'both'
+  base?: DepID[]
+  head?: DepID[]
+}
+
+/**
+ * A version that left, replaced by one that came. Among the versions
+ * on base only and on head only, the pair with the most dependency
+ * slots moving from one to the other pairs first, each version once
+ * (`pairedBy: 'slot'`); a single version left on each side then pairs
+ * only when the new one is inside the caret range of the old one
+ * (`pairedBy: 'name'`). Sorted by `from`.
+ */
+export type Replacement = Movement & {
+  from: string
+  to: string
+  pairedBy: 'slot' | 'name'
+}
+
+/** A package whose dependency slot moved with a move. */
+export type Consumer = PackageRef & {
+  /** its own version on base, when it moved too */
+  was?: string
+  /** the slot name, when it is not the package's name */
+  as?: string
+  /** the slot is a peer dependency on both sides */
+  peer?: true
+  /** its spec is a range the new version does not satisfy */
+  outside?: true
+}
+
+/**
+ * Two instances of the package where the head one takes the place of
+ * the base one, under another id, and the dependency slots that led
+ * there. `base` and `head` are the two ids, each left out when the
+ * version entry lists one instance on that side. A move between two
+ * instances of one version is listed only when the two differ in
+ * their dependencies, or when it says which of several instances a
+ * consumer went to. Sorted by `from`, `to`, then the ids.
+ */
+export type SlotMove = {
+  from: string
+  to: string
+  base?: DepID
+  head?: DepID
+  /** for two versions that are not a replacement */
+  movement?: Movement
+  /** index into `sets`: the importers whose slot moved */
+  importers?: number
+  /** the packages whose slot moved, sorted by name, then version */
+  consumers?: Consumer[]
+  /** how the two instances' own dependencies differ, sorted by name */
+  dependencies?: SlotChange[]
+}
+
+/**
+ * Everything the diff says about one package: its kind and name, read
+ * from its ids. Sorted by `kind` (registry first), then `name`.
+ */
+export type PackageChange = {
+  /** left out for a registry package */
+  kind?: Exclude<PackageKind, 'registry'>
+  /** the package name; for git the remote, else the path or url */
+  name: string
+  /** not a registry package: the name the lockfile stores for it */
+  label?: string
+  /**
+   * More or fewer peer variants are versions on both sides with
+   * another number of instances.
+   */
+  versions?: VersionEntry[]
+  replacements?: Replacement[]
+  moves?: SlotMove[]
+  /**
+   * Versions whose instances are under other ids and nothing else: as
+   * many of them, the same records, the same dependencies.
+   */
+  rekeyed?: string[]
+}
+
 /** What differs between two lockfiles. */
 export type LockfileDiff = {
   schemaVersion: 1
@@ -201,6 +335,8 @@ export type LockfileDiff = {
   totals: Totals
   /** every importer path of either side: the root first, then sorted */
   importers: string[]
+  /** sets of indexes into `importers`, each sorted; sorted */
+  sets: number[][]
   /** sorted by `kind`, then `key` */
   unclassified: Unclassified[]
   /** what one side says that disagrees with itself, base then head */
@@ -212,6 +348,11 @@ export type LockfileDiff = {
   options: OptionsChange[]
   /** importers added, removed or moved, with their dependencies */
   workspaces: WorkspaceChange[]
-  /** what the records of ids on both sides say, grouped by cause */
+  /**
+   * what the records of ids on both sides, or of instances of one
+   * version, say differently, grouped by cause
+   */
   content: ContentChange[]
+  /** the packages with versions that came, went, moved or re-keyed */
+  packages: PackageChange[]
 }

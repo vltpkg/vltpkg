@@ -302,7 +302,7 @@ const unitOf = (node: Node) => {
 const byNodeID = (a: Node, b: Node) => byCodeUnit(a.id, b.id)
 
 /** every slot of a node with the package version it resolves to */
-const slotList = (node: Node) =>
+export const slotList = (node: Node) =>
   [...node.edgesOut.values()]
     .map(
       e =>

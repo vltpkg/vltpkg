@@ -1,0 +1,14 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~lru-cache@6.0.0": [4,"lru-cache","sha512-REyHziCjhcCsr7nEjAOTcSV0NrZMad3StiG6QTSUHustUGeHNIAm2BO7fVLCbxWeMtCrqH6Efc8Q53btkbYeHg==","https://registry.vlt.io/upstream/npm/lru-cache/-/lru-cache-6.0.0.tar.br"],
+    "~npm~semver@7.5.4": [4,"semver","sha512-Rq3473HaT4x+0YTA1e987Gry/0Qlpv+J51Xw6jkMYkJEVioawAlsEVorerPuhcyZttjJKi1fc/wFyW15IZ6hfg==","https://registry.vlt.io/upstream/npm/semver/-/semver-7.5.4.tar.br",null,null,null,null,{  "semver": "bin/semver.js"}],
+    "~npm~yallist@4.0.0": [4,"yallist","sha512-yJj8oKOABlwzY9x/8YGd1qLjW+in5/McVnOPYk7VHFwijvoEd7EwBrXZ3sP7t0jGDWsaP/yr7ZWCUX/h1e3DVw==","https://registry.vlt.io/upstream/npm/yallist/-/yallist-4.0.0.tar.br"]
+  },
+  "edges": {
+    "file~_d semver": "prod 7.5.4 ~npm~semver@7.5.4",
+    "~npm~lru-cache@6.0.0 yallist": "prod ^4.0.0 ~npm~yallist@4.0.0",
+    "~npm~semver@7.5.4 lru-cache": "prod ^6.0.0 ~npm~lru-cache@6.0.0"
+  }
+}

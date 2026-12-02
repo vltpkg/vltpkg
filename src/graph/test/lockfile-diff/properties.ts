@@ -5,10 +5,15 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import t from 'tap'
+import { splitDepID } from '@vltpkg/dep-id'
+import type { DepID } from '@vltpkg/dep-id'
 import { complete } from '../../src/lockfile-diff/complete.ts'
 import { lockfileDiff } from '../../src/lockfile-diff/index.ts'
 import { redactResult } from '../../src/lockfile-diff/redact.ts'
-import type { Unclassified } from '../../src/lockfile-diff/types.ts'
+import type {
+  LockfileDiff,
+  Unclassified,
+} from '../../src/lockfile-diff/types.ts'
 import {
   loadStandalone,
   lockfileImporterIDs,
@@ -55,6 +60,43 @@ const PAIRS: [string | null, string | null][] = [
   ['vltpkg-a56616c7b/before.json', 'vltpkg-a56616c7b/after.json'],
   ['vltpkg-5a05caac1/before.json', 'vltpkg-5a05caac1/after.json'],
   ['vltpkg-5efc8dbac/before.json', 'vltpkg-5efc8dbac/after.json'],
+  ...[
+    'add-prod-dep',
+    'remove-prod-dep',
+    'upgrade-patch',
+    'upgrade-minor',
+    'upgrade-major',
+    'downgrade-major',
+    'downgrade-patch',
+    'transitive-only-update',
+    'transitive-only-relock',
+    'multi-version-two-to-three',
+    'multi-version-converge',
+    'peer-set-rekey-single',
+    'peer-set-rekey-workspaces',
+    'vltpkg-f9956d13',
+    'vltpkg-v1.0.1-v1.9.0',
+  ].map((dir): [string, string] => [
+    `${dir}/before.json`,
+    `${dir}/after.json`,
+  ]),
+  ...[
+    ['npm-alias', 'before', 'alias-added'],
+    ['npm-alias', 'alias-added', 'alias-retargeted'],
+    ['npm-alias', 'alias-retargeted', 'alias-version-moved'],
+    ['file-link-remote', 'before', 'file-added'],
+    ['file-link-remote', 'file-added', 'link-added'],
+    ['file-link-remote', 'link-added', 'remote-added'],
+    ['file-link-remote', 'remote-added', 'remote-moved'],
+    ['file-link-remote', 'remote-moved', 'file-to-link'],
+    ['peer-set-rekey-workspaces', 'after', 'split'],
+    ['peer-variants-regrouped', 'before', 'after'],
+    ['peer-variants-regrouped', 'after', 'regrouped'],
+    ['peer-variants-regrouped', 'regrouped', 'merged'],
+  ].map(([dir, a, b]): [string, string] => [
+    `${dir}/${a}.json`,
+    `${dir}/${b}.json`,
+  ]),
 ]
 
 const read = (path: string | null): LockfileData =>
@@ -293,11 +335,26 @@ const swapped = new Map([
   ['to', 'from'],
   ['added', 'removed'],
   ['removed', 'added'],
+  ['up', 'down'],
+  ['down', 'up'],
 ])
 
-/** base and head swapped everywhere, and what came and went */
+/** the values that name a side or a direction */
+const SWAPPED_VALUES = new Set(['change', 'on', 'direction'])
+
+/**
+ * base and head swapped everywhere, and what came and went; a
+ * consumer's version and the one it `was` trade places
+ */
 const mirror = (v: unknown, key?: string): unknown =>
-  Array.isArray(v) ? v.map(x => mirror(x))
+  Array.isArray(v) ?
+    v.map(x =>
+      mirror(
+        key === 'consumers' && 'was' in x ?
+          { ...x, version: x.was, was: x.version }
+        : x,
+      ),
+    )
   : v && typeof v === 'object' ?
     Object.fromEntries(
       Object.entries(v).map(([k, x]) => [
@@ -305,8 +362,34 @@ const mirror = (v: unknown, key?: string): unknown =>
         mirror(x, k),
       ]),
     )
-  : key === 'change' ? (swapped.get(String(v)) ?? v)
+  : key && SWAPPED_VALUES.has(key) ? (swapped.get(String(v)) ?? v)
   : v
+
+/**
+ * What the mirror is compared on. A pairing by name is one-way (the new
+ * version inside the caret range of the old one), and so is a
+ * consumer's range that the new version is `outside` of: each name
+ * pairing is counted as a removal and an addition instead.
+ */
+const symmetric = (result: LockfileDiff) => {
+  const r = structuredClone(result)
+  for (const p of r.packages) {
+    const named = p.replacements?.filter(x => x.pairedBy === 'name')
+    if (named?.length) {
+      r.totals.changed -= named.length
+      r.totals.added += named.length
+      r.totals.removed += named.length
+      p.replacements = p.replacements?.filter(
+        x => x.pairedBy !== 'name',
+      )
+      if (!p.replacements?.length) delete p.replacements
+    }
+    for (const m of p.moves ?? []) {
+      for (const c of m.consumers ?? []) delete c.outside
+    }
+  }
+  return r
+}
 
 /**
  * Every array sorted by the JSON of its items and every object by key,
@@ -332,9 +415,69 @@ t.test('swapped sides give the mirror', async t => {
   for (const pair of PAIRS) {
     const [a, b] = pair
     t.strictSame(
-      canonical(run([b, a])),
-      canonical(mirror(run(pair)) as object),
+      canonical(symmetric(run([b, a]))),
+      canonical(mirror(symmetric(run(pair))) as object),
       `${a} ${b}`,
     )
   }
 })
+
+/** a tuple without the `null` slots that pad its end, keys sorted */
+const record = (tuple: readonly unknown[] = []) => {
+  const slots = [...tuple]
+  while (slots.at(-1) === null) slots.pop()
+  return canonicalJSON(slots)
+}
+
+t.test('re-keyed versions hold the same records', async t => {
+  let rekeyed = 0
+  for (const pair of PAIRS) {
+    const [a, b] = pair
+    const base = read(a)
+    const head = read(b)
+    const bag = (
+      data: LockfileData,
+      other: LockfileData,
+      ids: DepID[] = [],
+    ) =>
+      ids
+        .filter(id => !Object.hasOwn(other.nodes, id))
+        .map(id => record(data.nodes[id]))
+        .sort()
+    for (const p of run(pair).packages) {
+      for (const version of p.rekeyed ?? []) {
+        rekeyed++
+        const v = p.versions?.find(v => v.version === version)
+        t.strictSame(
+          bag(base, head, v?.base),
+          bag(head, base, v?.head),
+          `${a} ${b}: ${p.name}@${version}`,
+        )
+      }
+    }
+  }
+  t.ok(rekeyed, 'some versions are re-keyed')
+})
+
+t.test(
+  'name@version on head minus base is added minus removed',
+  async t => {
+    /** registry ids by name@version, any other id as it is */
+    const units = (data: LockfileData) =>
+      new Set(
+        Object.keys(data.nodes).map(id => {
+          const [type, , second] = splitDepID(id)
+          return type === 'registry' ? second : id
+        }),
+      ).size
+    for (const pair of PAIRS) {
+      const [a, b] = pair
+      const { added, removed } = run(pair).totals
+      t.equal(
+        units(read(b)) - units(read(a)),
+        added - removed,
+        `${a} ${b}`,
+      )
+    }
+  },
+)

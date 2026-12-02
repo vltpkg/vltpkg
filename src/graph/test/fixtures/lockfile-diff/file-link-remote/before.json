@@ -1,0 +1,10 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~minimist@1.2.8": [4,"minimist","sha512-BzFrjnfotYgXbBhOzSrrd/kxrCCVpSLIJ5KFEWVC+SCBIvf9hI2v+XFdAbNg72252RoPIb/5s8IuQNgDH1eYkA==","https://registry.vlt.io/upstream/npm/minimist/-/minimist-1.2.8.tar.br"]
+  },
+  "edges": {
+    "file~_d minimist": "prod 1.2.8 ~npm~minimist@1.2.8"
+  }
+}

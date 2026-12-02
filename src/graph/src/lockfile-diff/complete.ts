@@ -4,12 +4,18 @@ import {
   lockfileImporterIDs,
 } from '../lockfile/load-standalone.ts'
 import { LOCKFILE_NODE_FIELDS } from '../lockfile/types.ts'
-import type { LockfileData } from '../lockfile/types.ts'
-import { byCodeUnit } from './identity.ts'
+import type { LockfileData, LockfileNode } from '../lockfile/types.ts'
+import { byCodeUnit, identityOfID } from './identity.ts'
+import type { Identity } from './identity.ts'
 import type {
   ContentField,
   LockfileDiff,
+  PackageChange,
+  SlotChange,
+  SlotMove,
+  SlotSide,
   Unclassified,
+  VersionEntry,
 } from './types.ts'
 
 /** the slots each content field is read from */
@@ -165,6 +171,7 @@ export const complete = (
  *   same value, at its other path
  * - a tuple slot of an id on both sides: a content member with that
  *   id, of a field read from that slot
+ * - what the `packages` entries name, see {@link packageClaims}
  */
 export const claimsOf = (
   base: LockfileData,
@@ -174,12 +181,17 @@ export const claimsOf = (
     options,
     workspaces,
     content,
-  }: Pick<LockfileDiff, 'options' | 'workspaces' | 'content'>,
+    packages,
+  }: Pick<
+    LockfileDiff,
+    'options' | 'workspaces' | 'content' | 'packages'
+  >,
 ) => {
   const slots = new Set<string>()
   for (const { field, members } of content) {
-    for (const { id } of members) {
-      for (const slot of SLOTS_OF[field]) slots.add(`${id} ${slot}`)
+    for (const m of members) {
+      if (!('id' in m)) continue
+      for (const slot of SLOTS_OF[field]) slots.add(`${m.id} ${slot}`)
     }
   }
 
@@ -241,9 +253,225 @@ export const claimsOf = (
     }
   }
 
+  const named = packageClaims(
+    { base, head },
+    { base: baseIDs, head: headIDs },
+    packages,
+  )
   return (d: Unclassified) =>
     (d.kind === 'tuple' && slots.has(d.key)) ||
-    claims.has(JSON.stringify([d.kind, d.key, d.base, d.head]))
+    claims.has(JSON.stringify([d.kind, d.key, d.base, d.head])) ||
+    named(d)
+}
+
+/** an edge record's value taken apart */
+type RawSlot = { type: string; spec: string; to: string }
+
+/** `null` for a value that is not an edge record */
+const slotOf = (value: string | undefined) => {
+  if (value === undefined) return undefined
+  const first = value.indexOf(' ')
+  const last = value.lastIndexOf(' ')
+  return first < 1 || last <= first ?
+      null
+    : {
+        type: value.slice(0, first),
+        spec: value.slice(first + 1, last),
+        to: value.slice(last + 1),
+      }
+}
+
+/** two edge records with the same type and spec */
+const sameSpec = (a: RawSlot, b: RawSlot) =>
+  a.type === b.type && a.spec === b.spec
+
+type Sides<T> = { base: T; head: T }
+
+/**
+ * The differences that `packages` entries name:
+ * - a node id on one side: the version entry that lists it
+ * - an edge of an instance on one side: the same slot of the other end
+ *   of a move, equal or as the move's `dependencies` say; with no
+ *   move, the same slot of an instance of its version entry that is
+ *   on the other side only
+ * - an edge whose type and spec are the same on both sides and whose
+ *   target is another instance or version of the same package: the
+ *   version entry that lists both ids, or a move between the two that
+ *   names the source as a consumer
+ */
+const packageClaims = (
+  data: Sides<LockfileData>,
+  importers: Sides<Set<DepID>>,
+  packages: PackageChange[],
+) => {
+  type End = { other: string; changes: SlotChange[] }
+  const listed: Sides<Map<string, VersionEntry>> = {
+    base: new Map(),
+    head: new Map(),
+  }
+  const ends: Sides<Map<string, End[]>> = {
+    base: new Map(),
+    head: new Map(),
+  }
+  const moves = new Map<string, { move: SlotMove; name: string }[]>()
+  const add = <T>(map: Map<string, T[]>, key: string, value: T) =>
+    map.set(key, [...(map.get(key) ?? []), value])
+  for (const { name, versions = [], moves: list = [] } of packages) {
+    // a move leaves out the id of a version's only instance
+    const ids = (version: string, side: keyof Sides<unknown>) =>
+      versions.find(v => v.version === version)?.[side] ?? []
+    for (const v of versions) {
+      for (const id of v.base ?? []) listed.base.set(id, v)
+      for (const id of v.head ?? []) listed.head.set(id, v)
+    }
+    for (const move of list) {
+      const changes = move.dependencies ?? []
+      for (const x of move.base ?
+        [move.base]
+      : ids(move.from, 'base')) {
+        for (const y of move.head ?
+          [move.head]
+        : ids(move.to, 'head')) {
+          add(moves, `${x} ${y}`, { move, name })
+          add(ends.base, x, { other: y, changes })
+          add(ends.head, y, { other: x, changes })
+        }
+      }
+    }
+  }
+
+  const identityAt = (side: keyof Sides<unknown>, id: string) => {
+    const t = own(
+      data[side].nodes as Record<string, LockfileNode>,
+      id,
+    )
+    return t || importers[side].has(id as DepID) ?
+        identityOfID(
+          id as DepID,
+          typeof t?.[3] === 'string' ? t[3] : undefined,
+        )
+      : undefined
+  }
+
+  /** the slot resolves to another instance or version, and only that */
+  const retargeted = (
+    a: RawSlot,
+    b: RawSlot,
+    name: string,
+    source: Identity | undefined,
+  ) => {
+    if (a.to === b.to) return true
+    const entry = listed.base.get(a.to)
+    if (entry && entry === listed.head.get(b.to)) return true
+    return !!moves
+      .get(`${a.to} ${b.to}`)
+      ?.some(
+        ({ move, name: pkg }) =>
+          !!source &&
+          !!move.consumers?.some(
+            c =>
+              (c.kind ?? 'registry') === source.kind &&
+              c.name === source.name &&
+              c.version === source.version &&
+              (c.as ?? pkg) === name,
+          ),
+      )
+  }
+
+  /** a side of a slot change says what the edge record does */
+  const matches = (
+    s: SlotSide | undefined,
+    r: RawSlot | undefined,
+    side: keyof Sides<unknown>,
+    bare: boolean,
+  ) => {
+    if (!s || !r) return !s && !r
+    if (s.type !== r.type || s.spec !== r.spec) return false
+    if (!s.target && !s.unresolved) return bare
+    const t = identityAt(side, r.to)
+    return s.target ?
+        !!t &&
+          (s.target.kind ?? 'registry') === t.kind &&
+          s.target.name === t.name &&
+          s.target.version === t.version
+      : !t
+  }
+
+  /** one slot of a base and a head instance held together */
+  const paired = (
+    x: string,
+    y: string,
+    name: string,
+    changes: SlotChange[],
+  ) => {
+    const a = slotOf(own(data.base.edges, `${x} ${name}`))
+    const b = slotOf(own(data.head.edges, `${y} ${name}`))
+    if (a === null || b === null) return false
+    const source = identityAt('head', y)
+    const ka = a && identityAt('base', a.to)?.key
+    const kb = b && identityAt('head', b.to)?.key
+    if (a && b && sameSpec(a, b) && ka === kb) {
+      return retargeted(a, b, name, source)
+    }
+    const bare = !!ka && ka === kb
+    return (
+      changes.some(
+        c =>
+          c.name === name &&
+          matches(c.from, a, 'base', bare) &&
+          matches(c.to, b, 'head', bare),
+      ) &&
+      (!a || !b || !bare || retargeted(a, b, name, source))
+    )
+  }
+
+  return (d: Unclassified) => {
+    if (d.kind === 'node') {
+      return listed[d.base ? 'base' : 'head'].has(d.key)
+    }
+    const space = d.key.indexOf(' ')
+    if (d.kind !== 'edge' || space < 1) return false
+    const from = d.key.slice(0, space)
+    const name = d.key.slice(space + 1)
+    const onBase = Object.hasOwn(data.base.nodes, from)
+    const onHead = Object.hasOwn(data.head.nodes, from)
+    if (onBase !== onHead) {
+      const [side, other] =
+        onBase ?
+          (['base', 'head'] as const)
+        : (['head', 'base'] as const)
+      const pair = (o: string, changes: SlotChange[]) =>
+        onBase ?
+          paired(from, o, name, changes)
+        : paired(o, from, name, changes)
+      const moved = ends[side].get(from)
+      if (moved) return moved.some(e => pair(e.other, e.changes))
+      return !!listed[side]
+        .get(from)
+        ?.[other]?.some(
+          o => !Object.hasOwn(data[side].nodes, o) && pair(o, []),
+        )
+    }
+    // a source on both sides: an importer or a package
+    const a = slotOf(d.base)
+    const b = slotOf(d.head)
+    return (
+      (onBase ||
+        (importers.base.has(from as DepID) &&
+          importers.head.has(from as DepID))) &&
+      !!a &&
+      !!b &&
+      sameSpec(a, b) &&
+      identityAt('base', a.to)?.key ===
+        identityAt('head', b.to)?.key &&
+      retargeted(
+        a,
+        b,
+        name,
+        onBase ? identityAt('head', from) : undefined,
+      )
+    )
+  }
 }
 
 /** the importers of one side that the other has not, by path */

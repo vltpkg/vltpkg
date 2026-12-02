@@ -81,16 +81,21 @@ t.test('a reinstall that changed nothing', async t => {
     head: { kind: 'worktree', arg: '', absent: false },
     differs: false,
     totals: {
+      added: 0,
+      removed: 0,
+      changed: 0,
       entries: { base: 38, head: 38 },
       edges: { base: 39, head: 39 },
       importers: { base: 1, head: 1 },
     },
     importers: ['.'],
+    sets: [],
     unclassified: [],
     inconsistencies: [],
     options: [],
     workspaces: [],
     content: [],
+    packages: [],
   })
 })
 
@@ -103,20 +108,18 @@ t.test('the same packages, written by another version', async t => {
   const npm = 'https_c++registry.npmjs.org+'
   const use = `~${npm}~use-sync-external-store@1.2.0`
   const peer = `${use}~peer.0bf072c2b84175f6`
-  const react = `peer ^16.8.0 || ^17.0.0 || ^18.0.0 ~${npm}~react@18.2.0`
   t.equal(result.differs, true)
-  t.strictSame(result.unclassified, [
+  t.strictSame(result.unclassified, [])
+  t.strictSame(result.packages, [
     {
-      kind: 'edge',
-      key: `${root} use-sync-external-store`,
-      base: `prod 1.2.0 ${use}`,
-      head: `prod 1.2.0 ${peer}`,
+      name: 'use-sync-external-store',
+      versions: [
+        { version: '1.2.0', on: 'both', base: [use], head: [peer] },
+      ],
+      rekeyed: ['1.2.0'],
     },
-    { kind: 'edge', key: `${use} react`, base: react },
-    { kind: 'edge', key: `${peer} react`, head: react },
-    { kind: 'node', key: use, base: 'present' },
-    { kind: 'node', key: peer, head: 'present' },
   ])
+  t.strictSame(result.totals.changed, 0, 'only a typeTarget stored')
   t.strictSame(result.content, [
     {
       field: 'typeTarget',
@@ -148,7 +151,7 @@ t.test('only typeTarget added (vltpkg e771c55ea)', async t => {
   ])
   t.equal(result.content.length, 1, 'one stored-only group')
   t.strictSame(
-    result.content[0]?.members.map(m => [m.id, m.to]),
+    result.content[0]?.members.map(m => ['id' in m && m.id, m.to]),
     ids.map(id => [id, nodes[id]?.[10]]),
   )
   t.strictSame(result.content[0]?.members[0], {
@@ -165,6 +168,9 @@ t.test('a lockfile where there was none', async t => {
   t.equal(result.differs, true)
   t.strictSame(result.base, file('a', true))
   t.strictSame(result.totals, {
+    added: 6,
+    removed: 0,
+    changed: 0,
     entries: { base: 0, head: 6 },
     edges: { base: 0, head: 6 },
     importers: { base: 0, head: 1 },
@@ -192,11 +198,41 @@ t.test('a lockfile where there was none', async t => {
         .filter(key => !key.startsWith(`${root} `))
         .sort()
         .map(key => ({ kind: 'edge', key, head: edges[key] })),
-      ...Object.keys(head.nodes)
-        .sort()
-        .map(key => ({ kind: 'node', key, head: 'present' })),
     ],
-    'the root and its edges are named by its entry',
+    'the root and its edges are named by its entry, the records by theirs',
+  )
+})
+
+t.test('importer sets, sorted', async t => {
+  // a is moved by packages/b, z by packages/a: the set of b comes first
+  const side = (v: string) =>
+    ({
+      lockfileVersion: 1,
+      options: {},
+      nodes: {
+        [`~npm~a@${v}`]: [0, 'a'],
+        [`~npm~z@${v}`]: [0, 'z'],
+      },
+      edges: {
+        [`${ws('packages/b')} a`]: `prod * ~npm~a@${v}`,
+        [`${ws('packages/a')} z`]: `prod * ~npm~z@${v}`,
+      },
+    }) as unknown as LockfileData
+  const result = diff(t.testdir(), side('1.0.0'), side('2.0.0'))
+  const row = (path: string) => result.importers.indexOf(path)
+  t.strictSame(result.sets, [
+    [row('packages/a')],
+    [row('packages/b')],
+  ])
+  t.strictSame(
+    result.packages.map(p => [
+      p.name,
+      result.sets[p.moves?.[0]?.importers ?? -1],
+    ]),
+    [
+      ['a', [row('packages/b')]],
+      ['z', [row('packages/a')]],
+    ],
   )
 })
 
@@ -564,7 +600,10 @@ t.test('a single edit at an id on both sides', async t => {
     )
     t.strictSame(result.unclassified, [], kind)
     t.strictSame(
-      result.content.map(g => [g.field, g.members.map(m => m.id)]),
+      result.content.map(g => [
+        g.field,
+        g.members.map(m => 'id' in m && m.id),
+      ]),
       fields.map(f => [f, [id]]),
       kind,
     )
