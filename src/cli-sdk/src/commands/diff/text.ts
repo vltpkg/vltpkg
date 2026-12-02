@@ -5,6 +5,7 @@ import {
   alsoSection,
   directSection,
   peerVariants,
+  placeText,
 } from './text-direct.ts'
 import { allOnlyRows, transitiveSection } from './text-transitive.ts'
 
@@ -420,11 +421,13 @@ export const lockfileDiffDocument = (
   }
   header.push(sentence(diff.totals), counts(diff))
   const also = alsoSection(diff, { all })
+  // shared, so `all` lists a set of workspaces on its first row only
+  const where = placeText(diff, all)
   const sections = [
     { title: 'Check first', rows: checkFirst(diff, all) },
     { title: 'Workspaces', rows: diff.workspaces.map(workspaceRow) },
-    directSection(diff, { all }),
-    transitiveSection(diff, { all }),
+    directSection(diff, { all }, where),
+    transitiveSection(diff, { all }, where),
     { ...also, rows: [...also.rows, ...allOnlyRows(diff, { all })] },
   ]
   return { header, sections: sections.filter(s => s.rows.length) }

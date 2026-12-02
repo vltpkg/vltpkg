@@ -110,6 +110,7 @@ const minus = (a: string[] = [], b: string[] = []) =>
 export const directSection = (
   diff: LockfileDiff,
   { all = false }: TextOptions = {},
+  where = placeText(diff, all),
 ): TextSection => {
   const packages = new Map<string, PackageChange>()
   for (const p of diff.packages) {
@@ -123,8 +124,6 @@ export const directSection = (
     packageOf(t)?.versions?.find(
       v => v.version === t.version && v.on === on,
     )
-
-  const where = placeText(diff, all)
 
   const row = (d: DependencyChange): TextRow => {
     const { from: a, to: z } = d
