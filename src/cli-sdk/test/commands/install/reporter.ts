@@ -12,7 +12,10 @@ import type { SelfUpdate } from '../../../src/self-update.ts'
 import type { OfferOptions } from '../../../src/shell-setup/index.ts'
 
 let out = ''
-const stdout = Object.assign(new PassThrough(), { columns: 200 })
+const stdout = Object.assign(new PassThrough(), {
+  columns: 200,
+  rows: 24,
+})
 stdout.on('data', (c: Buffer) => (out = c.toString()))
 
 const offers: [unknown, OfferOptions][] = []
@@ -326,20 +329,23 @@ t.test('no start, no persisted config', async t => {
   r.error(new Error('x'))
 })
 
-t.test('a non-TTY stdout is given a width before render', async t => {
-  // without one, Ink spawns tput on every render
+t.test('a non-TTY stdout is given a width and height', async t => {
+  // without both, Ink spawns tput on every render
   const real = process.stdout as unknown as {
     isTTY?: boolean
     columns?: number
+    rows?: number
   }
   const prev = {
     isTTY: real.isTTY,
     columns: real.columns,
+    rows: real.rows,
     COLUMNS: process.env.COLUMNS,
   }
   t.teardown(() => {
     real.isTTY = prev.isTTY
     real.columns = prev.columns
+    real.rows = prev.rows
     if (prev.COLUMNS === undefined) delete process.env.COLUMNS
     else process.env.COLUMNS = prev.COLUMNS
   })
@@ -351,6 +357,7 @@ t.test('a non-TTY stdout is given a width before render', async t => {
 
   real.isTTY = false
   real.columns = undefined
+  real.rows = undefined
   delete process.env.COLUMNS
   start()
   t.equal(
@@ -358,6 +365,7 @@ t.test('a non-TTY stdout is given a width before render', async t => {
     80,
     "Ink's own fallback, so output is unchanged",
   )
+  t.equal(real.rows, 24, "Ink's own fallback height")
 
   real.columns = undefined
   process.env.COLUMNS = '120'
@@ -375,13 +383,17 @@ t.test('a non-TTY stdout is given a width before render', async t => {
   t.equal(real.columns, 80, 'a non-integer COLUMNS falls back')
 
   real.columns = 33
+  real.rows = 10
   start()
   t.equal(real.columns, 33, 'a width already present is left alone')
+  t.equal(real.rows, 10, 'a height already present is left alone')
 
   real.isTTY = true
   real.columns = undefined
+  real.rows = undefined
   start()
   t.equal(real.columns, undefined, 'a real terminal is left alone')
+  t.equal(real.rows, undefined, 'a real terminal keeps no height')
 })
 
 t.test('global', async t => {
