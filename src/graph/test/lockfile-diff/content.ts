@@ -335,6 +335,33 @@ t.test('resolved', async t => {
       },
     ],
   )
+  const moved = 'https://s.example/nanoid/-/nanoid-2.1.11.tar.gz'
+  t.strictSame(
+    edited(t, bins, nodes => {
+      nodes[nanoid]![3] = moved
+    }),
+    [
+      {
+        field: 'origin',
+        change: 'changed',
+        from: npm,
+        to: 'https://s.example/',
+        members: [refs[nanoid]],
+      },
+      {
+        field: 'resolved',
+        change: 'changed',
+        members: [
+          {
+            ...refs[nanoid],
+            from: url('nanoid', '2.1.11', 'tgz'),
+            to: moved,
+          },
+        ],
+      },
+    ],
+    'another extension of the same format, with an origin move',
+  )
 })
 
 t.test('flags', async t => {
@@ -390,6 +417,30 @@ t.test('flags', async t => {
       },
     ],
     'flags that are not a number',
+  )
+  const base = fixture(bins)
+  const head = fixture(bins)
+  ;(base.nodes as Nodes)[mkdirp]![0] = 6
+  ;(head.nodes as Nodes)[nanoid]![0] = 2
+  t.strictSame(
+    content(t, base, head),
+    [
+      {
+        field: 'dev',
+        change: 'changed',
+        from: false,
+        to: true,
+        members: [refs[nanoid]],
+      },
+      {
+        field: 'dev',
+        change: 'changed',
+        from: true,
+        to: false,
+        members: [refs[mkdirp]],
+      },
+    ],
+    'groups of one field and change in value order',
   )
 })
 

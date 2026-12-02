@@ -99,7 +99,7 @@ export const compareContent = (
     })
   }
 
-  // the bits as the loader reads them, whatever the slot holds
+  // dev, optional and Brotli bits; anything else is a `flags` change
   const bits = (flags: unknown) => Number(flags) | 0
   const xf = bits(xt[0])
   const yf = bits(yt[0])
@@ -130,6 +130,7 @@ export const compareContent = (
     add('origin', xa.origin, ya.origin)
     // an extension that follows the format bit is the `format` change
     const follows =
+      formatOf(xf) !== formatOf(yf) &&
       xa.file === ya.file &&
       xa.format === formatOf(xf) &&
       ya.format === formatOf(yf)

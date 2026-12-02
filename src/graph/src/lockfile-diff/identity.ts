@@ -25,8 +25,6 @@ export type Identity = {
    * its committish; empty for directories, tarball urls and workspaces.
    */
   version: string
-  /** the registry alias of a registry id */
-  registry?: string
 }
 
 /** the identity of an id, given the url a lockfile resolves it to */
@@ -44,7 +42,6 @@ export const identityOfID = (
         kind: type,
         name,
         version: at > 0 ? second.slice(at + 1) : '',
-        registry: first,
       }
     }
     case 'git':
