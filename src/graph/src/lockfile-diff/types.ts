@@ -4,6 +4,7 @@ import type { DependencyTypeShort } from '@vltpkg/types'
 import type { Graph } from '../graph.ts'
 import type {
   LockfileData,
+  LockfilePlatform,
   OptionsChange,
 } from '../lockfile/types.ts'
 
@@ -194,15 +195,19 @@ export type ContentChange = {
  * Something one lockfile says that does not agree with itself:
  * - `name`: a registry record stores a name (`found`) that is not
  *   the name in its id
+ * - `artifact`: an instance of a version new on head records another
+ *   `field` value (`found`, left out when it records none) than the
+ *   first instance, whose values the version's `artifact` holds
  * Sorted by `side`, then `id`.
  */
 export type Inconsistency = {
   side: 'base' | 'head'
-  kind: 'name'
   id: DepID
   package: PackageRef
-  found: string
-}
+} & (
+  | { kind: 'name'; found: string }
+  | { kind: 'artifact'; field: ContentField; found?: unknown }
+)
 
 /** One side of a dependency slot. */
 export type SlotSide = {
@@ -240,6 +245,75 @@ export type Movement = {
 }
 
 /**
+ * An edit to a dependency of importers that are on both sides, grouped
+ * across the importers that made the same edit: only `to`, added; only
+ * `from`, removed; both, its type, spec or target changed, or a git
+ * dependency is locked to another commit under the same spec. Each
+ * side says what it resolves to. Sorted by `name`, then by the JSON of
+ * the edit.
+ */
+export type DependencyChange = SlotChange & {
+  /** both sides resolve to one package at two versions */
+  movement?: Movement
+  /** index into `sets`: the importers that made the edit */
+  importers: number
+}
+
+/** A dependency of an instance that was compared with nothing. */
+export type ListedSlot = WorkspaceSlot & {
+  /**
+   * The instance it resolves to, when the lockfile has several
+   * instances of that version on the side.
+   */
+  id?: DepID
+}
+
+/**
+ * Instances of a version that were compared with no instance of the
+ * other side, with their own dependencies: those of a version on one
+ * side only, and those the other side has no counterpart for.
+ * Instances with the same dependencies share an entry; instances with
+ * none are left out. Sorted by `side`, then the first id.
+ */
+export type InstanceSlots = {
+  /** for a version on both sides: the side the instances are on */
+  side?: 'base' | 'head'
+  /**
+   * The instances, sorted; left out when they are every instance of the
+   * version on that side.
+   */
+  ids?: DepID[]
+  /** sorted by `name` */
+  slots: ListedSlot[]
+}
+
+/**
+ * What the lockfile records for a version new on head, read from its
+ * first instance by id. A value is left out when the record has none.
+ */
+export type Artifact = {
+  /** a registry package: index into `origins`, the registry url */
+  origin?: number
+  /** a registry package: the tarball the format flag names */
+  format?: 'tgz' | 'tar.br'
+  integrity?: string
+  /**
+   * The url the record stores, else the one it loads from, when it is
+   * not where its registry serves that version.
+   */
+  resolved?: string
+  bins?: Record<string, string>
+  platform?: LockfilePlatform
+  location?: string
+  typeTarget?: string
+  /**
+   * The stored flags, when they hold more than the dev and optional
+   * bits and the format bit of a registry package.
+   */
+  flags?: unknown
+}
+
+/**
  * A version with an instance (a lockfile record, one per peer context
  * or modifier) on one side only, with every instance id of that
  * version on each side, sorted. Sorted by `version`.
@@ -249,6 +323,18 @@ export type VersionEntry = {
   on: 'base' | 'head' | 'both'
   base?: DepID[]
   head?: DepID[]
+  /**
+   * A version on one side only: the dev and optional flags as stored,
+   * `true` when every instance has the flag, else the instances that do.
+   */
+  dev?: true | DepID[]
+  optional?: true | DepID[]
+  /** a version on one side only: the names of the bins it declares, sorted */
+  bins?: string[]
+  /** a version new on head: what it is fetched from */
+  artifact?: Artifact
+  /** the instances that were compared with nothing, with their slots */
+  instances?: InstanceSlots[]
 }
 
 /**
@@ -297,8 +383,23 @@ export type SlotMove = {
   importers?: number
   /** the packages whose slot moved, sorted by name, then version */
   consumers?: Consumer[]
-  /** how the two instances' own dependencies differ, sorted by name */
+  /**
+   * How the two instances' own dependencies differ, sorted by name. In
+   * a retarget only between two instances of one version, each side
+   * saying what it resolves to.
+   */
   dependencies?: SlotChange[]
+}
+
+/**
+ * The dependency slots that changed at an instance id on both sides.
+ * Sorted by `id`.
+ */
+export type InstanceDependencies = {
+  id: DepID
+  version: string
+  /** sorted by name */
+  changes: SlotChange[]
 }
 
 /**
@@ -320,11 +421,20 @@ export type PackageChange = {
   replacements?: Replacement[]
   moves?: SlotMove[]
   /**
+   * Slots that moved from one instance of the package to another where
+   * one end is not new or not gone: onto a version or instance that was
+   * already locked, or off one that stays. Never counted in `totals`.
+   * Sorted as `moves`.
+   */
+  retargets?: SlotMove[]
+  /**
    * Versions whose instances are under other ids and nothing else: as
    * many of them, the same records, the same dependencies. Sorted by
    * version, code-unit order.
    */
   rekeyed?: string[]
+  /** the instances on both sides whose own dependencies changed */
+  dependencies?: InstanceDependencies[]
 }
 
 /** What differs between two lockfiles. */
@@ -339,17 +449,23 @@ export type LockfileDiff = {
   importers: string[]
   /** sets of indexes into `importers`, each sorted; sorted */
   sets: number[][]
+  /** the registry urls that `artifact` entries point to, sorted */
+  origins: string[]
   /** sorted by `kind`, then `key` */
   unclassified: Unclassified[]
   /** what one side says that disagrees with itself, base then head */
   inconsistencies: Inconsistency[]
   /**
-   * every option entry that differs, as stored (defaults and unused
-   * registries included), sorted by section, then entry
+   * Every option entry that differs, as stored (defaults and unused
+   * registries included), sorted by section, then entry. A registry
+   * entry has the number of packages (`name@version`) whose registry
+   * url moved the way it did, left out when none did.
    */
-  options: OptionsChange[]
+  options: (OptionsChange & { packages?: number })[]
   /** importers added, removed or moved, with their dependencies */
   workspaces: WorkspaceChange[]
+  /** edits to the dependencies of importers on both sides */
+  dependencies: DependencyChange[]
   /**
    * what the records of ids on both sides, or of instances of one
    * version, say differently, grouped by cause

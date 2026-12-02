@@ -90,10 +90,12 @@ t.test('a reinstall that changed nothing', async t => {
     },
     importers: ['.'],
     sets: [],
+    origins: [],
     unclassified: [],
     inconsistencies: [],
     options: [],
     workspaces: [],
+    dependencies: [],
     content: [],
     packages: [],
   })
@@ -190,16 +192,10 @@ t.test('a lockfile where there was none', async t => {
       ],
     },
   ])
-  const edges = head.edges as Record<string, string>
   t.strictSame(
     result.unclassified,
-    [
-      ...Object.keys(edges)
-        .filter(key => !key.startsWith(`${root} `))
-        .sort()
-        .map(key => ({ kind: 'edge', key, head: edges[key] })),
-    ],
-    'the root and its edges are named by its entry, the records by theirs',
+    [],
+    'the root and its edges are named by its entry, the records and theirs by their versions',
   )
 })
 
@@ -248,13 +244,20 @@ t.test('url credentials', async t => {
   }
   const url =
     'https://***@registry.npmjs.org/ms/-/ms-2.1.2.tgz?token=***'
+  t.strictSame(
+    result.dependencies.find(d => d.name === 'ms-tarball')?.to,
+    {
+      type: 'prod',
+      spec: url,
+      target: { kind: 'remote', name: url, version: '' },
+    },
+  )
+  t.strictSame(
+    result.packages.find(p => p.name === url)?.versions?.[0]?.head,
+    [joinDepIDTuple(['remote', url])],
+  )
   const entry = (key: string) =>
     result.unclassified.find(d => d.key === key)
-  t.strictSame(entry(`${root} ms-tarball`), {
-    kind: 'edge',
-    key: `${root} ms-tarball`,
-    head: `prod ${url} ${joinDepIDTuple(['remote', url])}`,
-  })
   t.strictSame(result.options, [
     {
       section: 'registries',
@@ -332,11 +335,13 @@ t.test('options only', async t => {
       section: 'registries',
       key: 'npm',
       from: 'https://registry.npmjs.org/',
+      packages: 1,
     },
     {
       section: 'registry',
       from: 'https://registry.npmjs.org/',
       to: 'https://registry.vlt.io/upstream/npm/',
+      packages: 1,
     },
   ])
 
@@ -450,21 +455,39 @@ t.test('a workspace added (vltpkg a56616c7b)', async t => {
     { change: 'added', path: 'src/project', name: '@vltpkg/project' },
   ])
   t.equal(result.workspaces[0]?.slots.length, 10)
+  t.strictSame(result.unclassified, [])
+  const cli = [result.importers.indexOf('src/cli-sdk')]
   t.strictSame(
-    result.unclassified,
+    result.dependencies,
     [
       {
-        kind: 'edge',
-        key: `${ws('src/cli-sdk')} @vltpkg/project`,
-        head: `prod workspace:* ${ws('src/project')}`,
+        name: '@vltpkg/project',
+        to: {
+          type: 'prod',
+          spec: 'workspace:*',
+          target: {
+            kind: 'workspace',
+            name: 'src/project',
+            version: '',
+          },
+        },
+        importers: result.sets.findIndex(
+          s => s.join() === cli.join(),
+        ),
       },
       {
-        kind: 'edge',
-        key: `${ws('src/cli-sdk')} promise-call-limit`,
-        base: 'prod catalog: ~npm~promise-call-limit@3.0.2',
+        name: 'promise-call-limit',
+        from: {
+          type: 'prod',
+          spec: 'catalog:',
+          target: { name: 'promise-call-limit', version: '3.0.2' },
+        },
+        importers: result.sets.findIndex(
+          s => s.join() === cli.join(),
+        ),
       },
     ],
-    'the dependency edits of a workspace on both sides are left',
+    'the dependency edits of a workspace on both sides',
   )
 })
 
@@ -635,5 +658,97 @@ t.test("a stored name that is not the id's", async t => {
   t.strictSame(
     diff(t.testdir(), after, before).inconsistencies.map(i => i.side),
     ['base'],
+  )
+})
+
+t.test('the registry urls of new versions', async t => {
+  const head = {
+    ...empty(),
+    nodes: {
+      '~npm~z@1.0.0': [
+        0,
+        'z',
+        'sha512-z==',
+        'https://z.example/z/-/z-1.0.0.tgz',
+      ],
+      '~npm~a@1.0.0': [
+        0,
+        'a',
+        'sha512-a==',
+        'https://user:pass@a.example/x/a.tgz',
+      ],
+    },
+    edges: {
+      [`${root} z`]: 'prod 1 ~npm~z@1.0.0',
+      [`${root} a`]: 'prod 1 ~npm~a@1.0.0',
+    },
+  } as unknown as LockfileData
+  const result = diff(t.testdir(), empty(), head)
+  t.notMatch(JSON.stringify(result), 'pass')
+  t.strictSame(
+    result.origins,
+    ['https://***@a.example/x/', 'https://z.example/'],
+    'sorted, without credentials',
+  )
+  t.strictSame(
+    result.packages.map(p => [p.name, p.versions?.[0]?.artifact]),
+    [
+      [
+        'a',
+        {
+          origin: 0,
+          format: 'tgz',
+          integrity: 'sha512-a==',
+          resolved: 'https://***@a.example/x/a.tgz',
+        },
+      ],
+      ['z', { origin: 1, format: 'tgz', integrity: 'sha512-z==' }],
+    ],
+  )
+})
+
+t.test('the packages a registry option moved', async t => {
+  const relock = diff(
+    t.testdir(),
+    fixture('registry-moved/before.json'),
+    fixture('registry-moved/after-relock.json'),
+  )
+  t.strictSame(relock.options, [
+    {
+      section: 'registries',
+      key: 'npm',
+      to: 'https://registry.npmjs.org/',
+      packages: 2,
+    },
+  ])
+  // a registry url without its last slash
+  const side = (url: string) =>
+    ({
+      ...empty(),
+      options: { registry: url },
+      nodes: {
+        '~npm~ms@1.0.0': [
+          0,
+          'ms',
+          'sha512-ms==',
+          `${url}/ms/-/ms-1.0.0.tgz`,
+        ],
+      },
+      edges: { [`${root} ms`]: 'prod 1 ~npm~ms@1.0.0' },
+    }) as unknown as LockfileData
+  t.strictSame(
+    diff(
+      t.testdir(),
+      side('https://a.example'),
+      side('https://b.example'),
+    ).options,
+    [
+      {
+        section: 'registry',
+        from: 'https://a.example',
+        to: 'https://b.example',
+        packages: 1,
+      },
+    ],
   )
 })
