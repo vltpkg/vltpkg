@@ -91,10 +91,16 @@ option entries, node ids and every slot of their tuples, edges and
 importers. `options` lists each option entry that differs, with its
 old and new value. `workspaces` lists the importers added, removed or
 moved, each with its dependencies; a move is inferred from one removed
-and one added importer with the same dependencies. A difference that
-no entry of the result names is listed in `unclassified` with its raw
-values. The result is plain data in a fixed order and holds no url
-credentials. Its types are in the `LockfileDiffTypes` namespace.
+and one added importer with the same dependencies. `content` lists
+what the records of an id on both sides say differently (integrity,
+the registry origin of the url, the artifact format, a pinned git
+commit, bins, platform, flags and other slots), with the old and new
+values, grouped by cause; `storedOnly` marks values that load the
+same. `inconsistencies` lists records whose stored name is not the
+name in their id. A difference that no entry of the result names is
+listed in `unclassified` with its raw values. The result is plain data
+in a fixed order and holds no url credentials. Its types are in the
+`LockfileDiffTypes` namespace.
 
 ### `reify(options): Promise<ReifyResult>`
 

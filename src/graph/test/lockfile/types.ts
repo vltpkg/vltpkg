@@ -23,6 +23,7 @@ import {
   BuildStateNeeded,
   BuildStateBuilt,
   BuildStateFailed,
+  LOCKFILE_NODE_FIELDS,
   LOCKFILE_VERSION,
   lockfileRegistryAliases,
   scopeRegistryDefaults,
@@ -481,6 +482,26 @@ t.test('lockfile type constraints', t => {
 
 t.test('LOCKFILE_VERSION constant', async t => {
   t.equal(typeof LOCKFILE_VERSION, 'number', 'is a number')
+})
+
+t.test('LOCKFILE_NODE_FIELDS', async t => {
+  // stops compiling when LockfileNode and the list differ in length
+  const length: Required<LockfileNode>['length'] =
+    LOCKFILE_NODE_FIELDS.length
+  t.equal(length, 11)
+  t.strictSame(LOCKFILE_NODE_FIELDS, [
+    'flags',
+    'name',
+    'integrity',
+    'resolved',
+    'location',
+    'manifest',
+    'rawManifest',
+    'platform',
+    'bins',
+    'buildState',
+    'typeTarget',
+  ])
 })
 
 t.test('scopeRegistryDefaults', async t => {

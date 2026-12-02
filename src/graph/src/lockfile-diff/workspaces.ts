@@ -1,13 +1,7 @@
-import { splitDepID } from '@vltpkg/dep-id'
-import { resolvedCommit } from '../git-pin.ts'
 import { importerPath } from '../lockfile/load-standalone.ts'
 import type { Node } from '../node.ts'
-import { byCodeUnit } from './complete.ts'
-import type {
-  PackageRef,
-  WorkspaceChange,
-  WorkspaceSlot,
-} from './types.ts'
+import { byCodeUnit, refOf } from './identity.ts'
+import type { WorkspaceChange, WorkspaceSlot } from './types.ts'
 
 /**
  * The importers on one side only, each with its dependencies. One
@@ -104,25 +98,4 @@ const unique = (nodes: Set<Node>) => {
       res.set(signature, res.has(signature) ? null : node)
   }
   return res
-}
-
-/** a package read from its id, never from the name a lockfile stores */
-const refOf = ({ id, resolved }: Node): PackageRef => {
-  const [type, first, second] = splitDepID(id)
-  switch (type) {
-    case 'registry': {
-      const at = second.lastIndexOf('@')
-      return at > 0 ?
-          { name: second.slice(0, at), version: second.slice(at + 1) }
-        : { name: second, version: '' }
-    }
-    case 'git':
-      return {
-        kind: type,
-        name: first,
-        version: resolvedCommit(resolved) ?? second,
-      }
-    default:
-      return { kind: type, name: first, version: '' }
-  }
 }

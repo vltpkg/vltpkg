@@ -1,5 +1,7 @@
 import { importerPath } from '../lockfile/load-standalone.ts'
 import { claimsOf, complete } from './complete.ts'
+import { diffContent } from './content.ts'
+import { nameInconsistencies } from './identity.ts'
 import { optionsDiff } from './options.ts'
 import { redactResult } from './redact.ts'
 import type { LockfileDiff, LockfileSide, Side } from './types.ts'
@@ -30,11 +32,16 @@ export const lockfileDiff = (
   const count = (records: object) => Object.keys(records).length
   const options = optionsDiff(base.data, head.data)
   const workspaces = workspacesDiff(baseImporters, headImporters)
+  const content = diffContent(base, head)
   const { differs, unclassified } = complete(
     base.data,
     head.data,
     absent,
-    claimsOf(base.data, head.data, absent, { options, workspaces }),
+    claimsOf(base.data, head.data, absent, {
+      options,
+      workspaces,
+      content,
+    }),
   )
   const result: LockfileDiff = {
     schemaVersion: 1,
@@ -57,8 +64,13 @@ export const lockfileDiff = (
     },
     importers: [...root, ...[...paths].sort()],
     unclassified,
+    inconsistencies: [
+      ...nameInconsistencies('base', base.data),
+      ...nameInconsistencies('head', head.data),
+    ],
     options,
     workspaces,
+    content,
   }
   return redactResult(result)
 }

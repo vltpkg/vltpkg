@@ -3,8 +3,34 @@ import {
   importerPath,
   lockfileImporterIDs,
 } from '../lockfile/load-standalone.ts'
+import { LOCKFILE_NODE_FIELDS } from '../lockfile/types.ts'
 import type { LockfileData } from '../lockfile/types.ts'
-import type { LockfileDiff, Unclassified } from './types.ts'
+import { byCodeUnit } from './identity.ts'
+import type {
+  ContentField,
+  LockfileDiff,
+  Unclassified,
+} from './types.ts'
+
+/** the slots each content field is read from */
+const SLOTS_OF: Record<
+  ContentField,
+  (typeof LOCKFILE_NODE_FIELDS)[number][]
+> = {
+  dev: ['flags'],
+  optional: ['flags'],
+  flags: ['flags'],
+  format: ['flags', 'resolved'],
+  origin: ['resolved'],
+  resolved: ['resolved'],
+  commit: ['resolved'],
+  name: ['name'],
+  integrity: ['integrity'],
+  location: ['location'],
+  platform: ['platform'],
+  bins: ['bins'],
+  typeTarget: ['typeTarget'],
+}
 
 /**
  * Compares two parsed lockfiles record by record, whatever the order
@@ -80,7 +106,8 @@ export const complete = (
         padding = true
       } else {
         other = true
-        differ('tuple', `${id} slot ${i}`, u, v)
+        const slot = LOCKFILE_NODE_FIELDS[i] ?? `slot ${i}`
+        differ('tuple', `${id} ${slot}`, u, v)
       }
     }
     if (padding && !other) differ('tuple', `${id} padding`, a, b)
@@ -128,13 +155,16 @@ export const complete = (
 }
 
 /**
- * The differences that the `options` and `workspaces` entries of a
- * result name, as the `claimed` argument of {@link complete}:
+ * The differences that the `options`, `workspaces` and `content`
+ * entries of a result name, as the `claimed` argument of
+ * {@link complete}:
  * - an option entry: the entry with that section, key and values
  * - an importer on one side: its added, removed or moved entry
  * - an edge of an added or removed importer: a slot of that name on
  *   the entry; of a moved one: the edge of the same name, with the
  *   same value, at its other path
+ * - a tuple slot of an id on both sides: a content member with that
+ *   id, of a field read from that slot
  */
 export const claimsOf = (
   base: LockfileData,
@@ -143,8 +173,16 @@ export const claimsOf = (
   {
     options,
     workspaces,
-  }: Pick<LockfileDiff, 'options' | 'workspaces'>,
+    content,
+  }: Pick<LockfileDiff, 'options' | 'workspaces' | 'content'>,
 ) => {
+  const slots = new Set<string>()
+  for (const { field, members } of content) {
+    for (const { id } of members) {
+      for (const slot of SLOTS_OF[field]) slots.add(`${id} ${slot}`)
+    }
+  }
+
   const claims = new Set<string>()
   const claim = (
     kind: Unclassified['kind'],
@@ -204,6 +242,7 @@ export const claimsOf = (
   }
 
   return (d: Unclassified) =>
+    (d.kind === 'tuple' && slots.has(d.key)) ||
     claims.has(JSON.stringify([d.kind, d.key, d.base, d.head]))
 }
 
@@ -234,14 +273,8 @@ const oneSided = (
   return byPath
 }
 
-/** code-unit order: the same on every machine, whatever the locale */
-export const byCodeUnit = (a: string, b: string) =>
-  a < b ? -1
-  : a > b ? 1
-  : 0
-
 /** JSON with the keys of every object sorted */
-const stable = (v: unknown): string | undefined =>
+export const stable = (v: unknown): string | undefined =>
   JSON.stringify(v, (_, o: unknown) =>
     isRecord(o) ?
       Object.fromEntries(

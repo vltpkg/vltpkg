@@ -1,0 +1,14 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~minimist@1.2.8": [4,"minimist","sha512-BzFrjnfotYgXbBhOzSrrd/kxrCCVpSLIJ5KFEWVC+SCBIvf9hI2v+XFdAbNg72252RoPIb/5s8IuQNgDH1eYkA==","https://registry.vlt.io/upstream/npm/minimist/-/minimist-1.2.8.tar.br"],
+    "~npm~mkdirp@0.5.6": [4,"mkdirp","sha512-Sw25OPZWHY8Uqpv7BDrIbOAmtB5g2/yChUTM5zMpyiTSO1SODeoKL8z+GPHLuy6X8rJMbGuSWTXRlQ9FpkSW/w==","https://registry.vlt.io/upstream/npm/mkdirp/-/mkdirp-0.5.6.tar.br",null,null,null,null,{  "mkdirp": "bin/cmd.js"}],
+    "~npm~nanoid@2.1.11": [0,"nanoid","sha512-s/snB+WGm6uwi0WjsZdaVcuf3KJXlfGl2LcxgwkEwJF0D/BWzVWAZW/XY4bFaiR7s0Jk3FPvlnepg1H1b1UwlA==","https://registry.vlt.io/upstream/npm/nanoid/-/nanoid-2.1.11.tgz"]
+  },
+  "edges": {
+    "file~_d mkdirp": "prod 0.5.6 ~npm~mkdirp@0.5.6",
+    "file~_d nanoid": "prod 2.1.11 ~npm~nanoid@2.1.11",
+    "~npm~mkdirp@0.5.6 minimist": "prod ^1.2.6 ~npm~minimist@1.2.8"
+  }
+}
