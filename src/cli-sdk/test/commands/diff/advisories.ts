@@ -648,6 +648,35 @@ t.test('one name@version under two registry ids', async t => {
   }
 })
 
+t.test('one unchecked entry per name@version', async t => {
+  const { lookupAdvisories } = await load(t)
+  service(t, {}, ['@types/minimist@1.2.5'])
+  const { graphs } = sides(
+    'scoped-registry-added/before.json',
+    'scoped-registry-added/after-relock.json',
+  )
+  // both of its ids on head, unanswered
+  const { advisories } = await lookupAdvisories(
+    { base: [], head: [graphs.base, graphs.head].flatMap(packages) },
+    { registries },
+  )
+  t.strictSame(advisories, {
+    status: 'partial',
+    checked: 0,
+    unchecked: [
+      {
+        name: '@types/minimist',
+        version: '1.2.5',
+        side: 'head',
+        reason: 'unscanned',
+      },
+    ],
+    introduced: [],
+    fixed: [],
+    carried: 0,
+  })
+})
+
 t.test('alert types the default selector covers', async t => {
   // every alert type the query language reads
   const types = [

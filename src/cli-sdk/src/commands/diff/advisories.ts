@@ -105,11 +105,9 @@ export const lookupAdvisories = async (
       archive.set(node.id, report)
       continue
     }
-    unchecked.set(`${side} ${baseDepID(node.id)}`, {
-      ...refOf(node),
-      side,
-      reason: reason ?? lost,
-    })
+    // one entry per package, whatever its ids
+    const entry = { ...refOf(node), side, reason: reason ?? lost }
+    unchecked.set(JSON.stringify(entry), entry)
   }
   return {
     archive,
