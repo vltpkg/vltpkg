@@ -300,7 +300,9 @@ const importerRows = (
     if (!edge.from.importer) return undefined
     // counted, not listed
     if (!edge.to && !isRequired(edge)) continue
-    groups.set(edge.from, [...(groups.get(edge.from) ?? []), edge])
+    const group = groups.get(edge.from)
+    if (group) group.push(edge)
+    else groups.set(edge.from, [edge])
   }
   if (!nodes.every(n => groups.has(n))) return undefined
 
@@ -321,11 +323,11 @@ const importerRows = (
           const { to } = edge
           const details = edgeDetails(edge)
           if (!to) {
-            const name = clean(edge.name, { max: MAX_INLINE })
+            const missing = clean(edge.name, { max: MAX_INLINE })
             return {
-              name,
+              name: missing,
               version: '',
-              text: `${name} (missing, ${details})`,
+              text: `${missing} (missing, ${details})`,
             }
           }
           // an importer with a line of its own is not flagged

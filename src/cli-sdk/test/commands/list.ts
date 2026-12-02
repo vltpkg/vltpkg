@@ -983,6 +983,20 @@ t.test('markdown counts match the count and json views', async t => {
     new Set(json),
     'the packages are the json view packages',
   )
+
+  const { out: ws } = await runMarkdown(
+    t,
+    {
+      options: { ...sharedOptions, projectRoot: dir, monorepo },
+      values: { workspace: ['w'] },
+    },
+    C,
+  )
+  t.match(
+    ws,
+    '\nw@1.0.0 at packages/w\n  ms@2.1.3 (^2.0.0)\n',
+    'the selected workspace is the group',
+  )
 })
 
 t.test('install validation', async t => {
