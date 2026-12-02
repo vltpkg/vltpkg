@@ -583,7 +583,8 @@ t.test('document', async t => {
     lockfileDiffDocument({ ...removed, workspaces: [] }).sections.map(
       s => s.title,
     ),
-    ['Check first', 'Direct dependencies'],
+    ['Check first', 'Direct dependencies', 'Transitive'],
+    'what a workspace row no longer says is a transitive row',
   )
 })
 
@@ -594,6 +595,7 @@ t.test('layout', async t => {
   const long = `packages/${'x'.repeat(48)}`
   result.workspaces = [ws('a'), ws(long), ws('bb')]
   result.dependencies = []
+  result.packages = []
   t.strictSame(
     lockfileDiffText(result).split('\n').slice(4),
     [

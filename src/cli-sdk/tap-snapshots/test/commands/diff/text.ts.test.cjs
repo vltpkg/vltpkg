@@ -12,6 +12,13 @@ added 6 packages
 
 Workspaces
   + root  1 dependency: chalk 4.1.2
+
+Transitive
+  + ansi-styles 4.3.0       via chalk  root
+  + color-convert 2.0.1     via chalk  root
+  + color-name 1.1.4        via chalk  root
+  + has-flag 4.0.0          via chalk  root
+  + supports-color 7.2.0    via chalk  root
 `
 
 exports[`test/commands/diff/text.ts > TAP > fixtures > a git dependency locked to another commit 1`] = `
@@ -35,6 +42,11 @@ changed 1 package
 
 Check first
     option modifiers: #supports-color (missing) → "7.1.0"
+
+Transitive
+    supports-color 7.2.0 → 7.1.0  minor downgrade  under chalk  root
+    chalk@4.1.2                   its dependencies changed
+      supports-color (prod)  spec ^7.1.0 → 7.1.0
 `
 
 exports[`test/commands/diff/text.ts > TAP > fixtures > a registry moved 1`] = `
@@ -154,6 +166,9 @@ Direct dependencies
   + local-a (file local-a)  prod, spec file:./local-a  root  +1 package
   + local-b (file local-b)  prod, spec link:./local-b  root
   + ms-tarball (remote https://***@registry.npmjs.org/ms/-/ms-2.1.2.tgz?token=***)  prod, spec https://***@registry.npmjs.org/ms/-/ms-2.1.2.tgz?token=***  root
+
+Transitive
+  + ms 2.1.3    via local-a  root
 `
 
 exports[`test/commands/diff/text.ts > TAP > fixtures > nothing changed 1`] = `
@@ -225,6 +240,34 @@ added 6 packages, removed 4 packages, and changed 13 packages
 Direct dependencies
     @astrojs/check 0.9.9 → 0.9.10  patch, prod  www/docs  +6 -4 packages
 
+Transitive
+    ansi-regex 5.0.1 → 6.3.0                        major           via @astrojs/check          www/docs
+    ansi-styles 4.3.0 → 6.2.3                       major           via @astrojs/check          www/docs
+    cliui 8.0.1 → 9.0.1                             major           via @astrojs/check          www/docs
+    emoji-regex 8.0.0 → 10.6.0                      major           via @astrojs/check          www/docs
+    string-width 4.2.3 → 7.2.0                      major           via @astrojs/check          www/docs
+    string-width 4.2.3 → 8.2.2                      major           for yargs 18.1.0 (was 17.7.3)
+    strip-ansi 6.0.1 → 7.2.0                        major           via @astrojs/check          www/docs
+    wrap-ansi 7.0.0 → 9.0.2                         major           via @astrojs/check          www/docs
+    yargs 17.7.3 → 18.1.0                           major           via @astrojs/check          www/docs
+    yargs-parser 21.1.1 → 22.0.0                    major           via @astrojs/check          www/docs
+    vscode-languageserver-protocol 3.17.5 → 3.18.2  minor           for @volar/language-server 2.4.28, @volar/language-service 2.4.28  3.17.5 stays
+    vscode-languageserver-types 3.17.5 → 3.18.0     minor           for @vscode/emmet-helper 2.11.0, vscode-html-languageservice 5.6.2, yaml-language-server 1.23.0  3.17.5 stays
+    yaml 2.8.3 → 2.9.0                              minor           for @astrojs/yaml2ts 0.2.4  2.8.3 stays
+    @astrojs/language-server 2.16.12 → 2.16.14      patch           via @astrojs/check          www/docs
+    fast-uri 3.1.3 → 3.1.5                          patch           via @astrojs/check          www/docs
+    prettier 3.9.5 → 3.9.6                          patch           via @astrojs/check          www/docs
+  + vscode-languageserver-protocol 3.18.2           next to 3.17.5  via @astrojs/check          www/docs
+  + vscode-languageserver-types 3.18.0              next to 3.17.5  via @astrojs/check          www/docs
+  + yaml 2.9.0                                      next to 2.8.3   via @astrojs/check          www/docs
+  + get-east-asian-width 1.6.0                                      via @astrojs/check          www/docs
+  + string-width 8.2.2                                              via @astrojs/check          www/docs
+  + vscode-jsonrpc 9.0.1                                            via @astrojs/check          www/docs
+  - color-convert 2.0.1                                             via @astrojs/check          www/docs
+  - color-name 1.1.4                                                via @astrojs/check          www/docs
+  - is-fullwidth-code-point 3.0.0                                   via @astrojs/check          www/docs
+  - require-directory 2.1.1                                         via @astrojs/check          www/docs
+
 Also
     9 packages re-keyed: other instance ids, same version, artifact and dependencies (--all lists them)
 `
@@ -280,6 +323,17 @@ Workspaces
 Direct dependencies
     debug 4.3.4 → 4.3.7  patch, prod, spec 4.3.4 → 4.3.7  root
       ms (prod)  spec 2.1.2 → ^2.1.3
+
+Transitive
+    ms 2.1.2 → 2.1.3  patch  via debug  root  for debug 4.3.7 (was 4.3.4)
+
+Also
+    artifacts of the 2 new versions:
+      debug@4.3.7  https://registry.vlt.io/upstream/npm/  .tar.br  sha512-uPp5DdMDW4y+Y/UOKkISSUpDJk+Wswqw8c+lfT/+M7wyW1/kmYy6Hzskf7xpBselkKn7/poC7w+n8zf2pKgEQQ==
+      ms@2.1.3  https://registry.vlt.io/upstream/npm/  .tar.br  sha512-HIi0+JymwtYoEoGiei07w61t95JkwRnzJs+Sgdjzz859UnhyrCpqMxNBxX7gqWkRQEVC7ZV3Cmh3hkUvzceh1A==
+    dependencies of the added and removed packages and instances:
+      - packages/old  a (peer) ^1 → (unresolved), b npm:c@^1 → c@1.0.0, d (optional) github:x/d → git github:x/d#aaaaaaa
+    stored optional flag added: p0@1.0.0
 `
 
 exports[`test/commands/diff/text.ts > TAP > rows of results the fixtures do not give > folded 1`] = `
@@ -305,6 +359,9 @@ Workspaces
 
 Direct dependencies
     debug 4.3.4 → 4.3.7  patch, prod, spec 4.3.4 → 4.3.7  root
+
+Transitive
+    ms 2.1.2 → 2.1.3  patch  via debug  root
 `
 
 exports[`test/commands/diff/text.ts > TAP > text from a lockfile, a ref or a path prints as data > must match snapshot 1`] = `
@@ -322,6 +379,12 @@ Check first
 
 Workspaces
   + packages/w\\u{9b}\\u{202e}\\u{200b}  1 dependency: ev\\u{9b}\\u{202e}\\u{200b}il 1.0.0
+
+Also
+    artifacts of the 1 new version:
+      ev\\u{9b}\\u{202e}\\u{200b}il@1.0.0  https://registry.vlt.io/upstream/npm/ev%C2%9B%E2%80%AE%E2%80%8Bil/-/  .tgz  https://registry.vlt.io/upstream/npm/ev%C2%9B%E2%80%AE%E2%80%8Bil/-/ev%C2%9B%E2%80%AE%E2%80%8Bil-1.0.0.tgz  sha512-x==
+    dependencies of the added and removed packages and instances:
+      + packages/w\\u{9b}\\u{202e}\\u{200b}  ev\\u{9b}\\u{202e}\\u{200b}il 1.0.0 → 1.0.0
 `
 
 exports[`test/commands/diff/text.ts > TAP > the peer variants of a version print once > must match snapshot 1`] = `
@@ -353,4 +416,11 @@ Check first
 Direct dependencies
   + abbrev (git github:npm/abbrev-js) v4.0.0  prod, spec github:npm/abbrev-js#v4.0.0  root
   + chalk 4.1.2                               prod, spec 4.1.2                        root  +5 packages
+
+Transitive
+  + ansi-styles 4.3.0       via chalk  root
+  + color-convert 2.0.1     via chalk  root
+  + color-name 1.1.4        via chalk  root
+  + has-flag 4.0.0          via chalk  root
+  + supports-color 7.2.0    via chalk  root
 `

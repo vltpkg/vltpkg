@@ -22,13 +22,13 @@ type SlotSide = LockfileDiffTypes.SlotSide
 const unique = (list: string[]) => [...new Set(list)].sort(cmp)
 
 /** the first names of a list, all of them with `all` */
-const capped = (names: string[], all: boolean) =>
+export const capped = (names: string[], all: boolean) =>
   all || names.length <= NAMES ?
     names.join(', ')
   : `${names.slice(0, NAMES).join(', ')} and ${names.length - NAMES} more (--all lists them)`
 
 /** a package and its version, as a row says it */
-const pkgText = ({ kind, name, version }: PackageRef) =>
+export const pkgText = ({ kind, name, version }: PackageRef) =>
   (kind ? `${kind} ${esc(name)}` : esc(name)) +
   (version ? ` ${short(version)}` : '')
 
@@ -45,7 +45,7 @@ const versionText = (target?: PackageRef) =>
   : target.version ? ` ${short(target.version)}`
   : ''
 
-const movementWords = (
+export const movementWords = (
   { direction, releaseType, withinCaret }: Movement,
   from: PackageRef,
 ) => {
@@ -67,7 +67,7 @@ const endText = (s: SlotSide) =>
   : ''
 
 /** a dependency of an instance that differs on the other side */
-const changeText = ({ name, from, to }: SlotChange) => {
+export const changeText = ({ name, from, to }: SlotChange) => {
   if (from && to) {
     const type =
       from.type === to.type ? to.type : `${from.type} → ${to.type}`
@@ -124,19 +124,7 @@ export const directSection = (
       v => v.version === t.version && v.on === on,
     )
 
-  // with `all`, a set of several workspaces is listed once
-  const listed = new Set<number>()
-  const where = (set: number) => {
-    const paths = pathsOf(diff, set)
-    const [first = '', ...more] = paths
-    if (!more.length) return first
-    const count =
-      (paths.length === diff.importers.length ? 'all ' : '') +
-      `${paths.length} workspaces`
-    if (!all || listed.has(set)) return count
-    listed.add(set)
-    return `${count}: ${paths.join(', ')}`
-  }
+  const where = placeText(diff, all)
 
   const row = (d: DependencyChange): TextRow => {
     const { from: a, to: z } = d
@@ -252,9 +240,31 @@ export const directSection = (
 }
 
 /** the importer paths of a set, as rows print them */
-const pathsOf = ({ sets, importers }: LockfileDiff, set: number) => {
+export const pathsOf = (
+  { sets, importers }: LockfileDiff,
+  set: number,
+) => {
   const { [set]: rows = [] } = sets
   return rows.map(i => pathText(String(importers[i])))
+}
+
+/**
+ * The workspaces of a set as a row says them: the path of one, else a
+ * count. With `all`, a set of several workspaces is listed once.
+ */
+export const placeText = (diff: LockfileDiff, all: boolean) => {
+  const listed = new Set<number>()
+  return (set: number) => {
+    const paths = pathsOf(diff, set)
+    const [first = '', ...more] = paths
+    if (!more.length) return first
+    const count =
+      (paths.length === diff.importers.length ? 'all ' : '') +
+      `${paths.length} workspaces`
+    if (!all || listed.has(set)) return count
+    listed.add(set)
+    return `${count}: ${paths.join(', ')}`
+  }
 }
 
 /**
