@@ -934,7 +934,7 @@ const nextLines = (entries: OutdatedResult): string[] => {
   lines.push(...edits)
   if (unsafe) {
     lines.push(
-      `next: change the range of ${dependencies(unsafe)} by hand; the name or the path has characters that are not put in a command`,
+      `next: change the range of ${dependencies(unsafe)} by hand; the name, path or range has characters that are not put in a command`,
     )
   }
   return lines

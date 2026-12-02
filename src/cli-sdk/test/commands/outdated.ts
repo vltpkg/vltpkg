@@ -920,7 +920,26 @@ t.test('views', async t => {
           'set the "to"ols" catalog entry for cat in vlt.json to ^2.0.0',
       }),
       entry({
-        name: '\u001b[31mred‮​|next: x',
+        name: 'cat',
+        action:
+          'set the "to ols" catalog entry for cat in vlt.json to ^2.0.0',
+      }),
+      entry({
+        name: 'cat',
+        action:
+          'set the "x\nnext: y" catalog entry for cat in vlt.json to ^2.0.0',
+      }),
+      entry({
+        name: 'a`b',
+        action: 'set the catalog entry for a`b in vlt.json to ^2.0.0',
+      }),
+      entry({
+        name: 'cat',
+        action:
+          'set the catalog entry for cat in vlt.json to >=2.0.0',
+      }),
+      entry({
+        name: '\u001b[31mred\u202e\u200b|next: x',
         latest: 'next: x',
         dependent: 'b\nnext: x',
         heldBy: [{ dependent: 'c|\nnext: x', spec: '1' }],
@@ -929,14 +948,14 @@ t.test('views', async t => {
     t.strictSame(
       nextOf(unsafe),
       [
-        'next: `vlt update` to pick up 7 in-range updates',
-        'next: change the range of 6 dependencies by hand; the name or the path has characters that are not put in a command',
+        'next: `vlt update` to pick up 11 in-range updates',
+        'next: change the range of 10 dependencies by hand; the name, path or range has characters that are not put in a command',
       ],
-      'no command carries an unsafe name, path or catalog',
+      'no command carries an unsafe name, path, catalog or range',
     )
     t.strictSame(
       cells(unsafe),
-      Array.from({ length: 9 }, () => 9),
+      Array.from({ length: 13 }, () => 9),
       'every value stays in its cell',
     )
     t.matchSnapshot(unsafe, 'markdown view of unsafe text')

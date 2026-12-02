@@ -928,7 +928,7 @@ my-project@1.0.0: 2 outdated (2 major)
 `
 
 exports[`test/commands/outdated.ts > TAP > views > markdown > markdown view of unsafe text 1`] = `
-my-project@1.0.0: 7 outdated (7 major)
+my-project@1.0.0: 11 outdated (11 major)
 
 |Package|Current|Wanted|Latest|Type|Dependent|Why|
 |---|---|---|---|---|---|---|
@@ -936,10 +936,14 @@ my-project@1.0.0: 7 outdated (7 major)
 |a b|1.0.0|1.2.0|2.0.0|prod|my-project|major|
 |a b|1.0.0|1.2.0|2.0.0|prod|my-project|major|
 |\`\`a\`b\`\`|1.0.0|1.2.0|2.0.0|prod|my-project|major|
+|\`\`a\`b\`\`|1.0.0|1.2.0|2.0.0|prod|my-project|major|
+|cat|1.0.0|1.2.0|2.0.0|prod|my-project|major|
+|cat|1.0.0|1.2.0|2.0.0|prod|my-project|major|
+|cat|1.0.0|1.2.0|2.0.0|prod|my-project|major|
 |cat|1.0.0|1.2.0|2.0.0|prod|my-project|major|
 |foo|1.0.0|1.2.0|2.0.0|prod|my-project|major|
 |foo|1.0.0|1.2.0|2.0.0|prod|my-project|major|
 
-next: \`vlt update\` to pick up 7 in-range updates
-next: change the range of 6 dependencies by hand; the name or the path has characters that are not put in a command
+next: \`vlt update\` to pick up 11 in-range updates
+next: change the range of 10 dependencies by hand; the name, path or range has characters that are not put in a command
 `
