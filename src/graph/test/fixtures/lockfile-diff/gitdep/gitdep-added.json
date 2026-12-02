@@ -1,0 +1,10 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "git~github_cnpm+abbrev-js~v4.0.0": [0,"abbrev","sha512-JIxpwMbnj8XPsNXKo/nfokfO6e+oIHr5xHXrUJ1eHWVdbTsj+yBbKVrl40iW+AyX4OWQoLMFPp777Ws7i6CTsg==","https://codeload.github.com/npm/abbrev-js/legacy.tar.gz/1f9876814876b6a2b24d72639bd55a2c9ff2763d"]
+  },
+  "edges": {
+    "file~_d abbrev": "prod github:npm/abbrev-js#v4.0.0 git~github_cnpm+abbrev-js~v4.0.0"
+  }
+}
