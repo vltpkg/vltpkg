@@ -232,7 +232,7 @@ const printMarkdownErr = (
           max: MAX_TEXT / 2,
           tail: true,
         })
-      if (reported) {
+      if (tail && reported) {
         print('Output: in the task report on stdout')
       } else if (tail) {
         print('Output:')

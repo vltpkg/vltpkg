@@ -736,31 +736,37 @@ t.test('markdown view', async t => {
   })
 
   t.test('child output already in the task report', async t => {
-    const result = {
-      command: 'node test.js',
-      args: [],
-      stdout: 'child stdout',
-      stderr: 'child stderr',
-      cwd: '/x/a',
-      status: 1,
-      signal: null,
+    const reported = (stdout: string, stderr: string) => {
+      const result = {
+        command: 'node test.js',
+        args: [],
+        stdout,
+        stderr,
+        cwd: '/x/a',
+        status: 1,
+        signal: null,
+      }
+      reportedOutput.add(result)
+      return print(
+        t,
+        new Error('failed graph traversal', {
+          cause: {
+            code: 'GRAPHRUN_TRAVERSAL',
+            node: { id: joinDepIDTuple(['workspace', 'a']) },
+            path: [],
+            cause: new Error('command failed', { cause: result }),
+          },
+        }),
+      )
     }
-    reportedOutput.add(result)
-    const lines = print(
-      t,
-      new Error('failed graph traversal', {
-        cause: {
-          code: 'GRAPHRUN_TRAVERSAL',
-          node: { id: joinDepIDTuple(['workspace', 'a']) },
-          path: [],
-          cause: new Error('command failed', { cause: result }),
-        },
-      }),
-    )
+    const lines = reported('child stdout', 'child stderr')
     const at = lines.indexOf('Output: in the task report on stdout')
     t.equal(lines[at - 1], 'Cwd: /x/a')
     t.equal(lines[at + 1], 'Status: 1')
     t.notMatch(lines.join('\n'), /child|```/)
+
+    const blank = reported('', ' \n')
+    t.notMatch(blank.join('\n'), /Output/, 'no output to point to')
   })
 
   t.test('help pointers', async t => {
