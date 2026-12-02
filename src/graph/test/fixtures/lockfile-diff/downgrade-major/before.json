@@ -1,0 +1,12 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~debug@4.3.7": [4,"debug","sha512-uPp5DdMDW4y+Y/UOKkISSUpDJk+Wswqw8c+lfT/+M7wyW1/kmYy6Hzskf7xpBselkKn7/poC7w+n8zf2pKgEQQ==","https://registry.vlt.io/upstream/npm/debug/-/debug-4.3.7.tar.br"],
+    "~npm~ms@2.1.3": [4,"ms","sha512-HIi0+JymwtYoEoGiei07w61t95JkwRnzJs+Sgdjzz859UnhyrCpqMxNBxX7gqWkRQEVC7ZV3Cmh3hkUvzceh1A==","https://registry.vlt.io/upstream/npm/ms/-/ms-2.1.3.tar.br"]
+  },
+  "edges": {
+    "file~_d debug": "prod 4.3.7 ~npm~debug@4.3.7",
+    "~npm~debug@4.3.7 ms": "prod ^2.1.3 ~npm~ms@2.1.3"
+  }
+}

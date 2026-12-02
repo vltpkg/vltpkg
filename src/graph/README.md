@@ -96,11 +96,18 @@ what the records of an id on both sides say differently (integrity,
 the registry origin of the url, the artifact format, a pinned git
 commit, bins, platform, flags and other slots), with the old and new
 values, grouped by cause; `storedOnly` marks values that load the
-same. `inconsistencies` lists records whose stored name is not the
-name in their id. A difference that no entry of the result names is
-listed in `unclassified` with its raw values. The result is plain data
-in a fixed order and holds no url credentials. Its types are in the
-`LockfileDiffTypes` namespace.
+same. `packages` lists, per package, the versions with an instance on
+one side only (with their instance ids), the versions replaced by
+another (paired by the dependency slot that moved, or by name inside
+the caret range of the old version), the moves between its instances
+with their consumers and dependency changes, and the versions only
+re-keyed; `totals` counts `added`, `removed` and `changed` in
+`name@version` units. `sets` holds the importer sets that entries
+point to by index. `inconsistencies` lists records whose stored name
+is not the name in their id. A difference that no entry of the result
+names is listed in `unclassified` with its raw values. The result is
+plain data in a fixed order and holds no url credentials. Its types
+are in the `LockfileDiffTypes` namespace.
 
 ### `reify(options): Promise<ReifyResult>`
 

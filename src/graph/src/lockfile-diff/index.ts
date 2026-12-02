@@ -1,8 +1,9 @@
 import { importerPath } from '../lockfile/load-standalone.ts'
 import { claimsOf, complete } from './complete.ts'
-import { diffContent } from './content.ts'
+import { correspond } from './correspond.ts'
 import { nameInconsistencies } from './identity.ts'
 import { optionsDiff } from './options.ts'
+import { packagesDiff } from './packages.ts'
 import { redactResult } from './redact.ts'
 import type { LockfileDiff, LockfileSide, Side } from './types.ts'
 import { workspacesDiff } from './workspaces.ts'
@@ -29,10 +30,16 @@ export const lockfileDiff = (
     [...baseImporters, ...headImporters].map(n => importerPath(n.id)),
   )
   const root = paths.delete('.') ? ['.'] : []
+  const importerPaths = [...root, ...[...paths].sort()]
   const count = (records: object) => Object.keys(records).length
   const options = optionsDiff(base.data, head.data)
   const workspaces = workspacesDiff(baseImporters, headImporters)
-  const content = diffContent(base, head)
+  const { packages, content, sets, totals } = packagesDiff(
+    base,
+    head,
+    correspond(base.graph, head.graph, absent),
+    importerPaths,
+  )
   const { differs, unclassified } = complete(
     base.data,
     head.data,
@@ -41,6 +48,7 @@ export const lockfileDiff = (
       options,
       workspaces,
       content,
+      packages,
     }),
   )
   const result: LockfileDiff = {
@@ -49,6 +57,7 @@ export const lockfileDiff = (
     head: { ...sides.head },
     differs,
     totals: {
+      ...totals,
       entries: {
         base: count(base.data.nodes),
         head: count(head.data.nodes),
@@ -62,7 +71,8 @@ export const lockfileDiff = (
         head: headImporters.length,
       },
     },
-    importers: [...root, ...[...paths].sort()],
+    importers: importerPaths,
+    sets,
     unclassified,
     inconsistencies: [
       ...nameInconsistencies('base', base.data),
@@ -71,6 +81,7 @@ export const lockfileDiff = (
     options,
     workspaces,
     content,
+    packages,
   }
   return redactResult(result)
 }

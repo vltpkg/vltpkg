@@ -1,0 +1,14 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~has-flag@4.0.0": [4,"has-flag","sha512-2p/OA7RRWnbeKkjezmH1SBbNyBJ/rmrykMJ2EDtw6cktv+wL7TWieMLCgCM5KNmlihPB6pvXIaH0RsgM5D14HQ==","https://registry.vlt.io/upstream/npm/has-flag/-/has-flag-4.0.0.tar.br"],
+    "~npm~minimist@1.2.8": [4,"minimist","sha512-BzFrjnfotYgXbBhOzSrrd/kxrCCVpSLIJ5KFEWVC+SCBIvf9hI2v+XFdAbNg72252RoPIb/5s8IuQNgDH1eYkA==","https://registry.vlt.io/upstream/npm/minimist/-/minimist-1.2.8.tar.br"],
+    "~npm~supports-color@7.2.0": [4,"supports-color","sha512-UKfuujLkJQSxsCZBIOcwK0g1k18//LjPVAy8YJRzcNKWK2H1Kjio7d1m6N6UUJZVuS7mrWHRTK7EVzinAeNJkg==","https://registry.vlt.io/upstream/npm/supports-color/-/supports-color-7.2.0.tar.br"]
+  },
+  "edges": {
+    "file~_d minimist": "prod 1.2.8 ~npm~minimist@1.2.8",
+    "file~_d supports-color": "prod 7.2.0 ~npm~supports-color@7.2.0",
+    "~npm~supports-color@7.2.0 has-flag": "prod ^4.0.0 ~npm~has-flag@4.0.0"
+  }
+}

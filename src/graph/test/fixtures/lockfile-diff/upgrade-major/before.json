@@ -1,0 +1,32 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~balanced-match@1.0.2": [4,"balanced-match","sha512-r3XcRYnsWR1jBGGo39gwoYJ6EZ8Bppmb6JdlI5c41SBrda0R36aDDfEgSb0CFpoOzSV3cHoxhrWWIH8lYj+3RA==","https://registry.vlt.io/upstream/npm/balanced-match/-/balanced-match-1.0.2.tar.br"],
+    "~npm~brace-expansion@1.1.22": [4,"brace-expansion","sha512-JChk0bmjg4+9paztvEG3BEzNmKQK5qo89A6gqH8mm+8tj0XfjsT9C0Zyy2ydsohL+VG+UgvCmpGTpt04159tPQ==","https://registry.vlt.io/upstream/npm/brace-expansion/-/brace-expansion-1.1.22.tar.br"],
+    "~npm~concat-map@0.0.1": [4,"concat-map","sha512-lNs/9ATHvBTmKzpqWQSlWsylYGKTJ4hFYqcNOsFOZBUZLco2fki/0jomuSoVqKzWlY2KsA0ZyBENsbVK/+QfVQ==","https://registry.vlt.io/upstream/npm/concat-map/-/concat-map-0.0.1.tar.br"],
+    "~npm~fs.realpath@1.0.0": [4,"fs.realpath","sha512-nzJsIk42tPn9OonIa1rrvKLya3k4TH6EcpogC7BI7FsTXe5tBPVvt/NInxwXmk6eAhFhF5Dpxbuld9yoMJ+iKQ==","https://registry.vlt.io/upstream/npm/fs.realpath/-/fs.realpath-1.0.0.tar.br"],
+    "~npm~glob@7.2.3": [4,"glob","sha512-BLttDeHgHgAD5NPSsTe6zyeiuuqYsPOPKmaVmtLd5fh7i+b3TqIVvSeB/p+ff0+OsjSSV4clY2UjvAhvmCkQ2A==","https://registry.vlt.io/upstream/npm/glob/-/glob-7.2.3.tar.br"],
+    "~npm~inflight@1.0.6": [4,"inflight","sha512-zxUq+zT9UPR4ncPcwn6ApLtUYNaV60khFtkKicyoIyHe7ChL7fnmdyYFSF2JfRhyCrMT/qbahgFJpgtUwG+8/Q==","https://registry.vlt.io/upstream/npm/inflight/-/inflight-1.0.6.tar.br"],
+    "~npm~inherits@2.0.4": [4,"inherits","sha512-1UsIQzw62+7lpRLElz/IerxIq97FvxEluQDsobl4/J74po8mdbKNjyMrPCkpipIfQjMh+zGpQ6eauV09laclBA==","https://registry.vlt.io/upstream/npm/inherits/-/inherits-2.0.4.tar.br"],
+    "~npm~minimatch@3.1.5": [4,"minimatch","sha512-qGHsEJN7unuWwFiGBcDq9klH+hGguBeW3xKp5ygSebg4H/yclr7IJd4UKafFKCAvUGJJLe6ZQVSJWifL5+Ja5Q==","https://registry.vlt.io/upstream/npm/minimatch/-/minimatch-3.1.5.tar.br"],
+    "~npm~once@1.4.0": [4,"once","sha512-LKGQUxR86b/VdO38hN/1hPcIDuWq7WrsvQXheKFZjkthOhqz+CUGde3F3hKkZFnXhdQ5ZkKXjWVMyb2c3/w+QA==","https://registry.vlt.io/upstream/npm/once/-/once-1.4.0.tar.br"],
+    "~npm~path-is-absolute@1.0.1": [4,"path-is-absolute","sha512-Nh5AcS2pI018Gm0nQM6I+HeFxBZ+9XBqhPvaI37k7leg6XQFM5w1R9sHxXh672zmRYZDkwx8wUV7uL6PwKVqGw==","https://registry.vlt.io/upstream/npm/path-is-absolute/-/path-is-absolute-1.0.1.tar.br"],
+    "~npm~wrappy@1.0.2": [4,"wrappy","sha512-46lhKxFom8SteCHiqlBQISZqvnlVPtDcS+DWkhYE9aPozpug7J4Mv2EFIXxD/tEDYDCK/YEuQmgr6tLNSUFc6A==","https://registry.vlt.io/upstream/npm/wrappy/-/wrappy-1.0.2.tar.br"]
+  },
+  "edges": {
+    "file~_d glob": "prod 7.2.3 ~npm~glob@7.2.3",
+    "~npm~brace-expansion@1.1.22 balanced-match": "prod ^1.0.0 ~npm~balanced-match@1.0.2",
+    "~npm~brace-expansion@1.1.22 concat-map": "prod 0.0.1 ~npm~concat-map@0.0.1",
+    "~npm~glob@7.2.3 fs.realpath": "prod ^1.0.0 ~npm~fs.realpath@1.0.0",
+    "~npm~glob@7.2.3 inflight": "prod ^1.0.4 ~npm~inflight@1.0.6",
+    "~npm~glob@7.2.3 inherits": "prod 2 ~npm~inherits@2.0.4",
+    "~npm~glob@7.2.3 minimatch": "prod ^3.1.1 ~npm~minimatch@3.1.5",
+    "~npm~glob@7.2.3 once": "prod ^1.3.0 ~npm~once@1.4.0",
+    "~npm~glob@7.2.3 path-is-absolute": "prod ^1.0.0 ~npm~path-is-absolute@1.0.1",
+    "~npm~inflight@1.0.6 once": "prod ^1.3.0 ~npm~once@1.4.0",
+    "~npm~inflight@1.0.6 wrappy": "prod 1 ~npm~wrappy@1.0.2",
+    "~npm~minimatch@3.1.5 brace-expansion": "prod ^1.1.7 ~npm~brace-expansion@1.1.22",
+    "~npm~once@1.4.0 wrappy": "prod 1 ~npm~wrappy@1.0.2"
+  }
+}
