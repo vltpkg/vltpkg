@@ -208,6 +208,16 @@ t.test('fence', async t => {
     `\`\`\`\n[20 earlier chars omitted]\n${'x'.repeat(10)}\n\`\`\``,
   )
   t.equal(
+    fence('aaaa\nbbbb\ncccc', '', { max: 9 }),
+    '```\naaaa\nbbbb\n[1 more lines omitted]\n```',
+    'head cut at a line end keeps that line',
+  )
+  t.equal(
+    fence('aaaa\nbbbb\ncccc', '', { max: 9, tail: true }),
+    '```\n[1 earlier lines omitted]\nbbbb\ncccc\n```',
+    'tail cut at a line start keeps that line',
+  )
+  t.equal(
     fence('abc😀de', '', { max: 4 }),
     '```\nabc\n[4 more chars omitted]\n```',
     'head cut keeps the pair whole',

@@ -279,9 +279,10 @@ const cutText = (s: string, max: number, tail: boolean): string => {
     let kept = s.slice(s.length - max)
     const first = kept.charCodeAt(0)
     if (first >= 0xdc00 && first <= 0xdfff) kept = kept.slice(1)
-    const nl = kept.indexOf('\n')
-    const onLine = nl !== -1 && nl < kept.length / 2
-    if (onLine) kept = kept.slice(nl + 1)
+    const start = s.length - kept.length
+    const nl = s.indexOf('\n', start - 1)
+    const onLine = nl !== -1 && nl - start < kept.length / 2
+    if (onLine) kept = s.slice(nl + 1)
     const omitted = s.slice(0, s.length - kept.length)
     return `[${
       onLine ?
@@ -290,7 +291,7 @@ const cutText = (s: string, max: number, tail: boolean): string => {
     } omitted]\n${kept}`
   }
   let kept = cutHead(s, max, '')
-  const nl = kept.lastIndexOf('\n')
+  const nl = s.lastIndexOf('\n', kept.length)
   const onLine = nl > kept.length / 2
   if (onLine) kept = kept.slice(0, nl)
   const omitted = s.slice(kept.length + (onLine ? 1 : 0))
