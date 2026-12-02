@@ -360,7 +360,7 @@ jobs:
         run: echo "value=$(jq -r .version infra/cli/package.json)" >> $GITHUB_OUTPUT
 
       - name: Install Packaging Tools
-        run: sudo apt-get install -y -qq rpm createrepo-c
+        run: sudo apt-get install -y -qq apt-utils rpm createrepo-c
 
       - name: Build Packages
         run: |

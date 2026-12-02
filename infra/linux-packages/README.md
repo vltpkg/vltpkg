@@ -14,5 +14,5 @@ apt and dnf repository served at https://pkg.vlt.io.
   mounted at `/repo` inside a Debian, Ubuntu or Fedora container. CI
   runs them in the Linux Packages jobs.
 
-On Ubuntu, `sudo apt-get install rpm createrepo-c` provides the RPM
-tools.
+On Ubuntu, `sudo apt-get install apt-utils rpm createrepo-c` provides
+the tools.
