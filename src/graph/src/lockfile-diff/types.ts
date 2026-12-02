@@ -169,8 +169,9 @@ export type ContentMember = PackageRef &
 
 /**
  * One cause of content changes at ids on both sides, or between two
- * instances of a version, and the records it changed. `origin`, `format`, `dev`, `optional` and `flags` groups
- * hold their values once; any other field's values are on each member.
+ * instances of a version, and the records it changed. `origin`,
+ * `format`, `dev`, `optional` and `flags` groups hold their values
+ * once; any other field's values are on each member.
  * A value is left out when its side has none, and objects have their
  * keys sorted. Sorted by `field`, `change`, values, then `storedOnly`;
  * members by `id` (or `base`), then `head`.
@@ -320,7 +321,8 @@ export type PackageChange = {
   moves?: SlotMove[]
   /**
    * Versions whose instances are under other ids and nothing else: as
-   * many of them, the same records, the same dependencies.
+   * many of them, the same records, the same dependencies. Sorted by
+   * version, code-unit order.
    */
   rekeyed?: string[]
 }
