@@ -156,10 +156,7 @@ t.test('the static text where the viewer does not start', async t => {
     ],
     ['59 columns', t => terminal(t, tui, { columns: 59 })],
     ['9 rows', t => terminal(t, tui, { rows: 9 })],
-    [
-      'tui from a config file',
-      t => terminal(t, ['./a', './b', '--view=human']),
-    ],
+    ['tui from a config file', t => terminal(t, ['./a', './b'])],
   ]
   for (const [name, conf, ci] of cases) {
     t.test(name, async t => {
