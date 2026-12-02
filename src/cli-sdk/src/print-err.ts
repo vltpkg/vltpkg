@@ -315,5 +315,14 @@ const printCode = (
       }
       return {}
     }
+
+    case 'EDIFF': {
+      const { found } = err.cause
+      stderr(`Diff Error: ${err.message}`)
+      if (found) {
+        stderr(indent(`Found: ${format(found)}`))
+      }
+      return {}
+    }
   }
 }
