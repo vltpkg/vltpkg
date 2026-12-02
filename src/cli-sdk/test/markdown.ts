@@ -28,7 +28,8 @@ const ESC = '\u001b'
 const REST =
   'narrow the request, or use --view=json for the full result'
 // the cell delimiters of a table row: each `|` that no `\` escapes
-const pipes = (row: string) => row.split(/(?<!\\)\|/).length - 1
+const pipes = (row: string) =>
+  row.replace(/\\[\\|]/g, '').split('|').length - 1
 
 t.test('limits', async t => {
   t.equal(MAX_DOC, 16_000)
@@ -97,6 +98,8 @@ t.test('oneLine', async t => {
   t.equal(oneLine('  a\n b'), '  a b')
   t.equal(oneLine('x'.repeat(300)), 'x'.repeat(197) + '...')
   t.equal(oneLine('abcdef', 5), 'ab...')
+  t.equal(oneLine(' '.repeat(1000) + 'x'), '...', 'indent counts')
+  t.equal(oneLine('  abcdef', 6), '  a...')
   t.equal(oneLine(42), '42')
   t.equal(oneLine({ a: 1 }), '{"a":1}')
 })
@@ -133,6 +136,9 @@ t.test('val', async t => {
     '1. x',
     '<b>',
     '---',
+    '***',
+    '___',
+    '-- -',
     '===',
     '~~~',
     'next: run y',
@@ -237,9 +243,10 @@ t.test('table', async t => {
     ['name', 'note'],
     [
       ['a', 'x|y'],
-      ['b', undefined],
+      ['b', 'x\\|y'],
+      ['c', undefined],
       [null, 'multi\nline'],
-      ['c\\', 'd'],
+      ['d\\', 'e'],
       ['only'],
     ],
   )
@@ -249,13 +256,14 @@ t.test('table', async t => {
       '|name|note|',
       '|---|---|',
       '|a|x\\|y|',
-      '|b||',
+      '|b|x\\\\\\|y|',
+      '|c||',
       '||multi line|',
-      '|c\\ |d|',
+      '|d\\ |e|',
       '|only||',
     ].join('\n'),
   )
-  t.strictSame(out.split('\n').map(pipes), Array(7).fill(3))
+  t.strictSame(out.split('\n').map(pipes), Array(8).fill(3))
 })
 
 t.test('text', async t => {

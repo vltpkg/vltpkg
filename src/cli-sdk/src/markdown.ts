@@ -30,7 +30,7 @@ const INVISIBLE =
 const BARE = /^[A-Za-z0-9@/._+:~^<>=*, -]+$/
 // a start that Markdown reads as a block or an html tag
 const MARKER =
-  /^(?:[-+*](?: |$)|[>#]|=+$|-+$|~{3}|\d+\.(?: |$)|<[A-Za-z!/?])/
+  /^(?:[-+*](?: |$)|[>#]|=+$|[-*_ ]+$|~{3}|\d+\.(?: |$)|<[A-Za-z!/?])/
 // what reads as a line this view writes itself
 const OWN_LINE = /^(?:next|truncated)\s*(?::|$)/i
 
@@ -71,7 +71,11 @@ export const oneLine = (
   max: number = MAX_INLINE,
 ): string => {
   const str = typeof s === 'string' ? s : clean(s)
-  return str.slice(0, str.search(/[^ ]|$/)) + clean(str, { max })
+  return cutHead(
+    str.slice(0, str.search(/[^ ]|$/)) + clean(str),
+    max,
+    '...',
+  )
 }
 
 /** a code span whose delimiter is longer than any backtick run inside */
@@ -138,7 +142,8 @@ export const fence = (
 
 /**
  * `key: value` lines, skipping empty values. Strings are cleaned to one
- * line, arrays joined with `, `, records printed as compact JSON.
+ * line but not cut: wrap untrusted values in `val()`. Arrays are joined
+ * with `, `, records printed as compact JSON.
  */
 export const kv = (
   pairs: Iterable<readonly [string, unknown]>,
@@ -308,9 +313,14 @@ const inline = (v: unknown): string => {
   return clean(v)
 }
 
-/** `|` escaped, and a trailing `\` kept from escaping the next `|` */
+/**
+ * `|` and the `\`s before it escaped, and a trailing `\` kept from
+ * escaping the next `|`
+ */
 const tableCell = (v: unknown): string => {
-  const c = inline(v).replaceAll('|', '\\|')
+  const c = inline(v).replace(/\\*\|/g, m =>
+    m.replace(/[\\|]/g, '\\$&'),
+  )
   return c.endsWith('\\') ? `${c} ` : c
 }
 
