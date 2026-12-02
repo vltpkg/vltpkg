@@ -467,3 +467,41 @@ Also
     1 package re-keyed: other instance ids, same version, artifact and dependencies
       re\\u{9b}\\u{202e}\\u{200b}keyed@1\\u{0}\\u{7}\\u{1b}[2J\\u{1b}]8;;https://x.example\\u{7}\\u{d}\\u{a}\\u{7f}
 `
+
+exports[`test/commands/diff/text-direct.ts > TAP > the outcome of a lookup of advisories > complete 1`] = `
+advisories: 4 packages checked
+`
+
+exports[`test/commands/diff/text-direct.ts > TAP > the outcome of a lookup of advisories > complete, with counts 1`] = `
+advisories: 4 packages checked, 2 introduced on 2 packages, 3 fixed, 2 carried (--all lists what was fixed)
+`
+
+exports[`test/commands/diff/text-direct.ts > TAP > the outcome of a lookup of advisories > complete, with counts, --all 1`] = `
+advisories: 4 packages checked, 3 fixed
+fixed: ms@2.1.2 → 2.1.3 (high CVE-1, malware)
+fixed: old@1.0.0 (high CVE-2)
+`
+
+exports[`test/commands/diff/text-direct.ts > TAP > the outcome of a lookup of advisories > failed 1`] = `
+advisories were not looked up: the request failed (1 package not checked)
+`
+
+exports[`test/commands/diff/text-direct.ts > TAP > the outcome of a lookup of advisories > more not checked than a line names 1`] = `
+advisories: 0 packages checked; not checked: 11 with an invalid name or version (--all lists them)
+`
+
+exports[`test/commands/diff/text-direct.ts > TAP > the outcome of a lookup of advisories > more not checked than a line names, --all 1`] = `
+advisories: 0 packages checked; not checked: 11 with an invalid name or version: p0 1.0.0 (head), p1 1.0.0 (head), p10 1.0.0 (head), p2 1.0.0 (head), p3 1.0.0 (head), p4 1.0.0 (head), p5 1.0.0 (head), p6 1.0.0 (head), p7 1.0.0 (head), p8 1.0.0 (head), p9 1.0.0 (head)
+`
+
+exports[`test/commands/diff/text-direct.ts > TAP > the outcome of a lookup of advisories > partial 1`] = `
+advisories: 3 packages checked; not checked: 2 not from a registry: a 1.0.0 (base), a 1.0.0 (head); 1 with no report yet: ms 2.1.3 (head)
+`
+
+exports[`test/commands/diff/text-direct.ts > TAP > the outcome of a lookup of advisories > timeout 1`] = `
+advisories were not looked up: the request timed out (2 packages not checked); not checked: 1 not from the public npm registry: b 1.0.0 (head)
+`
+
+exports[`test/commands/diff/text-direct.ts > TAP > the outcome of a lookup of advisories > timeout, some reports from the cache 1`] = `
+advisories: 1 package checked; not checked: 1 timed out: ms 2.1.3 (head)
+`

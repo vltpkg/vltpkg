@@ -27,8 +27,9 @@ argument, that side with the working tree. A side is a git revision, \`:0\` to
 
     exit-code
       Exit with 1 when the lockfiles differ, 0 when they are the same, and 2 on
-      any failure. With \`--scope\` or \`--target\`, 1 only when an entry kept
-      matched on the head lockfile. Only read from the command line.
+      any failure, including a lookup of advisories that did not complete. With
+      \`--scope\` or \`--target\`, 1 only when an entry kept matched on the head
+      lockfile. Only read from the command line.
 
       ​--exit-code
 
@@ -37,6 +38,13 @@ argument, that side with the working tree. A side is a git revision, \`:0\` to
       command line.
 
       ​--all
+
+    audit
+      Look up advisories for the packages the diff introduces and the versions
+      they replace, the only request the command makes. Only read from the
+      command line.
+
+      ​--audit
 
     scope
       Only the packages the query matches and everything they depend on, with

@@ -1173,6 +1173,12 @@ export const definition = j
                     on any failure. Only counts when given on the
                     command line.`,
     },
+    audit: {
+      description: `With \`vlt diff lockfile\`: look up advisories for
+                    the packages the diff introduces and the versions
+                    they replace. Only counts when given on the command
+                    line.`,
+    },
   })
 
 /**

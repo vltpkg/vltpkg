@@ -1,7 +1,11 @@
 import * as graph from '@vltpkg/graph'
+import { XDG } from '@vltpkg/xdg'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import type { AddressInfo, Socket } from 'node:net'
 import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import t from 'tap'
 import type { Test } from 'tap'
 import { jsonUntrusted } from '../../src/commands/diff/escape.ts'
@@ -39,13 +43,19 @@ type ConfOptions = {
   view?: string
   explicit?: Record<string, unknown>
   values?: Record<string, unknown>
+  layers?: LoadedConfig['layers']
 }
 
 /** `vlt diff <args>`: the command line, and the config loaded from it */
 const cli = (
   t: Test,
   args: string[],
-  { view = 'human', explicit = {}, values = {} }: ConfOptions = {},
+  {
+    view = 'human',
+    explicit = {},
+    values = {},
+    layers = {},
+  }: ConfOptions = {},
 ) => {
   t.intercept(process, 'argv', {
     value: [process.execPath, 'vlt', 'diff', ...args],
@@ -54,6 +64,7 @@ const cli = (
     positionals: args.filter(arg => !arg.startsWith('-')),
     explicit,
     values: { view, ...values },
+    layers,
     jack: definition,
     options: { projectRoot: process.cwd() },
   } as unknown as LoadedConfig
@@ -292,6 +303,278 @@ t.test('a side that does not load', async t => {
   })
 })
 
+/** a fetch that settles only when aborted, as a host that never answers */
+const hangingFetch = async (_url: unknown, init?: RequestInit) =>
+  new Promise<Response>((_res, rej) => {
+    // keeps the process alive, as a pending socket does
+    const keep = setInterval(() => {}, 1000)
+    init?.signal?.addEventListener('abort', () => {
+      clearInterval(keep)
+      rej(init.signal?.reason as Error)
+    })
+  })
+
+/** the module, with the archive's database in the current directory */
+const withArchive = (t: Test) =>
+  load(t, {
+    '@vltpkg/xdg': {
+      XDG: class extends XDG {
+        override cache(path = '') {
+          return resolve('cache', path)
+        }
+      },
+    },
+  })
+
+const score = {
+  overall: 1,
+  license: 1,
+  maintenance: 1,
+  quality: 1,
+  supplyChain: 1,
+  vulnerability: 1,
+}
+
+/**
+ * The advisory service: a report for each package asked about, with a
+ * CVE for each id given for it. Returns the packages each request
+ * asked about.
+ */
+const service = (
+  t: Test,
+  cves: Record<string, [string, string][]> = {},
+) => {
+  const requests: string[][] = []
+  t.intercept(global, 'fetch', {
+    value: async (_url: unknown, init?: RequestInit) => {
+      const { components } = JSON.parse(init?.body as string) as {
+        components: { purl: string }[]
+      }
+      const specs = components
+        .map(c => c.purl.slice('pkg:npm/'.length))
+        .sort()
+      requests.push(specs)
+      const lines = specs.map(spec => {
+        const [name, version] = spec.split('@')
+        return JSON.stringify({
+          id: spec,
+          type: 'npm',
+          name,
+          version,
+          alerts: (cves[spec] ?? []).map(([cveId, severity]) => ({
+            key: cveId,
+            type: 'cve',
+            severity,
+            category: 'vulnerability',
+            props: { cveId },
+          })),
+          score,
+        })
+      })
+      return new Response(lines.join('\n') + '\n')
+    },
+  })
+  return requests
+}
+
+// the four packages of the two lockfiles
+const all = (reason?: string) =>
+  [
+    ['debug', '4.3.4', 'base'],
+    ['ms', '2.1.2', 'base'],
+    ['debug', '4.3.7', 'head'],
+    ['ms', '2.1.3', 'head'],
+  ].map(([name, version, side]) => ({ name, version, side, reason }))
+
+t.test('no advisories unless asked for', async t => {
+  const { mod } = await withArchive(t)
+  project(t)
+  const requests = service(t)
+  const r = await mod.command(cli(t, ['lockfile', before, after]))
+  t.notOk('advisories' in r.diff)
+  await mod.command(
+    cli(t, ['lockfile', before, after, '--target=#ms']),
+  )
+  t.strictSame(requests, [])
+})
+
+t.test('--audit', async t => {
+  const { mod, printed } = await withArchive(t)
+  project(t)
+  const requests = service(t, {
+    'debug@4.3.4': [['CVE-3', 'medium']],
+    'debug@4.3.7': [
+      ['CVE-1', 'high'],
+      ['CVE-3', 'medium'],
+    ],
+    'ms@2.1.2': [['CVE-2', 'low']],
+  })
+  const conf = cli(t, ['lockfile', before, after, '--audit'])
+  const r = await mod.command(conf)
+  t.strictSame(requests, [
+    ['debug@4.3.4', 'debug@4.3.7', 'ms@2.1.2', 'ms@2.1.3'],
+  ])
+  mod.views.json(r)
+  t.match(printed[0], '\n  "advisories": {\n')
+  const cve = (
+    name: string,
+    version: string,
+    id: string,
+    severity: string,
+  ) => ({ name, version, id, type: 'cve', severity })
+  t.strictSame(r.diff.advisories, {
+    status: 'complete',
+    checked: 4,
+    unchecked: [],
+    introduced: [cve('debug', '4.3.7', 'CVE-1', 'high')],
+    fixed: [cve('ms', '2.1.2', 'CVE-2', 'low')],
+    carried: 1,
+  })
+  const text = mod.views.human(r, {}, conf)
+  t.match(
+    text,
+    '\nCheck first\n    debug 4.3.7  1 advisory that 4.3.4 does not have: high CVE-1\n',
+  )
+  t.ok(
+    text.endsWith(
+      '\nAlso\n    advisories: 4 packages checked, 1 introduced on 1 package, 1 fixed, 1 carried (--all lists what was fixed)',
+    ),
+  )
+
+  await mod.command(
+    cli(t, ['lockfile', before, after, '--audit', '--exit-code']),
+  )
+  t.equal(process.exitCode, 1, 'a complete lookup leaves the status')
+})
+
+t.test('--audit with a lookup that failed', async t => {
+  const { mod } = await withArchive(t)
+  project(t)
+  t.intercept(global, 'fetch', {
+    value: async () => {
+      throw new TypeError('offline')
+    },
+  })
+  const plain = await mod.command(cli(t, ['lockfile', before, after]))
+  process.exitCode = 3
+  const r = await mod.command(
+    cli(t, ['lockfile', before, after, '--audit']),
+  )
+  const { advisories, ...diff } = r.diff
+  t.strictSame(diff, plain.diff, 'the diff does not depend on it')
+  t.match(advisories, { status: 'failed', checked: 0 })
+  t.equal(process.exitCode, 3, 'without --exit-code, not a failure')
+
+  await mod.command(
+    cli(t, ['lockfile', before, after, '--audit', '--exit-code']),
+  )
+  t.equal(process.exitCode, 2, 'not known')
+})
+
+t.test('the registries of whoever runs the command', async t => {
+  const { mod } = await withArchive(t)
+  project(t)
+  service(t)
+  const unchecked = async (options: ConfOptions) =>
+    (
+      await mod.command(
+        cli(t, ['lockfile', before, after, '--audit'], options),
+      )
+    ).diff.advisories?.unchecked
+  const other = { npm: 'https://other.example/' }
+  // a project vlt.json is part of the change under review
+  t.strictSame(
+    await unchecked({ layers: { project: { registries: other } } }),
+    [],
+  )
+  t.strictSame(
+    await unchecked({ layers: { user: { registries: other } } }),
+    all('registry'),
+  )
+  t.strictSame(
+    await unchecked({
+      explicit: { registries: ['npm=https://other.example/'] },
+    }),
+    all('registry'),
+  )
+})
+
+t.test('a filter that reads advisories', async t => {
+  t.test('looks up both lockfiles', async t => {
+    const { mod } = await withArchive(t)
+    project(t)
+    const requests = service(t, {
+      'debug@4.3.7': [['CVE-1', 'high']],
+    })
+    const r = await mod.command(
+      cli(t, ['lockfile', before, after, '--target=:cve']),
+    )
+    t.strictSame(requests, [
+      ['debug@4.3.4', 'debug@4.3.7', 'ms@2.1.2', 'ms@2.1.3'],
+    ])
+    t.strictSame(
+      r.diff.packages.map(p => p.name),
+      ['debug'],
+    )
+    t.strictSame(r.diff.advisories, {
+      status: 'complete',
+      checked: 4,
+      unchecked: [],
+      introduced: [],
+      fixed: [],
+      carried: 0,
+    })
+  })
+
+  t.test('fails when the lookup does', async t => {
+    const { mod } = await withArchive(t)
+    project(t)
+    t.intercept(global, 'fetch', {
+      value: async () => {
+        throw new TypeError('offline')
+      },
+    })
+    await t.rejects(
+      mod.command(
+        cli(t, ['lockfile', before, after, '--target=:cve']),
+      ),
+      {
+        message:
+          'The lookup of advisories failed: the filter reads advisories and cannot be applied without them',
+        cause: { code: 'EREQUEST' },
+      },
+    )
+  })
+
+  t.test('fails when the lookup times out', async t => {
+    const { mod } = await withArchive(t)
+    project(t)
+    const timeout = process.env.VLT_SECURITY_ARCHIVE_TIMEOUT
+    t.teardown(() => {
+      if (timeout === undefined) {
+        delete process.env.VLT_SECURITY_ARCHIVE_TIMEOUT
+      } else process.env.VLT_SECURITY_ARCHIVE_TIMEOUT = timeout
+    })
+    process.env.VLT_SECURITY_ARCHIVE_TIMEOUT = '50'
+    t.intercept(global, 'fetch', { value: hangingFetch })
+    for (const view of ['human', 'json', 'silent']) {
+      await t.rejects(
+        mod.command(
+          cli(t, ['lockfile', before, after, '--scope=:malware'], {
+            view,
+          }),
+        ),
+        {
+          message:
+            'The lookup of advisories timed out: the filter reads advisories and cannot be applied without them',
+          cause: { code: 'EREQUEST' },
+        },
+        view,
+      )
+    }
+  })
+})
+
 // the CLI from source, as a user runs it: the exit status is decided
 // in index.ts, output.ts and the command together
 const bin = resolve(
@@ -448,7 +731,6 @@ t.test('filters', async t => {
     '--scope=#lodash',
     '--target=:is(:nope)',
     '--target=:scripts',
-    '--target=:malware',
   ]) {
     t.equal(run(arg, '--exit-code').status, 2, arg)
     t.equal(run(arg).status, 1, arg)
@@ -465,6 +747,7 @@ t.test('options only read from the command line', async t => {
   const keys = {
     'exit-code': true,
     all: true,
+    audit: true,
     scope: '#debug',
     target: '#debug',
   }
@@ -480,11 +763,82 @@ t.test('options only read from the command line', async t => {
     vlt(args, {
       VLT_EXIT_CODE: '1',
       VLT_ALL: '1',
+      VLT_AUDIT: '1',
       VLT_SCOPE: '#debug',
       VLT_TARGET: '#debug',
     }),
     plain,
     'VLT_* environment',
+  )
+})
+
+t.test('a lookup from a host that never answers', async t => {
+  const sockets: Socket[] = []
+  const server = createServer(socket => {
+    sockets.push(socket)
+  })
+  t.teardown(() => {
+    for (const socket of sockets) socket.destroy()
+    server.close()
+  })
+  await new Promise<void>(res => server.listen(0, '127.0.0.1', res))
+  const { port } = server.address() as AddressInfo
+  const { vlt } = repo(t)
+  // sends the requests to the advisory service to the server
+  const preload = resolve(t.testdirName, 'preload.mjs')
+  writeFileSync(
+    preload,
+    `const real = globalThis.fetch
+globalThis.fetch = (url, init) =>
+  String(url).startsWith('https://api.socket.dev/') ?
+    real('http://127.0.0.1:${port}/', init)
+  : real(url, init)
+`,
+  )
+  const env = {
+    NODE_OPTIONS: [
+      process.env.NODE_OPTIONS,
+      `--import=${pathToFileURL(preload).href}`,
+    ]
+      .filter(Boolean)
+      .join(' '),
+  }
+  const timed = (args: string[], extra = {}) => {
+    const start = Date.now()
+    const res = vlt(['diff', 'lockfile', ...args], {
+      ...env,
+      ...extra,
+    })
+    return { ...res, ms: Date.now() - start }
+  }
+
+  const text = timed(['--audit', '--view=human'])
+  t.equal(text.status, 0)
+  t.match(
+    text.stdout,
+    '\nAlso\n    advisories were not looked up: the request timed out (4 packages not checked)\n',
+  )
+  t.ok(
+    text.ms < 12_000,
+    `ends soon after the 5 s limit: ${text.ms} ms`,
+  )
+
+  const gate = timed(['--audit', '--view=json', '--exit-code'])
+  t.equal(gate.status, 2)
+  t.match(JSON.parse(gate.stdout), {
+    differs: true,
+    advisories: { status: 'timeout', checked: 0 },
+  })
+  t.ok(gate.ms < 12_000, `${gate.ms} ms`)
+
+  // a filter that reads advisories, with the archive's own limit
+  const limit = { VLT_SECURITY_ARCHIVE_TIMEOUT: '200' }
+  const filter = timed(['--target=:malware'], limit)
+  t.equal(filter.status, 1)
+  t.equal(filter.stdout, '')
+  t.equal(
+    timed(['--target=:malware', '--exit-code'], limit).status,
+    2,
   )
 })
 

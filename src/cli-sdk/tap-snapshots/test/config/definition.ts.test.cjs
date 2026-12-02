@@ -126,6 +126,10 @@ Object {
     "description": "CPU architecture to use as the selector when choosing packages based on their \`cpu\` value.",
     "type": "string",
   },
+  "audit": Object {
+    "description": "With \`vlt diff lockfile\`: look up advisories for the packages the diff introduces and the versions they replace. Only counts when given on the command line.",
+    "type": "boolean",
+  },
   "audit-level": Object {
     "description": "The lowest severity of finding that makes \`vlt audit\` exit with 1. It does not filter the report. \`medium\` is the same as \`moderate\`, \`info\` the same as \`low\`, and \`none\` fails on neither findings nor an incomplete audit (an error still exits with 1). Defaults to \`low\`.",
     "hint": "level",
@@ -825,6 +829,7 @@ Array [
   "allow-stage-publish",
   "allow-staged-publish",
   "arch",
+  "audit",
   "audit-level",
   "bail",
   "before",
