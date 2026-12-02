@@ -1,0 +1,54 @@
+{
+  "lockfileVersion": 1,
+  "options": {
+    "catalog": {
+      "@eslint/js": "^9.39.1",
+      "@types/node": "^22.19.2",
+      "eslint": "^9.39.1",
+      "path-scurry": "^2.0.1",
+      "prettier": "^3.7.4",
+      "promise-call-limit": "^3.0.2",
+      "tap": "^21.8.0",
+      "typedoc": "~0.27.9",
+      "typescript": "5.7.3",
+      "typescript-eslint": "^8.49.0"
+    },
+    "registry": "https://registry.npmjs.org/",
+    "registries": {
+      "npm": "https://registry.npmjs.org/"
+    }
+  },
+  "nodes": {
+    "~npm~@eslint+js@9.39.5": [2,"@eslint/js","sha512-QywQuszQh77pIXCsq998c8hbhSTI/azTty1Z6N53dmAudKHhy573j3yvRLsX2BSp8YpLtoCEG8E9DJe+8zUh4A=="],
+    "~npm~@types+node@22.20.1": [2,"@types/node","sha512-EANqOCF9QFyra+4pfxUcX9STKJpCLjMbObVzljIJomAWSnuSIEAvyzEU53GaajbXJEgdh0iEcPL+DGvpUd4k1Q=="],
+    "~npm~eslint@9.39.5~peer.12f3518ce9bee39f": [2,"eslint","sha512-DgZS62aPLXKlnxILS/AYCoRvHaZeXceIzlXPkkGGzJWSow1aEk0lbTlxUSlyjC8jcaKxAdOnTDz+o1JFSBsyjw==",null,null,null,null,null,{"eslint":"bin/eslint.js"}],
+    "~npm~path-scurry@2.0.2": [0,"path-scurry","sha512-3O/iVVsJAPsOnpwWIeD+d6z/7PmqApyQePUtCndjatj/9I5LylHvt5qluFaBT3I5h3r1ejfR056c+FCv+NnNXg=="],
+    "~npm~prettier@3.9.6": [2,"prettier","sha512-OpN0zzVdiaiAhxpuuj5efpIS4sY9j7bY6uR5mnj5yPzGkdkjNKSJeUThPb60Jw29QuAZgA4o+/iB49kFiaBX6g==",null,null,null,null,null,{"prettier":"bin/prettier.cjs"}],
+    "~npm~promise-call-limit@3.0.2": [0,"promise-call-limit","sha512-mRPQO2T1QQVw11E7+UdCJu7S61eJVWknzml9sC1heAdj1jxl0fWMBypIt9ZOcLFf8FkG995ZD7RnVk7HH72fZw=="],
+    "~npm~tap@21.8.0": [2,"tap","sha512-vUVm7RG/gk+oAYWphqjEm5uTSQDJZy6CG+g2x+QWqP/L8+DCQGbKRfGkm+sPZhDffLfeyqJKWPOJEfFsCZrE6A==",null,null,null,null,null,{"tap":"dist/esm/run.mjs"}],
+    "~npm~typedoc@0.27.9~peer.29a3be839bacbba5": [0,"typedoc","sha512-/z585740YHURLl9DN2jCWe6OW7zKYm6VoQ93H0sxZ1cwHQEQrUn5BJrEnkWhfzUdyO+BLGjnKUZ9iz9hKloFDw==",null,null,null,null,null,{"typedoc":"bin/typedoc"}],
+    "~npm~typescript-eslint@8.67.0~peer.81d02d3cd21e2b77": [2,"typescript-eslint","sha512-S2udFs8tCKEKffuJ4TB1idGUZiXdCPGi3IPBGWXarbLQ5UPXORV8QEVzJ4gCRduURMb5EkpNCdjbk0eDIuI8Yg=="],
+    "~npm~typescript@5.7.3": [0,"typescript","sha512-84MVSjMEHP+FQRPy3pX9sTVV/INIex71s9TL2Gm5FG/WG1SqXeKyZ0k7/blY/4FdOzI12CBy1vGc4og/eus0fw==",null,null,null,null,null,{"tsc":"bin/tsc","tsserver":"bin/tsserver"}]
+  },
+  "edges": {
+    "file~_d eslint": "dev catalog: ~npm~eslint@9.39.5~peer.12f3518ce9bee39f",
+    "file~_d @vltpkg/cli-sdk": "dev workspace:* workspace~src+cli-sdk",
+    "file~_d @vltpkg/graph": "dev workspace:* workspace~src+graph",
+    "file~_d @vltpkg/semver": "dev workspace:* workspace~src+semver",
+    "workspace~src+cli-sdk eslint": "dev catalog: ~npm~eslint@9.39.5~peer.12f3518ce9bee39f",
+    "workspace~src+cli-sdk @vltpkg/graph": "prod workspace:* workspace~src+graph",
+    "workspace~src+cli-sdk @vltpkg/project": "prod workspace:* workspace~src+project",
+    "workspace~src+cli-sdk @vltpkg/semver": "prod workspace:* workspace~src+semver",
+    "workspace~src+project @eslint/js": "dev catalog: ~npm~@eslint+js@9.39.5",
+    "workspace~src+project @types/node": "dev catalog: ~npm~@types+node@22.20.1",
+    "workspace~src+project eslint": "dev catalog: ~npm~eslint@9.39.5~peer.12f3518ce9bee39f",
+    "workspace~src+project prettier": "dev catalog: ~npm~prettier@3.9.6",
+    "workspace~src+project tap": "dev catalog: ~npm~tap@21.8.0",
+    "workspace~src+project typedoc": "dev catalog: ~npm~typedoc@0.27.9~peer.29a3be839bacbba5",
+    "workspace~src+project typescript-eslint": "dev catalog: ~npm~typescript-eslint@8.67.0~peer.81d02d3cd21e2b77",
+    "workspace~src+project typescript": "dev catalog: ~npm~typescript@5.7.3",
+    "workspace~src+project path-scurry": "prod catalog: ~npm~path-scurry@2.0.2",
+    "workspace~src+project promise-call-limit": "prod catalog: ~npm~promise-call-limit@3.0.2",
+    "~npm~eslint@9.39.5~peer.12f3518ce9bee39f jiti": "peerOptional * MISSING"
+  }
+}

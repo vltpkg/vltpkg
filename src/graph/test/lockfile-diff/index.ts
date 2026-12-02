@@ -87,6 +87,8 @@ t.test('a reinstall that changed nothing', async t => {
     },
     importers: ['.'],
     unclassified: [],
+    options: [],
+    workspaces: [],
   })
 })
 
@@ -153,16 +155,34 @@ t.test('a lockfile where there was none', async t => {
     importers: { base: 0, head: 1 },
   })
   t.strictSame(result.importers, ['.'])
-  const edges = head.edges as Record<string, string>
-  t.strictSame(result.unclassified, [
-    ...Object.keys(edges)
-      .sort()
-      .map(key => ({ kind: 'edge', key, head: edges[key] })),
-    { kind: 'importer', key: root, head: 'present' },
-    ...Object.keys(head.nodes)
-      .sort()
-      .map(key => ({ kind: 'node', key, head: 'present' })),
+  t.strictSame(result.workspaces, [
+    {
+      change: 'added',
+      path: '.',
+      slots: [
+        {
+          name: 'chalk',
+          type: 'prod',
+          spec: '4.1.2',
+          target: { name: 'chalk', version: '4.1.2' },
+        },
+      ],
+    },
   ])
+  const edges = head.edges as Record<string, string>
+  t.strictSame(
+    result.unclassified,
+    [
+      ...Object.keys(edges)
+        .filter(key => !key.startsWith(`${root} `))
+        .sort()
+        .map(key => ({ kind: 'edge', key, head: edges[key] })),
+      ...Object.keys(head.nodes)
+        .sort()
+        .map(key => ({ kind: 'node', key, head: 'present' })),
+    ],
+    'the root and its edges are named by its entry',
+  )
 })
 
 t.test('url credentials', async t => {
@@ -184,11 +204,14 @@ t.test('url credentials', async t => {
     key: `${root} ms-tarball`,
     head: `prod ${url} ${joinDepIDTuple(['remote', url])}`,
   })
-  t.strictSame(entry('registries acme'), {
-    kind: 'option',
-    key: 'registries acme',
-    head: 'https://***@npm.example.com/',
-  })
+  t.strictSame(result.options, [
+    {
+      section: 'registries',
+      key: 'acme',
+      to: 'https://***@npm.example.com/',
+    },
+  ])
+  t.equal(entry('registries acme'), undefined, 'named by its entry')
 })
 
 t.test('importers', async t => {
@@ -219,4 +242,179 @@ t.test('importers', async t => {
   t.equal(none.differs, false)
   t.strictSame(none.importers, [])
   t.strictSame(none.totals.importers, { base: 0, head: 0 })
+})
+
+t.test('the root renamed', async t => {
+  // the lockfile does not store the root's name or version
+  const projectRoot = t.testdir()
+  const data = fixture('root-renamed/lockfile.json')
+  const side = (name: string, version: string) => ({
+    data,
+    graph: loadStandalone(data, {
+      projectRoot,
+      importerManifest: path =>
+        path === '.' ? { name, version } : undefined,
+    }),
+  })
+  const result = lockfileDiff(
+    side('edge-case', '1.0.0'),
+    side('edge-case-renamed', '2.0.0'),
+    { base: file('a'), head: file('b') },
+  )
+  t.equal(result.differs, false)
+  t.strictSame(result.options, [])
+  t.strictSame(result.workspaces, [])
+})
+
+t.test('options only', async t => {
+  const projectRoot = t.testdir()
+  const mirror = diff(
+    projectRoot,
+    fixture('vltpkg-5efc8dbac/before.json'),
+    fixture('vltpkg-5efc8dbac/after.json'),
+  )
+  t.equal(mirror.differs, true)
+  t.strictSame(mirror.unclassified, [])
+  t.strictSame(mirror.workspaces, [])
+  t.strictSame(mirror.options, [
+    {
+      section: 'registries',
+      key: 'npm',
+      from: 'https://registry.npmjs.org/',
+    },
+    {
+      section: 'registry',
+      from: 'https://registry.npmjs.org/',
+      to: 'https://registry.vlt.io/upstream/npm/',
+    },
+  ])
+
+  // a catalog entry nothing uses
+  const unused = diff(
+    projectRoot,
+    fixture('catalog/after.json'),
+    fixture('catalog/unused-entry-added.json'),
+  )
+  t.equal(unused.differs, true)
+  t.strictSame(unused.unclassified, [])
+  t.strictSame(unused.options, [
+    { section: 'catalog', key: 'mri', to: '1.2.0' },
+  ])
+})
+
+t.test('a catalog entry and a modifier', async t => {
+  const projectRoot = t.testdir()
+  // a catalog entry changed
+  t.strictSame(
+    diff(
+      projectRoot,
+      fixture('catalog/before.json'),
+      fixture('catalog/after.json'),
+    ).options,
+    [{ section: 'catalog', key: 'ms', from: '2.1.2', to: '2.1.3' }],
+  )
+  // a modifier added
+  t.strictSame(
+    diff(
+      projectRoot,
+      fixture('modifiers/before.json'),
+      fixture('modifiers/after.json'),
+    ).options,
+    [{ section: 'modifiers', key: '#supports-color', to: '7.1.0' }],
+  )
+})
+
+t.test('workspaces added, moved and removed', async t => {
+  const projectRoot = t.testdir()
+  const mri = {
+    name: 'mri',
+    type: 'prod',
+    spec: '1.2.0',
+    target: { name: 'mri', version: '1.2.0' },
+  }
+  // packages/c added, with one dependency
+  t.strictSame(
+    diff(
+      projectRoot,
+      fixture('workspaces/before.json'),
+      fixture('workspaces/ws-added.json'),
+    ).workspaces,
+    [
+      {
+        change: 'added',
+        path: 'packages/c',
+        name: 'c',
+        slots: [mri],
+      },
+    ],
+  )
+  // packages/c moved to libs/c
+  const moved = diff(
+    projectRoot,
+    fixture('workspaces/ws-renamed.json'),
+    fixture('workspaces/ws-moved.json'),
+  )
+  t.strictSame(moved.unclassified, [])
+  t.strictSame(moved.workspaces, [
+    {
+      change: 'moved',
+      from: 'packages/c',
+      to: 'libs/c',
+      inferred: true,
+      name: 'c',
+      slots: [mri],
+    },
+  ])
+  // libs/c removed
+  t.strictSame(
+    diff(
+      projectRoot,
+      fixture('workspaces/ws-moved.json'),
+      fixture('workspaces/ws-removed.json'),
+    ).workspaces,
+    [{ change: 'removed', path: 'libs/c', name: 'c', slots: [mri] }],
+  )
+  // packages/e added, with two dependencies that were already locked:
+  // no package came with it
+  const existing = diff(
+    projectRoot,
+    fixture('workspaces/before.json'),
+    fixture('workspaces/ws-added-existing-deps.json'),
+  )
+  t.strictSame(existing.unclassified, [])
+  t.match(existing.workspaces, [
+    {
+      change: 'added',
+      path: 'packages/e',
+      slots: [{ name: 'minimist' }, { name: 'ms' }],
+    },
+  ])
+})
+
+t.test('a workspace added (vltpkg a56616c7b)', async t => {
+  const result = diff(
+    t.testdir(),
+    fixture('vltpkg-a56616c7b/before.json'),
+    fixture('vltpkg-a56616c7b/after.json'),
+  )
+  t.match(result.workspaces, [
+    { change: 'added', path: 'src/project', name: '@vltpkg/project' },
+  ])
+  t.equal(result.workspaces[0]?.slots.length, 10)
+  t.strictSame(
+    result.unclassified,
+    [
+      {
+        kind: 'edge',
+        key: `${ws('src/cli-sdk')} @vltpkg/project`,
+        head: `prod workspace:* ${ws('src/project')}`,
+      },
+      {
+        kind: 'edge',
+        key: `${ws('src/cli-sdk')} promise-call-limit`,
+        base: 'prod catalog: ~npm~promise-call-limit@3.0.2',
+      },
+    ],
+    'the dependency edits of a workspace on both sides are left',
+  )
 })

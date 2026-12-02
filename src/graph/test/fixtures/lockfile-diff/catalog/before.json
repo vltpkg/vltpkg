@@ -1,0 +1,16 @@
+{
+  "lockfileVersion": 1,
+  "options": {
+    "catalog": {
+      "ms": "2.1.2"
+    }
+  },
+  "nodes": {
+    "~npm~minimist@1.2.8": [4,"minimist","sha512-BzFrjnfotYgXbBhOzSrrd/kxrCCVpSLIJ5KFEWVC+SCBIvf9hI2v+XFdAbNg72252RoPIb/5s8IuQNgDH1eYkA==","https://registry.vlt.io/upstream/npm/minimist/-/minimist-1.2.8.tar.br"],
+    "~npm~ms@2.1.2": [4,"ms","sha512-qLlz+PMF0SfcG+iFtCR1WheDA+7QxohpUTY554W0zxyJOMCRvcBRqT50yo8I3229RmX8ZAOtzJK+8KRN4eoeAg==","https://registry.vlt.io/upstream/npm/ms/-/ms-2.1.2.tar.br"]
+  },
+  "edges": {
+    "file~_d minimist": "prod 1.2.8 ~npm~minimist@1.2.8",
+    "file~_d ms": "prod catalog: ~npm~ms@2.1.2"
+  }
+}

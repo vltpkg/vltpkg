@@ -1,6 +1,10 @@
 import t from 'tap'
 import { joinDepIDTuple } from '@vltpkg/dep-id'
-import { complete } from '../../src/lockfile-diff/complete.ts'
+import {
+  claimsOf,
+  complete,
+} from '../../src/lockfile-diff/complete.ts'
+import type { LockfileDiff } from '../../src/lockfile-diff/types.ts'
 import type { LockfileData } from '../../src/lockfile/types.ts'
 
 const root = joinDepIDTuple(['file', '.'])
@@ -298,4 +302,190 @@ t.test('claimed differences are not listed', async t => {
     },
   )
   t.strictSame(seen, [foo, `${root} foo`])
+})
+
+t.test('what options and workspaces entries claim', async t => {
+  const ws = (path: string) => joinDepIDTuple(['workspace', path])
+  const claimed = (
+    a: Record<string, unknown>,
+    b: Record<string, unknown>,
+    entries: Partial<Pick<LockfileDiff, 'options' | 'workspaces'>>,
+    absent = both,
+  ) =>
+    complete(
+      lock(a),
+      lock(b),
+      absent,
+      claimsOf(lock(a), lock(b), absent, {
+        options: [],
+        workspaces: [],
+        ...entries,
+      }),
+    ).unclassified
+
+  const options = {
+    options: {
+      registry: 'https://a.example/',
+      catalogs: { t: { foo: '1' } },
+    },
+  }
+  const changed = {
+    options: {
+      registry: 'https://b.example/',
+      catalogs: { t: { foo: '2' } },
+    },
+  }
+  t.strictSame(
+    claimed(options, changed, {
+      options: [
+        { section: 'catalogs', key: 't foo', from: '1', to: '2' },
+        {
+          section: 'registry',
+          from: 'https://a.example/',
+          to: 'https://b.example/',
+        },
+      ],
+    }),
+    [],
+    'an option entry with its values',
+  )
+  t.strictSame(
+    claimed(options, changed, {
+      options: [
+        { section: 'catalogs', key: 't foo', to: '2' },
+        { section: 'registry', from: 'https://a.example/', to: 'x' },
+      ],
+    }).map(d => d.key),
+    ['catalogs t foo', 'registry'],
+    'not with other values',
+  )
+
+  const edge = `prod ^1.0.0 ${foo}`
+  const added = {
+    edges: {
+      [`${ws('a')} foo`]: edge,
+      [`${ws('a')} bar`]: `prod ^1.0.0 ${bar}`,
+    },
+  }
+  const slot = {
+    name: 'foo',
+    type: 'prod' as const,
+    spec: '^1.0.0',
+    target: { name: 'foo', version: '1.0.0' },
+  }
+  t.strictSame(
+    claimed({}, added, {
+      workspaces: [{ change: 'added', path: 'a', slots: [slot] }],
+    }),
+    [
+      {
+        kind: 'edge',
+        key: `${ws('a')} bar`,
+        head: `prod ^1.0.0 ${bar}`,
+      },
+    ],
+    'an added importer, and the edges its slots name',
+  )
+  t.strictSame(
+    claimed(
+      added,
+      {},
+      {
+        workspaces: [{ change: 'removed', path: 'a', slots: [slot] }],
+      },
+    ),
+    [
+      {
+        kind: 'edge',
+        key: `${ws('a')} bar`,
+        base: `prod ^1.0.0 ${bar}`,
+      },
+    ],
+    'a removed one',
+  )
+  t.strictSame(
+    claimed(
+      added,
+      {},
+      {
+        workspaces: [{ change: 'added', path: 'a', slots: [slot] }],
+      },
+    ).length,
+    3,
+    'not by an entry of the other side',
+  )
+  t.strictSame(
+    claimed(
+      {},
+      {},
+      {
+        workspaces: [{ change: 'added', path: '.', slots: [] }],
+      },
+      { base: true, head: false },
+    ),
+    [],
+    'the root of a lockfile that was not there',
+  )
+
+  const moved = {
+    change: 'moved' as const,
+    from: 'packages/c',
+    to: 'libs/c',
+    inferred: true as const,
+    slots: [slot],
+  }
+  t.strictSame(
+    claimed(
+      {
+        edges: {
+          [`${ws('packages/c')} foo`]: edge,
+          [`${ws('packages/c')} bar`]: `prod ^1.0.0 ${bar}`,
+        },
+      },
+      {
+        edges: {
+          [`${ws('libs/c')} foo`]: edge,
+          [`${ws('libs/c')} bar`]: `prod ^2.0.0 ${bar}`,
+        },
+      },
+      { workspaces: [moved] },
+    ),
+    [
+      {
+        kind: 'edge',
+        key: `${ws('libs/c')} bar`,
+        head: `prod ^2.0.0 ${bar}`,
+      },
+      {
+        kind: 'edge',
+        key: `${ws('packages/c')} bar`,
+        base: `prod ^1.0.0 ${bar}`,
+      },
+    ],
+    'a moved importer, and the edges equal at its other path',
+  )
+  t.strictSame(
+    claimed(added, {}, { workspaces: [moved] }).length,
+    3,
+    'not by a move between paths that have no importers',
+  )
+  t.strictSame(
+    claimed(
+      added,
+      {},
+      {
+        workspaces: [{ change: 'removed', path: 'a', slots: [slot] }],
+      },
+      { base: false, head: true },
+    ),
+    [
+      {
+        kind: 'edge',
+        key: `${ws('a')} bar`,
+        base: `prod ^1.0.0 ${bar}`,
+      },
+      { kind: 'importer', key: root, base: 'present' },
+    ],
+    'the root of a lockfile that is gone has no entry here',
+  )
 })

@@ -1,0 +1,31 @@
+{
+  "lockfileVersion": 1,
+  "options": {
+    "catalog": {
+      "@eslint/js": "^9.39.1",
+      "@types/node": "^22.19.2"
+    }
+  },
+  "nodes": {
+    "~npm~@eslint+js@9.39.3": [2,"@eslint/js","sha512-1B1VkCq6FuUNlQvlBYb+1jDu/gV297TIs/OeiaSR9l1H27SVW55ONE1e1Vp16NqP683+xEGzxYtv4XCiDPaQiw=="],
+    "~npm~@types+mime-types@3.0.1": [2,"@types/mime-types","sha512-xRMsfuQbnRq1Ef+C+RKaENOxXX87Ygl38W1vDfPHRku02TgQr+Qd8iivLtAMcR0KF5/29xlnFihkTlbqFrGOVQ=="],
+    "~npm~@types+node@22.19.11": [2,"@types/node","sha512-BH7YwL6rA93ReqeQS1c4bsPpcfOmJasG+Fkr6Y59q83f9M1WcBRHR2vM+P9eOisYRcN3ujQoiZY8uk5W+1WL8w=="]
+  },
+  "edges": {
+    "file~_d @eslint/js": "dev catalog: ~npm~@eslint+js@9.39.3",
+    "workspace~infra+build @vltpkg/cli-sdk": "prod workspace:* workspace~src+cli-sdk",
+    "workspace~infra+cli-compiled @vltpkg/infra-build": "dev workspace:* workspace~infra+build",
+    "workspace~infra+cli-darwin-arm64 @vltpkg/infra-build": "dev workspace:* workspace~infra+build",
+    "workspace~infra+cli-darwin-x64 @vltpkg/infra-build": "dev workspace:* workspace~infra+build",
+    "workspace~infra+cli-linux-arm64 @vltpkg/infra-build": "dev workspace:* workspace~infra+build",
+    "workspace~infra+cli-linux-x64 @vltpkg/infra-build": "dev workspace:* workspace~infra+build",
+    "workspace~infra+cli-win32-x64 @vltpkg/infra-build": "dev workspace:* workspace~infra+build",
+    "workspace~src+cli-sdk @types/node": "dev catalog: ~npm~@types+node@22.19.11",
+    "workspace~src+cli-sdk @vltpkg/server": "prod workspace:* workspace~src+server",
+    "workspace~src+gui @eslint/js": "dev catalog: ~npm~@eslint+js@9.39.3",
+    "workspace~src+server @types/mime-types": "dev ^3.0.1 ~npm~@types+mime-types@3.0.1",
+    "workspace~src+server @vltpkg/gui": "prod workspace:* workspace~src+gui",
+    "workspace~src+vsr @types/node": "dev catalog: ~npm~@types+node@22.19.11",
+    "workspace~src+vsr @vltpkg/gui": "dev workspace:* workspace~src+gui"
+  }
+}

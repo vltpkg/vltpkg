@@ -1,0 +1,45 @@
+{
+  "lockfileVersion": 1,
+  "options": {
+    "modifiers": {
+      "#eslint-plugin-import > #eslint": "^2 || ^3 || ^4 || ^5 || ^6 || ^7.2.0 || ^8 || ^9 || ^10"
+    },
+    "catalog": {
+      "@eslint/js": "^10.0.1",
+      "@types/node": "^22.19.2",
+      "@types/pacote": "^11.1.8",
+      "@types/semver": "^7.7.1",
+      "@types/ssri": "^7.1.5",
+      "eslint": "^10.14.0",
+      "lru-cache": "^11.2.4",
+      "lz-string": "^1.5.0",
+      "minimatch": "^10.1.1",
+      "p-retry": "^7.1.1",
+      "package-json-from-dist": "^1.0.1",
+      "pacote": "^21.0.4",
+      "path-scurry": "^2.0.1",
+      "polite-json": "^5.0.0",
+      "postcss-selector-parser": "^7.1.1",
+      "prettier": "^3.7.4",
+      "promise-call-limit": "^3.0.2",
+      "rimraf": "^6.1.2",
+      "semver": "^7.7.3",
+      "signal-exit": "^4.1.0",
+      "ssri": "^13.0.0",
+      "tap": "^21.8.0",
+      "tar": "^7.5.2",
+      "tshy": "^3.1.0",
+      "typedoc": "~0.27.9",
+      "typescript-eslint": "^8.56.0",
+      "typescript": "5.7.3",
+      "walk-up-path": "^4.0.0"
+    },
+    "registry": "https://registry.vlt.io/upstream/npm/"
+  },
+  "nodes": {
+    "~npm~semver@7.8.5": [0,"semver","sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==",null,null,null,null,null,{"semver":"bin/semver.js"}]
+  },
+  "edges": {
+    "file~_d semver": "dev catalog: ~npm~semver@7.8.5"
+  }
+}

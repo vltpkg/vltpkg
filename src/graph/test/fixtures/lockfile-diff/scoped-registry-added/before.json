@@ -1,0 +1,10 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~@types+minimist@1.2.5": [4,"@types/minimist","sha512-50oogd6qF/QPhxlYMGAKx3otQGIHrgXTK5uRzL1hexYPXo704QmotR52qzpinzRiZFbr2ABbquODLi835fCqWQ==","https://registry.vlt.io/upstream/npm/@types/minimist/-/minimist-1.2.5.tar.br",null,null,null,null,null,null,"minimist"]
+  },
+  "edges": {
+    "file~_d @types/minimist": "prod 1.2.5 ~npm~@types+minimist@1.2.5"
+  }
+}
