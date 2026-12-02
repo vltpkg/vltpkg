@@ -2,6 +2,7 @@ import t from 'tap'
 import {
   build,
   compare,
+  diff,
   eq,
   filter,
   gt,
@@ -1098,5 +1099,56 @@ t.test('subset', t => {
     true,
     'multiple < operators in same comparator set',
   )
+  t.end()
+})
+
+t.test('diff', t => {
+  // the cases of node-semver's own diff() test
+  const cases: [string, string, string | null][] = [
+    ['1.2.3', '0.2.3', 'major'],
+    ['0.2.3', '1.2.3', 'major'],
+    ['1.4.5', '0.2.3', 'major'],
+    ['1.2.3', '2.0.0-pre', 'premajor'],
+    ['2.0.0-pre', '1.2.3', 'premajor'],
+    ['1.2.3', '1.3.3', 'minor'],
+    ['1.0.1', '1.1.0-pre', 'preminor'],
+    ['1.2.3', '1.2.4', 'patch'],
+    ['1.2.3', '1.2.4-pre', 'prepatch'],
+    ['0.0.1', '0.0.1-pre', 'patch'],
+    ['0.0.1', '0.0.1-pre-2', 'patch'],
+    ['1.1.0', '1.1.0-pre', 'minor'],
+    ['1.1.0-pre-1', '1.1.0-pre-2', 'prerelease'],
+    ['1.0.0', '1.0.0', null],
+    ['1.0.0-1', '1.0.0-1', null],
+    ['0.0.2-1', '0.0.2', 'patch'],
+    ['0.0.2-1', '0.0.3', 'patch'],
+    ['0.0.2-1', '0.1.0', 'minor'],
+    ['0.0.2-1', '1.0.0', 'major'],
+    ['0.1.0-1', '0.1.0', 'minor'],
+    ['1.0.0-1', '1.0.0', 'major'],
+    ['1.0.0-1', '1.1.1', 'major'],
+    ['1.0.0-1', '2.1.1', 'major'],
+    ['1.0.1-1', '1.0.1', 'patch'],
+    ['0.0.0-1', '0.0.0', 'major'],
+    ['1.0.0-1', '2.0.0', 'major'],
+    ['1.0.0-1', '2.0.0-1', 'premajor'],
+    ['1.0.0-1', '1.1.0-1', 'preminor'],
+    ['1.0.0-1', '1.0.1-1', 'prepatch'],
+    ['1.7.2-1', '1.8.1', 'minor'],
+    ['1.1.1-pre', '2.1.1-pre', 'premajor'],
+    ['1.1.1-pre', '2.1.1', 'major'],
+    ['1.2.3-1', '1.2.3', 'patch'],
+    ['1.4.0-1', '2.3.5', 'major'],
+    ['1.6.1-5', '1.7.2', 'minor'],
+    ['2.0.0-1', '2.1.1', 'major'],
+  ]
+  for (const [a, b, wanted] of cases) {
+    t.equal(diff(a, b), wanted, `diff(${a}, ${b})`)
+    t.equal(diff(b, a), wanted, `diff(${b}, ${a})`)
+  }
+  t.equal(diff('1.2.3+a', '1.2.3+b'), null, 'build is ignored')
+  t.equal(diff(Version.parse('1.2.3'), '1.3.0'), 'minor')
+  t.throws(() => diff('bad', '1.2.3'), { message: 'invalid version' })
+  t.throws(() => diff('1.2.3', 'bad'), { message: 'invalid version' })
   t.end()
 })
