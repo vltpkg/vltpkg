@@ -251,6 +251,13 @@ ms@2.1.3 <- my-project (^2.0.0 dev), a (^2.1.0), abbrev@2.0.0 (^2.1.3)
   path: a > q@1.0.0 > leaf@1.0.0`,
     'a path can start at a workspace',
   )
+
+  t.equal(
+    fenced(md(t, { edges: [], nodes: [q], importers: new Set([q]) })),
+    `q@1.0.0 (+1 other dependent)
+  path: a > q@1.0.0`,
+    'a row with no listed dependents',
+  )
 })
 
 t.test('first line', async t => {
@@ -300,6 +307,25 @@ t.test('first line', async t => {
     md(t, await search(nameless, '*')),
     /^nameless: 1 package/,
     'a graph whose root has no manifest',
+  )
+
+  const unnamed = new Graph({
+    ...specOptions,
+    projectRoot: '/home/me/myapp',
+    mainManifest: {},
+  })
+  add(unnamed, add(unnamed, unnamed.mainImporter, 'x'), 'y')
+  t.equal(
+    await view(t, unnamed, '*'),
+    `myapp: 2 packages and the project, 2 edges match \`*\`
+
+\`\`\`text
+myapp [root]
+x@1.0.0 <- myapp (^1.0.0)
+y@1.0.0 <- x@1.0.0 (^1.0.0)
+  path: myapp > x@1.0.0 > y@1.0.0
+\`\`\``,
+    'a project with no name is known by its directory everywhere',
   )
 })
 

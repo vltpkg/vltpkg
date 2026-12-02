@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import { splitDepID } from '@vltpkg/dep-id'
 import { defaultRegistryName } from '@vltpkg/spec'
 import type { EdgeLike, NodeLike } from '@vltpkg/types'
@@ -270,11 +271,15 @@ const buildRows = (edges: EdgeLike[], nodes: NodeLike[]): Row[] => {
   return sorted
 }
 
-/** `head <- dependent (range type), ..., +N other dependents` */
+/**
+ * `head <- dependent (range type), ..., +N other dependents`, or
+ * `head (+N other dependents)` when none is listed
+ */
 const fullRow = ({ head, dependents, others }: Row): string => {
+  const more = others ? `+${count(others, 'other dependent')}` : ''
+  if (!dependents.length) return more ? `${head} (${more})` : head
   const list = dependents.map(d => d.text)
-  if (others) list.push(`+${count(others, 'other dependent')}`)
-  return list.length ? `${head} <- ${list.join(', ')}` : head
+  return `${head} <- ${[...list, more].filter(Boolean).join(', ')}`
 }
 
 /**
@@ -324,8 +329,14 @@ const shortestPath = (target: NodeLike): string | undefined => {
   return undefined
 }
 
+/** the name, or the project's directory when the project has none */
 const nodeName = (node: NodeLike): string =>
-  clean(node.name, { max: MAX_INLINE })
+  clean(
+    node.mainImporter ?
+      node.manifest?.name || basename(node.projectRoot)
+    : node.name,
+    { max: MAX_INLINE },
+  )
 
 /** `name@version`, after the registry name when it is not the default */
 const nodeLabel = (node: NodeLike): string => {
@@ -334,19 +345,19 @@ const nodeLabel = (node: NodeLike): string => {
     type === 'registry' && registry !== defaultRegistryName ?
       `${clean(registry, { max: MAX_INLINE })}:`
     : ''
-  return `${prefix}${pkgId(node.name, node.version)}`
+  return `${prefix}${pkgId(nodeName(node), node.version)}`
 }
 
 /** `name@version [flags]`, the flags only when set */
 const nodeHead = (node: NodeLike): string => {
   const [type] = splitDepID(node.id)
-  // a workspace's directory, from the project root
-  const dir = clean(node.location, { max: MAX_INLINE })
-    .replaceAll('\\', '/')
-    .replace(/^\.\//, '')
   const flags = [
     node.mainImporter ? 'root'
-    : node.importer ? `workspace ${dir}`
+      // a workspace's directory, from the project root
+    : node.importer ?
+      `workspace ${clean(node.location, { max: MAX_INLINE })
+        .replaceAll('\\', '/')
+        .replace(/^\.\//, '')}`
     : type === 'registry' ? ''
     : type,
     node.manifest?.deprecated ? 'deprecated' : '',
