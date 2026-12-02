@@ -233,9 +233,12 @@ const buildNames = (queue: DepID[] = [], graph?: Graph): string => {
   }
   const shown = names.sort(compare).slice(0, MAX_BUILD_NAMES)
   const more = queue.length - shown.length
-  return more ?
-      `${queue.length} packages: ${shown.join(', ')} (+${more} more)`
-    : shown.join(', ')
+  const count = `${queue.length} package${queue.length === 1 ? '' : 's'}`
+  return (
+    !more ? shown.join(', ')
+    : shown.length ? `${count}: ${shown.join(', ')} (+${more} more)`
+    : count
+  )
 }
 
 const selfPair = (self: SelfUpdate): readonly [string, string] =>

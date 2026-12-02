@@ -112,7 +112,8 @@ const fakeConf = ({
     },
   }) as unknown as LoadedConfig
 
-// every document, for the commands their next: and truncated: lines name
+// every document, for the commands their next: and truncated: lines
+// name: the last test reads them, so it needs the tests above to run
 const outputs: string[] = []
 
 const render = (
@@ -339,6 +340,13 @@ t.test('needs build', async t => {
   )
   t.match(noGraph, 'runs the install scripts of those packages')
 
+  const unnamed = render(
+    { graph: undefined, buildQueue: ['file~./local'] as DepID[] },
+    conf,
+  )
+  check(t, unnamed)
+  t.match(unnamed, /\nneeds build: 1 package\n/)
+
   const many = render(
     {
       graph: undefined,
@@ -445,17 +453,26 @@ t.test('package text is printed as plain data', async t => {
   dep(ws, evil, `^1.0.0${hostile}`)
   const was = node('old', `1.0.0${hostile}`)
   const out = render({
-    graph: fakeGraph([root, ws]),
+    graph: fakeGraph([root, ws], [evil]),
     diff: fakeDiff({
       add: [evil, node('old', `2.0.0${hostile}`)],
       del: [was],
     }),
+    buildQueue: [evil.id],
   })
   check(t, out, { foreign: hostile })
   t.strictSame(
-    linesOutsideFences(out).lines,
-    ['fixture@1.0.0: added 1, changed 1, removed 0', ''],
-    'every package text stays in the fence',
+    linesOutsideFences(out).lines.map(l =>
+      l.startsWith('needs build: evil') ? 'needs build: evil' : l,
+    ),
+    [
+      'fixture@1.0.0: added 1, changed 1, removed 0',
+      '',
+      '',
+      'needs build: evil',
+      'next: `vlt build` runs the install scripts of that package',
+    ],
+    'package text stays in the fence or on one needs build: line',
   )
 })
 

