@@ -65,6 +65,7 @@ Unknown config option: asdf
     allow-stage-publish
     allow-staged-publish
     arch
+    audit
     audit-level
     bail
     before
