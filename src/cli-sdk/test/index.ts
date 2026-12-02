@@ -524,3 +524,53 @@ t.test('vlt registry <alias> <cmd> dispatch', async t => {
     'injected resolved registry',
   )
 })
+
+t.test('--exit-code', async t => {
+  const listening = () => process.listeners('uncaughtException')
+  const before = listening()
+  const added = () => listening().filter(fn => !before.includes(fn))
+  const code = process.exitCode
+  t.teardown(() => {
+    process.exitCode = code
+    for (const fn of added()) process.off('uncaughtException', fn)
+  })
+  const cwd = t.testdir({
+    'vlt.json': '{}',
+    'package.json': JSON.stringify({ name: 'x', version: '1.0.0' }),
+  })
+  let exit: number | undefined
+  t.intercept(process, 'exit', {
+    value: (c: number) => {
+      exit = c
+    },
+  })
+
+  const { steps, logs } = await run(t, {
+    argv: ['diff', 'lockfile', '--exit-code'],
+    cwd,
+  })
+  t.ok(steps.includes('command'))
+  t.equal(process.exitCode, 2, 'a failure until the command says')
+  const [uncaught] = added()
+  t.type(uncaught, 'function')
+  uncaught?.(
+    new Error('config file does not parse'),
+    'uncaughtException',
+  )
+  t.equal(exit, 2)
+  t.match(logs.at(-1), 'config file does not parse')
+  process.exitCode = code
+  if (uncaught) process.off('uncaughtException', uncaught)
+
+  for (const argv of [
+    ['pkg', '--exit-code'],
+    ['diff', '--help', '--exit-code'],
+    ['-v', '--exit-code'],
+    ['diff', 'lockfile', '--exit-code', '--no-exit-code'],
+    ['diff', 'lockfile', '--', '--exit-code'],
+  ]) {
+    await run(t, { argv, cwd })
+    t.equal(process.exitCode, code, argv.join(' '))
+    t.strictSame(added(), [], argv.join(' '))
+  }
+})

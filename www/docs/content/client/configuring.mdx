@@ -19,7 +19,7 @@ More documentation available at
 ## Subcommands
 
 ```
-access, bugs, build, cache, ci, config, create, deprecate, dist-tag, docs, exec, exec-cache, exec-local, help, init, add, install, list, login, logout, pack, ping, pkg, profile, publish, query, registry, repo, run-script, run, run-exec, setup, skills, stage, token, trust, uninstall, unpublish, update, version, view, whoami
+access, bugs, build, cache, ci, config, create, deprecate, diff, dist-tag, docs, exec, exec-cache, exec-local, help, init, add, install, list, login, logout, pack, ping, pkg, profile, publish, query, registry, repo, run-script, run, run-exec, setup, skills, stage, token, trust, uninstall, unpublish, update, version, view, whoami
 ```
 
 Run `vlt <cmd> --help` for more information about a specific command
@@ -697,6 +697,19 @@ Seconds between update checks and repeated notices. Defaults to
 `86400` (24 hours); must be a positive number. Can also be set as
 `VLT_UPDATE_CHECK_INTERVAL` or in the `config` object in `vlt.json`.
 An invalid `VLT_UPDATE_CHECK_INTERVAL` uses the default.
+
+### `--exit-code`
+
+With [`vlt diff lockfile`](/client/commands/diff#exit-status): exit
+with 1 when the lockfiles differ, 0 when they are the same, and 2 on
+any failure. Only counts when given on the command line.
+
+### `-a --all`
+
+Show everything: with `vlt help`, all commands, bins, and flags; with
+[`vlt diff lockfile`](/client/commands/diff#text), what the text folds
+into a count or leaves out (there it only counts when given on the
+command line).
 
 ### `-v --version`
 

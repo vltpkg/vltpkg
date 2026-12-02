@@ -69,6 +69,7 @@ Unknown option '--unknown'. To specify a positional argument starting with a '-'
     --dry-run
     --editor=<program>
     --environment=<name>
+    --exit-code
     --expect-lockfile
     --expect-results=<value>
     --fallback-command=<command>
@@ -164,6 +165,7 @@ Unknown config option: asdf
     dry-run
     editor
     environment
+    exit-code
     expect-lockfile
     expect-results
     fallback-command

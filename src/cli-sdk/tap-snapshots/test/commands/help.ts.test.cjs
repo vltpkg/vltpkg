@@ -26,6 +26,7 @@ COMMANDS
 
                  deploy       <target-dir>     Copy a workspace and its production dependencies into a folder
                  deprecate    <pkg>[@<versi... Deprecate a package or version range
+                 diff         lockfile [<a>... Show what changed between two lockfiles
                  dist-tag     [add|rm|ls] [... Manage package distribution tags
                  docs                          Open the docs of the current project
 
@@ -165,7 +166,7 @@ Print the full help output for the CLI, or help for a specific command
 `
 
 exports[`test/commands/help.ts > TAP > markdown view > index 1`] = `
-vlt {{VERSION}}: 42 commands. Run \`vlt help <command>\` for the usage and options of one.
+vlt {{VERSION}}: 43 commands. Run \`vlt help <command>\` for the usage and options of one.
 
 \`\`\`text
 access <command> [<args>]: Manage package access and team permissions
@@ -177,6 +178,7 @@ config [get|pick|list|set|delete|edit|location]: Get or set configuration
 create <initializer> [args...]: Create a new project from a template
 deploy <target-dir>: Copy a workspace and its production dependencies into a folder
 deprecate <pkg>[@<version>] <message>: Deprecate a package or version range
+diff lockfile [<a>] [<b>]: Show what changed between two lockfiles
 dist-tag [add|rm|ls] [<args>]: Manage package distribution tags
 docs: Open the docs of the current project
 exec (x) <executable>: Execute a package bin

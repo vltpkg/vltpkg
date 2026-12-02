@@ -122,6 +122,10 @@ const commandHelp = {
     args: '<target-dir>',
     desc: 'Copy a workspace and its production dependencies into a folder',
   },
+  diff: {
+    args: 'lockfile [<a>] [<b>]',
+    desc: 'Show what changed between two lockfiles',
+  },
   'dist-tag': {
     args: '[add|rm|ls] [<args>]',
     desc: 'Manage package distribution tags',
