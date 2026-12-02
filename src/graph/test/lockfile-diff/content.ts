@@ -418,6 +418,28 @@ t.test('flags', async t => {
     ],
     'flags that are not a number',
   )
+  t.strictSame(
+    edited(t, bins, nodes => {
+      nodes[mkdirp]![0] = 4294967302
+    }),
+    [
+      {
+        field: 'dev',
+        change: 'changed',
+        from: false,
+        to: true,
+        members: [refs[mkdirp]],
+      },
+      {
+        field: 'flags',
+        change: 'changed',
+        from: 4,
+        to: 4294967302,
+        members: [refs[mkdirp]],
+      },
+    ],
+    'an unknown bit above bit 31 next to a known one',
+  )
   const base = fixture(bins)
   const head = fixture(bins)
   ;(base.nodes as Nodes)[mkdirp]![0] = 6

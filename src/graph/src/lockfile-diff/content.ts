@@ -108,11 +108,7 @@ export const compareContent = (
   add('dev', !!(xf & dev), !!(yf & dev))
   add('optional', !!(xf & optional), !!(yf & optional))
   add('format', formatOf(xf), formatOf(yf))
-  if (
-    (xf ^ yf) & ~KNOWN_FLAGS ||
-    !Number.isInteger(xt[0]) ||
-    !Number.isInteger(yt[0])
-  ) {
+  if ((xf ^ yf) & ~KNOWN_FLAGS || xt[0] !== xf || yt[0] !== yf) {
     add('flags', xt[0], yt[0])
   }
 
@@ -161,8 +157,7 @@ export const compareContent = (
 
 /**
  * The content changes of the ids on both sides, grouped by cause. A
- * record is compared when its tuple differs or it loads another url
- * or `typeTarget`.
+ * record is compared when its tuple differs or it loads another url.
  */
 export const diffContent = (
   base: LockfileSide,
@@ -180,11 +175,7 @@ export const diffContent = (
     const y = head.graph.nodes.get(id as DepID)
     // an importer's record is not read
     if (!yt || !x || !y || x.importer) continue
-    if (
-      stable(xt) === stable(yt) &&
-      x.resolved === y.resolved &&
-      x.typeTarget === y.typeTarget
-    ) {
+    if (stable(xt) === stable(yt) && x.resolved === y.resolved) {
       continue
     }
     const ref = memberOf(x, y)
