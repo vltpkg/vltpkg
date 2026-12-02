@@ -118,14 +118,14 @@ export const listedSlots = (
  * sides, grouped across the importers that made the same edit: the
  * slots the walk found to differ, those that resolve to another version
  * of the same package, and a git dependency locked to another commit
- * under the same id.
+ * under the same id. Also returns the edges of the edits, per side.
  */
 export const dependencyChanges = (
   corr: Correspondence,
   /** the importer's index in the result's `importers` */
   rowOf: (importer: Node) => number,
   sets: Table<number[]>,
-): DependencyChange[] => {
+) => {
   const edits = new Map<NodePair, Map<string, SlotDiff>>()
   const edit = (p: NodePair, name: string) => {
     let slots = edits.get(p)
@@ -160,10 +160,16 @@ export const dependencyChanges = (
 
   const grouped = new Map<
     string,
-    { change: Omit<DependencyChange, 'importers'>; rows: number[] }
+    {
+      change: Omit<DependencyChange, 'importers' | 'brings'>
+      rows: number[]
+    }
   >()
+  const edges: { base: Edge[]; head: Edge[] } = { base: [], head: [] }
   for (const [p, slots] of edits) {
     for (const s of slots.values()) {
+      if (s.base) edges.base.push(s.base)
+      if (s.head) edges.head.push(s.head)
       const change = directChange(s)
       const key = JSON.stringify(change)
       const group = grouped.get(key)
@@ -171,7 +177,7 @@ export const dependencyChanges = (
       else grouped.set(key, { change, rows: [rowOf(p.head)] })
     }
   }
-  return [...grouped]
+  const changes = [...grouped]
     .sort(
       ([ka, a], [kb, b]) =>
         byCodeUnit(a.change.name, b.change.name) ||
@@ -181,6 +187,7 @@ export const dependencyChanges = (
       ...change,
       importers: sets.add(rows),
     }))
+  return { changes, edges }
 }
 
 /** an importer's slot: each side says what it resolves to */
@@ -188,7 +195,7 @@ const directChange = ({
   name,
   base,
   head,
-}: SlotDiff): Omit<DependencyChange, 'importers'> => {
+}: SlotDiff): Omit<DependencyChange, 'importers' | 'brings'> => {
   const movement = versionsOf(base?.to, head?.to)
   return {
     name,

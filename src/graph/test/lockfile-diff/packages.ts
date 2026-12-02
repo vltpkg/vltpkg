@@ -416,6 +416,7 @@ t.test('instances of one version', async t => {
             on: 'both',
             base: [foo(1), foo(2)],
             head: [foo(3), foo(4)],
+            reach: { base: 0, head: 0 },
           },
         ],
         moves: [
@@ -474,6 +475,7 @@ t.test('instances of one version', async t => {
           on: 'both',
           base: [foo(1)],
           head: [foo(2)],
+          reach: { base: 0, head: 0 },
         },
       ],
       rekeyed: ['1.0.0'],
@@ -562,6 +564,7 @@ t.test('instances of one version', async t => {
         on: 'both',
         base: [foo(1)],
         head: [foo(1), foo(2)],
+        reach: { base: 0, head: 0 },
       },
     ])
     t.strictSame(
@@ -800,6 +803,8 @@ t.test('kit pairs', async t => {
           version: '7.1.0',
           on: 'base',
           base: [npm('supports-color@7.1.0')],
+          reach: { base: 0 },
+          via: { name: 'chalk', version: '4.1.2' },
         },
         {
           version: '7.2.0',
@@ -811,6 +816,8 @@ t.test('kit pairs', async t => {
             integrity:
               'sha512-UKfuujLkJQSxsCZBIOcwK0g1k18//LjPVAy8YJRzcNKWK2H1Kjio7d1m6N6UUJZVuS7mrWHRTK7EVzinAeNJkg==',
           },
+          reach: { head: 0 },
+          via: { name: 'chalk', version: '4.1.2' },
         },
       ],
       replacements: [
@@ -910,6 +917,8 @@ t.test('kit pairs', async t => {
                 'sha512-sGkPx+VjMtmA6MX27oA4FBFELFCZZ4S4XqeGOXCv68tT+jb3vk/RyaKWP0PTKyWtmLSM0b+adUTEvbs1PEaH2w==',
               resolved: url,
             },
+            reach: { head: 0 },
+            direct: { head: 0 },
           },
         ],
       },
@@ -1391,6 +1400,14 @@ t.test('instances of a new version that disagree', async t => {
       field: 'integrity',
       found: 'sha512-two==',
     },
+    // flagged dev, under a prod dependency
+    {
+      side: 'head',
+      id: foo(2),
+      package: { name: 'foo', version: '1.0.0' },
+      kind: 'flag',
+      found: 'dev',
+    },
     {
       side: 'head',
       kind: 'artifact',
@@ -1443,6 +1460,8 @@ t.test('one more instance, with its own dependencies', async t => {
           ],
         },
       ],
+      reach: { base: 0, head: 0 },
+      direct: { base: 0, head: 0 },
     },
   ])
   t.strictSame(result.unclassified, [])
