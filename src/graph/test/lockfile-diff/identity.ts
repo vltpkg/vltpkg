@@ -28,7 +28,6 @@ t.test('registry', async t => {
     kind: 'registry',
     name: '@scope/pkg',
     version: '1.2.3',
-    registry: 'acme',
   })
   t.equal(
     identityOfID(joinDepIDTuple(['registry', 'npm', 'ms@2.1.3'])).key,

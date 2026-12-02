@@ -123,8 +123,8 @@ export type WorkspaceChange =
 /**
  * What a content change is about:
  * - a slot of the record, as stored: `name`, `integrity`, `location`,
- *   `platform`, `bins`, `typeTarget`, and `flags` for flag bits the
- *   loader does not read (or flags that are not a number)
+ *   `platform`, `bins`, `typeTarget`, and `flags` for any other bit,
+ *   or flags that are not a number
  * - a flag bit: `dev`, `optional`, and `format` (the Brotli bit: the
  *   artifact is the `tar.br` tarball, else the `tgz` one)
  * - the url the record loads to (the stored one, else the one rebuilt
@@ -203,6 +203,7 @@ export type LockfileDiff = {
   importers: string[]
   /** sorted by `kind`, then `key` */
   unclassified: Unclassified[]
+  /** what one side says that disagrees with itself, base then head */
   inconsistencies: Inconsistency[]
   /**
    * every option entry that differs, as stored (defaults and unused
