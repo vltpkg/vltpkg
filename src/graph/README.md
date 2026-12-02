@@ -80,6 +80,19 @@ the optional `side` label.
 
 Saves the graph to `vlt-lock.json`.
 
+### `lockfileDiff(base, head, sides): LockfileDiff`
+
+Compares two lockfiles, each given as `{ data, graph }`: the parsed
+lockfile and the graph `lockfile.loadStandalone` loads from it.
+`sides` says what each side is and whether it is `absent` (an empty
+lockfile with no importers). `differs` comes from a comparison of the
+two files record by record, whatever their key order: top-level keys,
+option entries, node ids and every slot of their tuples, edges and
+importers. A difference that no entry of the result names is listed in
+`unclassified` with its raw values. The result is plain data in a
+fixed order and holds no url credentials. Its types are in the
+`LockfileDiffTypes` namespace.
+
 ### `reify(options): Promise<ReifyResult>`
 
 Computes a `Diff` between the Actual and Ideal graphs and applies the
