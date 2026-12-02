@@ -126,6 +126,7 @@ const cellsOf = (...cells: string[]) => {
 export const transitiveSection = (
   diff: LockfileDiff,
   { all = false }: TextOptions = {},
+  where = placeText(diff, all),
 ): TextSection => {
   const said = directVersions(diff)
   const moveKey = (
@@ -371,7 +372,6 @@ export const transitiveSection = (
 
   // in the order they print, so a shared set lists its workspaces on
   // the first row
-  const where = placeText(diff, all)
   const row = (i: TextRow | Item): TextRow =>
     !('rank' in i) ? i : (
       {

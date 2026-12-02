@@ -588,6 +588,31 @@ t.test('document', async t => {
   )
 })
 
+t.test('--all lists a set of workspaces once', async t => {
+  const lock = (version: string) => {
+    const data = empty()
+    const top = registry(`top@${version}`)
+    const x = registry(`x@${version}`)
+    data.nodes[top] = [0, 'top']
+    data.nodes[x] = [0, 'x']
+    for (const path of ['packages/a', 'packages/b']) {
+      data.edges[`${joinDepIDTuple(['workspace', path])} top`] =
+        `prod ^${version} ${top}`
+    }
+    data.edges[`${top} x`] = `prod * ${x}`
+    return data
+  }
+  const text = lockfileDiffText(
+    diff(lock('1.0.0'), lock('2.0.0'), {
+      base: file('a.json'),
+      head: file('b.json'),
+    }),
+    { all: true },
+  )
+  t.match(text, /Direct dependencies\n.* packages\/a, packages\/b\n/)
+  t.equal(text.split('packages/a, packages/b').length, 2)
+})
+
 t.test('layout', async t => {
   const result = structuredClone(
     pair('upgrade-patch/before.json', 'upgrade-patch/after.json'),
