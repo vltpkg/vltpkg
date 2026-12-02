@@ -23,7 +23,14 @@ const run = async (
   opts: GitOptions,
   timeout?: number,
 ): Promise<Result> => {
-  const p = promiseSpawn(gitPath, args, makeOpts(opts))
+  const { input, ...spawnOpts } = opts
+  const p = promiseSpawn(gitPath, args, makeOpts(spawnOpts))
+  if (input !== undefined) {
+    // git may end without reading it: its status is the result
+    p.process.stdin.on('error', () => {})
+    // the batch modes read until the end of stdin
+    p.process.stdin.end(input)
+  }
   if (!timeout) return await p
   // set by the timer, read once git is gone
   let timedOut = false as boolean
