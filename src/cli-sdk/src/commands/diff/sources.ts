@@ -328,7 +328,7 @@ const revisionSide = async (
 
 /**
  * The side of a lockfile in git (`object`), with the importer
- * manifests of `tree`; `undefined` when there is no such object.
+ * manifests of `tree`; `undefined` when there is no such path.
  */
 const objectSide = async (
   info: SideInfo,
@@ -337,9 +337,13 @@ const objectSide = async (
   tree: string,
 ) => {
   const blob = await verify(projectRoot, object)
-  if (!blob.ok) return undefined
+  // a missing path fails quietly, a tree git cannot read does not
+  if (!blob.ok && !blob.stderr) return undefined
   const label = sideLabel(info)
-  const size = await git(projectRoot, ['cat-file', '-s', blob.stdout])
+  const size =
+    blob.ok ?
+      await git(projectRoot, ['cat-file', '-s', blob.stdout])
+    : blob
   if (size.ok && Number(size.stdout) > MAX_LOCKFILE_BYTES) {
     throw tooLarge(label, Number(size.stdout))
   }
