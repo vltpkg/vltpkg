@@ -396,7 +396,10 @@ t.test('rows of results the fixtures do not give', async t => {
     {
       field: 'typeTarget',
       change: 'added',
-      members: many.map(m => ({ ...m, to: 'node' })),
+      members: many.map((m, i) => ({
+        ...m,
+        to: i % 2 ? 'browser' : 'node',
+      })),
     },
   )
   result.workspaces.push(
