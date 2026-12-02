@@ -525,7 +525,10 @@ const DEV_OR_OPTIONAL = LockfileNodeFlagDev | LockfileNodeFlagOptional
 const stored = (side: LockfileSide, nodes: Node[]) => {
   const flagged = (bit: number) => {
     const ids = nodes
-      .filter(n => (Number(tupleOf(side, n)[0]) | 0) & bit)
+      .filter(n => {
+        const flags: unknown = tupleOf(side, n)[0]
+        return (Number(flags) | 0) & bit
+      })
       .map(n => n.id)
     return (
       !ids.length ? undefined
@@ -561,7 +564,7 @@ const artifactOf = (
   const flags: unknown = t[0]
   const bits = Number(flags) | 0
   const { kind, name, version } = identityOf(node)
-  // (a remote package loads from its id, whatever its record stores)
+  // the url the record stores, else the one it loads from
   const url = typeof t[3] === 'string' ? t[3] : node.resolved
   let registry: Artifact | undefined
   let usual = false
