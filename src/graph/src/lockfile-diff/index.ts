@@ -1,7 +1,9 @@
 import { importerPath } from '../lockfile/load-standalone.ts'
-import { complete } from './complete.ts'
+import { claimsOf, complete } from './complete.ts'
+import { optionsDiff } from './options.ts'
 import { redactResult } from './redact.ts'
 import type { LockfileDiff, LockfileSide, Side } from './types.ts'
+import { workspacesDiff } from './workspaces.ts'
 
 /**
  * What differs between two lockfiles. `differs` and `unclassified`
@@ -26,10 +28,13 @@ export const lockfileDiff = (
   )
   const root = paths.delete('.') ? ['.'] : []
   const count = (records: object) => Object.keys(records).length
+  const options = optionsDiff(base.data, head.data)
+  const workspaces = workspacesDiff(base.graph, head.graph, absent)
   const { differs, unclassified } = complete(
     base.data,
     head.data,
     absent,
+    claimsOf(base.data, head.data, absent, { options, workspaces }),
   )
   const result: LockfileDiff = {
     schemaVersion: 1,
@@ -52,6 +57,8 @@ export const lockfileDiff = (
     },
     importers: [...root, ...[...paths].sort()],
     unclassified,
+    options,
+    workspaces,
   }
   return redactResult(result)
 }

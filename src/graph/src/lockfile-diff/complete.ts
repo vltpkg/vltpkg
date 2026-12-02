@@ -1,6 +1,10 @@
-import { lockfileImporterIDs } from '../lockfile/load-standalone.ts'
+import type { DepID } from '@vltpkg/dep-id'
+import {
+  importerPath,
+  lockfileImporterIDs,
+} from '../lockfile/load-standalone.ts'
 import type { LockfileData } from '../lockfile/types.ts'
-import type { Unclassified } from './types.ts'
+import type { LockfileDiff, Unclassified } from './types.ts'
 
 /**
  * Compares two parsed lockfiles record by record, whatever the order
@@ -123,7 +127,115 @@ export const complete = (
   return { differs, unclassified }
 }
 
-const byCodeUnit = (a: string, b: string) =>
+/**
+ * The differences that the `options` and `workspaces` entries of a
+ * result name, as the `claimed` argument of {@link complete}:
+ * - an option entry: the entry with that section, key and values
+ * - an importer on one side: its added, removed or moved entry
+ * - an edge of an added or removed importer: a slot of that name on
+ *   the entry; of a moved one: the edge of the same name, with the
+ *   same value, at its other path
+ */
+export const claimsOf = (
+  base: LockfileData,
+  head: LockfileData,
+  absent: { base: boolean; head: boolean },
+  {
+    options,
+    workspaces,
+  }: Pick<LockfileDiff, 'options' | 'workspaces'>,
+) => {
+  const claims = new Set<string>()
+  const claim = (
+    kind: Unclassified['kind'],
+    key: string,
+    a?: string,
+    b?: string,
+  ) => claims.add(JSON.stringify([kind, key, a, b]))
+
+  for (const { section, key, from, to } of options) {
+    claim(
+      'option',
+      key === undefined ? section : `${section} ${key}`,
+      from,
+      to,
+    )
+  }
+
+  const baseIDs = new Set(
+    absent.base ? [] : lockfileImporterIDs(base),
+  )
+  const headIDs = new Set(
+    absent.head ? [] : lockfileImporterIDs(head),
+  )
+  const baseOnly = oneSided(base, baseIDs, headIDs)
+  const headOnly = oneSided(head, headIDs, baseIDs)
+  for (const w of workspaces) {
+    if (w.change === 'moved') {
+      const xs = baseOnly.get(w.from) ?? []
+      const ys = headOnly.get(w.to) ?? []
+      for (const x of xs) claim('importer', x.id, 'present')
+      for (const y of ys)
+        claim('importer', y.id, undefined, 'present')
+      for (const x of xs) {
+        for (const y of ys) {
+          for (const [name, value] of x.edges) {
+            if (y.edges.get(name) !== value) continue
+            claim('edge', `${x.id} ${name}`, value)
+            claim('edge', `${y.id} ${name}`, undefined, value)
+          }
+        }
+      }
+      continue
+    }
+    const names = new Set(w.slots.map(s => s.name))
+    const onBase = w.change === 'removed'
+    const sides = (v: string) =>
+      onBase ? ([v, undefined] as const) : ([undefined, v] as const)
+    const xs = (onBase ? baseOnly : headOnly).get(w.path) ?? []
+    for (const x of xs) {
+      claim('importer', x.id, ...sides('present'))
+      for (const [name, value] of x.edges) {
+        if (names.has(name)) {
+          claim('edge', `${x.id} ${name}`, ...sides(value))
+        }
+      }
+    }
+  }
+
+  return (d: Unclassified) =>
+    claims.has(JSON.stringify([d.kind, d.key, d.base, d.head]))
+}
+
+/** the importers of one side that the other has not, by path */
+const oneSided = (
+  data: LockfileData,
+  mine: Set<DepID>,
+  theirs: Set<DepID>,
+) => {
+  const byID = new Map<string, Map<string, string>>()
+  const byPath = new Map<
+    string,
+    { id: string; edges: Map<string, string> }[]
+  >()
+  for (const id of mine) {
+    if (theirs.has(id)) continue
+    const edges = new Map<string, string>()
+    byID.set(id, edges)
+    const path = importerPath(id)
+    byPath.set(path, [...(byPath.get(path) ?? []), { id, edges }])
+  }
+  for (const [key, value] of Object.entries(
+    data.edges as Record<string, string>,
+  )) {
+    const space = key.indexOf(' ')
+    byID.get(key.slice(0, space))?.set(key.slice(space + 1), value)
+  }
+  return byPath
+}
+
+/** code-unit order: the same on every machine, whatever the locale */
+export const byCodeUnit = (a: string, b: string) =>
   a < b ? -1
   : a > b ? 1
   : 0

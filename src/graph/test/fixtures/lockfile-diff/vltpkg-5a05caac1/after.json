@@ -1,0 +1,18 @@
+{
+  "lockfileVersion": 1,
+  "options": {
+    "catalog": {
+      "@eslint/js": "^9.39.1",
+      "@types/node": "^22.19.2"
+    }
+  },
+  "nodes": {
+    "~npm~@eslint+js@9.39.3": [2,"@eslint/js"],
+    "~npm~@types+node@22.19.11": [0,"@types/node"]
+  },
+  "edges": {
+    "file~_d @eslint/js": "dev catalog: ~npm~@eslint+js@9.39.3",
+    "workspace~infra+build @vltpkg/cli-sdk": "prod workspace:* workspace~src+cli-sdk",
+    "workspace~src+cli-sdk @types/node": "dev catalog: ~npm~@types+node@22.19.11"
+  }
+}

@@ -877,6 +877,7 @@ t.test(
         }),
       },
       '../src/lockfile/load.ts': {
+        diffStoredOptions: () => [],
         load: () => ({
           nodes: new Map(),
           importers: [],
@@ -990,6 +991,7 @@ t.test(
         }),
       },
       '../src/lockfile/load.ts': {
+        diffStoredOptions: () => [],
         load: () => ({
           nodes: new Map([['', { location: dir }]]),
           importers: [],
@@ -1073,6 +1075,7 @@ t.test(
         }),
       },
       '../src/lockfile/load.ts': {
+        diffStoredOptions: () => [],
         load: () => ({
           nodes: new Map([['', { location: dir }]]),
           importers: [],
@@ -1148,6 +1151,7 @@ t.test('install with frozenLockfile and spec changes', async t => {
       }),
     },
     '../src/lockfile/load.ts': {
+      diffStoredOptions: () => [],
       load: () => {
         // Create a mock spec object with a toString method
         const mockSpec18 = {
@@ -1315,6 +1319,7 @@ t.test(
         }),
       },
       '../src/lockfile/load.ts': {
+        diffStoredOptions: () => [],
         load: () => ({
           nodes: new Map([['', { location: dir }]]),
           importers: [],
@@ -1407,6 +1412,7 @@ t.test(
         }),
       },
       '../src/lockfile/load.ts': {
+        diffStoredOptions: () => [],
         load: () => ({
           nodes: new Map([
             ['workspace:packages/pkg-a', { location: wsDir }],
@@ -1498,6 +1504,7 @@ t.test(
         }),
       },
       '../src/lockfile/load.ts': {
+        diffStoredOptions: () => [],
         load: () => ({
           nodes: new Map(),
           importers: [],
@@ -1647,6 +1654,7 @@ t.test(
         }),
       },
       '../src/lockfile/load.ts': {
+        diffStoredOptions: () => [],
         load: () => ({
           nodes: new Map(), // Empty nodes map so location lookup fails
           importers: [],
@@ -2489,6 +2497,7 @@ t.test('install with frozenLockfile and changed options', async t => {
       }),
     },
     '../src/lockfile/load.ts': {
+      diffStoredOptions: () => [],
       load: () => ({
         nodes: new Map(),
         importers: [],

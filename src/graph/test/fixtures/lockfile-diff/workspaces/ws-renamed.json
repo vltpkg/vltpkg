@@ -1,0 +1,15 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~minimist@1.2.8": [4,"minimist","sha512-BzFrjnfotYgXbBhOzSrrd/kxrCCVpSLIJ5KFEWVC+SCBIvf9hI2v+XFdAbNg72252RoPIb/5s8IuQNgDH1eYkA==","https://registry.vlt.io/upstream/npm/minimist/-/minimist-1.2.8.tar.br"],
+    "~npm~mri@1.2.0": [4,"mri","sha512-FKcGbx7jv6ceMHvdUM0dRHDWykw0fQPl/2RtOfSd38C6gW5wUOPOeI6dnJFYZOCOGhs+O6l79RktcO6HUp0M4w==","https://registry.vlt.io/upstream/npm/mri/-/mri-1.2.0.tar.br"],
+    "~npm~ms@2.1.3": [4,"ms","sha512-HIi0+JymwtYoEoGiei07w61t95JkwRnzJs+Sgdjzz859UnhyrCpqMxNBxX7gqWkRQEVC7ZV3Cmh3hkUvzceh1A==","https://registry.vlt.io/upstream/npm/ms/-/ms-2.1.3.tar.br"]
+  },
+  "edges": {
+    "workspace~packages+a ms": "prod 2.1.3 ~npm~ms@2.1.3",
+    "workspace~packages+a b-renamed": "prod workspace:* workspace~packages+b",
+    "workspace~packages+b minimist": "prod 1.2.8 ~npm~minimist@1.2.8",
+    "workspace~packages+c mri": "prod 1.2.0 ~npm~mri@1.2.0"
+  }
+}
