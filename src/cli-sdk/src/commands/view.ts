@@ -414,6 +414,14 @@ const formatMarkdown = (result: ViewResult): string | undefined => {
     ],
     ['engines', list(pairs(manifest.engines), MAX_LIST, 'engines')],
     [
+      'versions',
+      versionsSummary(Object.keys(packument.versions), list),
+    ],
+    ['security', security && scoreSummary(security)],
+    ['alerts', security && alertsSummary(security.alerts, list)],
+    // the long lists come after the security lines, so a cut to the
+    // document's size never drops them
+    [
       'bin',
       list(
         bins.map(b => val(b)),
@@ -434,12 +442,6 @@ const formatMarkdown = (result: ViewResult): string | undefined => {
         'optionalDependencies',
       ),
     ],
-    [
-      'versions',
-      versionsSummary(Object.keys(packument.versions), list),
-    ],
-    ['security', security && scoreSummary(security)],
-    ['alerts', security && alertsSummary(security.alerts, list)],
     ['homepage', manifest.homepage && val(manifest.homepage)],
     [
       'repository',
@@ -577,7 +579,7 @@ const markdownVersions = (
         shown.length,
         listed.length,
         `${stable.length ? 'stable' : 'prerelease'} versions`,
-        `${code(`vlt view '${safeName(name)}@<${oldest.raw}' version`)} prints the newest version older than the last one listed`,
+        `${code(`vlt view '${safeName(name)}@<${oldest.raw}' version`)} picks a version older than the last one listed`,
       )
     : undefined
   const majors = new Map<number, string[]>()

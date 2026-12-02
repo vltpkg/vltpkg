@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { getId } from '@vltpkg/dep-id'
 import { PackageJson } from '@vltpkg/package-json'
 import { Spec } from '@vltpkg/spec'
-import { MAX_TEXT } from '../../src/markdown.ts'
+import { capDoc, MAX_DOC, MAX_TEXT } from '../../src/markdown.ts'
 import { checkMarkdown } from '../fixtures/markdown-check.ts'
 import type { Test } from 'tap'
 import type { LoadedConfig } from '../../src/config/index.ts'
@@ -937,12 +937,12 @@ t.test('markdown view', async t => {
       [
         'truncated: 10 of 12 dist-tags; ',
         'truncated: 10 of 11 engines; ',
+        'truncated: 10 of 12 major versions; ',
+        'truncated: 10 of 11 alert types; ',
         'truncated: 10 of 11 bin; ',
         'truncated: 30 of 32 dependencies; ',
         'truncated: 30 of 31 peerDependencies; ',
         'truncated: 5 of 6 optionalDependencies; ',
-        'truncated: 10 of 12 major versions; ',
-        'truncated: 10 of 11 alert types; ',
         'truncated: 10 of 11 keywords; ',
         undefined,
       ],
@@ -964,6 +964,33 @@ t.test('markdown view', async t => {
     }
     const deps = lines.find(l => l.startsWith('dependencies: '))
     t.notMatch(deps, 'opt-', 'optional deps listed once')
+  })
+
+  t.test('long lists come after the security lines', async t => {
+    const range = `>=1.0.0 ${'|| ^1.0.0 '.repeat(19)}`
+    const manifest: Manifest = {
+      ...capsManifest,
+      engines: record('e'.repeat(190), 10, '>=1'),
+      bin: record('b'.repeat(190), 10, 'bin.js'),
+      dependencies: record('dep', 30, range),
+      peerDependencies: record('peer', 30, range),
+      optionalDependencies: record('opt', 5, range),
+    }
+    const out =
+      md({
+        ...caps,
+        packument: {
+          ...caps.packument,
+          'dist-tags': record('x'.repeat(180), 10, '1.0.0'),
+        },
+        manifest,
+        security: {
+          ...mockSecurity,
+          alerts: [alert('malware', 'critical')],
+        },
+      }) ?? ''
+    t.ok(out.length > MAX_DOC, 'over the document size')
+    t.match(capDoc(out), '\nalerts: 1 malware (critical)\n')
   })
 
   t.test('every command a truncated: line names runs', async t => {
@@ -1202,7 +1229,7 @@ t.test('markdown view', async t => {
     const manyLines = manyOut.split('\n')
     t.equal(
       manyLines[1],
-      "truncated: 1000 of 1200 stable versions; `vlt view 'many@<1.0.200' version` prints the newest version older than the last one listed",
+      "truncated: 1000 of 1200 stable versions; `vlt view 'many@<1.0.200' version` picks a version older than the last one listed",
     )
     t.equal(manyLines[3]?.split(', ').length, 1000)
     const manyResult = {
@@ -1247,7 +1274,7 @@ t.test('markdown view', async t => {
     checkMarkdown(t, unsafe, { cut: true })
     t.equal(
       unsafe.split('\n')[1],
-      "truncated: 1000 of 1001 prerelease versions; `vlt view '<pkg>@<1.0.0-1' version` prints the newest version older than the last one listed",
+      "truncated: 1000 of 1001 prerelease versions; `vlt view '<pkg>@<1.0.0-1' version` picks a version older than the last one listed",
     )
   })
 
