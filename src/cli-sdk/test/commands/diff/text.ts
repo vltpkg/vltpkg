@@ -291,6 +291,20 @@ t.test('versions new on head that need a look', async t => {
   t.matchSnapshot(lockfileDiffText(result))
 })
 
+t.test('the peer variants of a version print once', async t => {
+  const path = 'peer-variants-regrouped/after.json'
+  const result = edited(path, path, (_, nodes) => {
+    for (const [id, node] of Object.entries(nodes)) {
+      if (!id.startsWith('~npm~zustand@')) continue
+      node[1] = 'zustand-x'
+      node[2] = `sha512-${'A'.repeat(86)}==`
+      node[8] = { zustand: 'bin/zustand.js' }
+      if (!id.endsWith('c0063485d4681f35')) node[0] = 4
+    }
+  })
+  t.matchSnapshot(lockfileDiffText(result, { all: true }))
+})
+
 t.test(
   'text from a lockfile, a ref or a path prints as data',
   async t => {

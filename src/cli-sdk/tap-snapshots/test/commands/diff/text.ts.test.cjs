@@ -290,6 +290,20 @@ Workspaces
   + packages/w\\u{9b}\\u{202e}\\u{200b}  1 dependency: ev\\u{9b}\\u{202e}\\u{200b}il 1.0.0
 `
 
+exports[`test/commands/diff/text.ts > TAP > the peer variants of a version print once > must match snapshot 1`] = `
+vlt-lock.json  ./after.json → ./after.json
+changed 1 package
+12 → 12 lockfile entries, 4 workspaces
+
+Check first
+    zustand@4.5.5  bins  added {"zustand":"bin/zustand.js"}
+    zustand@4.5.5  artifact format  .tgz → .tar.br, integrity differs with it
+      zustand@4.5.5  integrity sha512-+0PALYNJNgK6hldkgDq2vLrw5f6g/jCInz52n9RTpropGgeAf/ioFUCdtsjCqu4gNhW9D01rUQBROoRjdzyn2Q== → sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
+    zustand@4.5.5  integrity replaced  sha512-+0PALYNJNgK6hldkgDq2vLrw5f6g/jCInz52n9RTpropGgeAf/ioFUCdtsjCqu4gNhW9D01rUQBROoRjdzyn2Q== → sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
+    zustand@4.5.5  stored name  zustand → zustand-x
+    head lockfile: zustand@4.5.5 is stored under the name "zustand-x"
+`
+
 exports[`test/commands/diff/text.ts > TAP > versions new on head that need a look > must match snapshot 1`] = `
 vlt-lock.json  ./before.json → ./after.json
 added 7 packages
