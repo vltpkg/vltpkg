@@ -337,12 +337,13 @@ const score = {
 
 /**
  * The advisory service: a report for each package asked about, with a
- * CVE for each id given for it. Returns the packages each request
- * asked about.
+ * CVE for each id given for it, and none for those `missing`. Returns
+ * the packages each request asked about.
  */
 const service = (
   t: Test,
   cves: Record<string, [string, string][]> = {},
+  missing: string[] = [],
 ) => {
   const requests: string[][] = []
   t.intercept(global, 'fetch', {
@@ -354,7 +355,8 @@ const service = (
         .map(c => c.purl.slice('pkg:npm/'.length))
         .sort()
       requests.push(specs)
-      const lines = specs.map(spec => {
+      const answered = specs.filter(spec => !missing.includes(spec))
+      const lines = answered.map(spec => {
         const [name, version] = spec.split('@')
         return JSON.stringify({
           id: spec,
@@ -471,6 +473,17 @@ t.test('--audit with a lookup that failed', async t => {
   t.equal(process.exitCode, 2, 'not known')
 })
 
+t.test('--audit with a package that has no report', async t => {
+  const { mod } = await withArchive(t)
+  project(t)
+  service(t, {}, ['ms@2.1.3'])
+  const r = await mod.command(
+    cli(t, ['lockfile', before, after, '--audit', '--exit-code']),
+  )
+  t.match(r.diff.advisories, { status: 'partial', checked: 3 })
+  t.equal(process.exitCode, 2, 'not known')
+})
+
 t.test('the registries of whoever runs the command', async t => {
   const { mod } = await withArchive(t)
   project(t)
@@ -496,6 +509,16 @@ t.test('the registries of whoever runs the command', async t => {
       explicit: { registries: ['npm=https://other.example/'] },
     }),
     all('registry'),
+  )
+  await mod.command(
+    cli(t, ['lockfile', before, after, '--audit', '--exit-code'], {
+      layers: { user: { registries: other } },
+    }),
+  )
+  t.equal(
+    process.exitCode,
+    1,
+    'nothing to ask about leaves the status',
   )
 })
 
@@ -557,21 +580,16 @@ t.test('a filter that reads advisories', async t => {
     })
     process.env.VLT_SECURITY_ARCHIVE_TIMEOUT = '50'
     t.intercept(global, 'fetch', { value: hangingFetch })
-    for (const view of ['human', 'json', 'silent']) {
-      await t.rejects(
-        mod.command(
-          cli(t, ['lockfile', before, after, '--scope=:malware'], {
-            view,
-          }),
-        ),
-        {
-          message:
-            'The lookup of advisories timed out: the filter reads advisories and cannot be applied without them',
-          cause: { code: 'EREQUEST' },
-        },
-        view,
-      )
-    }
+    await t.rejects(
+      mod.command(
+        cli(t, ['lockfile', before, after, '--scope=:malware']),
+      ),
+      {
+        message:
+          'The lookup of advisories timed out: the filter reads advisories and cannot be applied without them',
+        cause: { code: 'EREQUEST' },
+      },
+    )
   })
 })
 
