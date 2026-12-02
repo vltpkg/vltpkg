@@ -3,12 +3,12 @@ import type { DepIDTuple } from '@vltpkg/dep-id'
 import { redactUserinfo } from '../lockfile/format-options-change.ts'
 
 /**
- * a url: a scheme, `://` and what a url can hold, up to a space or
- * the next url. A scheme of at most 32 characters keeps the search
- * linear.
+ * a url: a scheme, `://`, a userinfo that can hold any character but
+ * a space, and what a url can hold, up to a space or the next url. A
+ * scheme of at most 32 characters keeps the search linear.
  */
 const URL_RUN =
-  /[a-z][a-z0-9+.-]{0,31}:\/\/[^\s"<>\\^`{|}]*?(?=[a-z][a-z0-9+.-]{0,31}:\/\/|[\s"<>\\^`{|}]|$)/gi
+  /[a-z][a-z0-9+.-]{0,31}:\/\/(?:[^\s/?#]*@)?[^\s"<>\\^`{|}]*?(?=[a-z][a-z0-9+.-]{0,31}:\/\/|[\s"<>\\^`{|}]|$)/gi
 const QUERY_VALUE = /([?&][^=&#]*=)[^&#]*/g
 const USERINFO = /^([^:]*:\/\/)[^/?#\\]*@/
 
