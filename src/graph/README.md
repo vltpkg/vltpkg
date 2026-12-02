@@ -116,10 +116,31 @@ dependencies. `totals` counts `added`, `removed` and `changed` in
 `name@version` units. `sets` holds the importer sets that entries
 point to by index. `inconsistencies` lists records whose stored name
 is not the name in their id, and instances of a new version that
-record another artifact than its first one. A difference that no entry
-of the result names is listed in `unclassified` with its raw values.
-The result is plain data in a fixed order and holds no url
-credentials. Its types are in the `LockfileDiffTypes` namespace.
+record another artifact than its first one, and stored dev or optional
+flags the edges contradict. A difference that no entry of the result
+names is listed in `unclassified` with its raw values. The result is
+plain data in a fixed order and holds no url credentials. Its types
+are in the `LockfileDiffTypes` namespace.
+
+Each version entry says, per side, which importers depend on one of
+its instances (`direct`) and which reach one, through workspaces too
+(`reach`), both as indexes into `sets`, and whether only dev, or only
+optional, dependencies reach it (`devOnly`, `optionalOnly`, derived
+from the edges, never from the stored flags). A version on one side
+only says the direct dependency it hangs under (`via`): the nearest
+one an edit touched, else the nearest one, with the number of `more`
+direct dependencies that lead to it. Each `dependencies` entry says
+how many versions added and removed hang under it (`brings`).
+
+### `routes(graph, id): Route[]`
+
+Why a package is in a lockfile, in the shape `npm explain` prints: for
+every importer of the graph that reaches the node with the given id,
+one shortest route of dependency slots down to it
+(`{ importer, hops }`, each hop a slot's `name`, `type`, `spec`, and
+the `id` and `version` it resolves to). Routes of the same length go
+to the lowest slot names, importers are sorted by id, and url
+credentials are removed. An id the graph does not have gives `[]`.
 
 ### `reify(options): Promise<ReifyResult>`
 

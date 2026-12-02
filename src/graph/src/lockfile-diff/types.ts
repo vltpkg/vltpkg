@@ -198,6 +198,11 @@ export type ContentChange = {
  * - `artifact`: an instance of a version new on head records another
  *   `field` value (`found`, left out when it records none) than the
  *   first instance, whose values the version's `artifact` holds
+ * - `flag`: a record stores the `found` flag, and an importer reaches
+ *   it without a dev (for `optional`, an optional or peerOptional)
+ *   dependency. Said of ids on one side only, and of ids on both sides
+ *   whose stored or derived flag changed, once per package and flag,
+ *   with the first id.
  * Sorted by `side`, then `id`.
  */
 export type Inconsistency = {
@@ -207,6 +212,7 @@ export type Inconsistency = {
 } & (
   | { kind: 'name'; found: string }
   | { kind: 'artifact'; field: ContentField; found?: unknown }
+  | { kind: 'flag'; found: 'dev' | 'optional' }
 )
 
 /** One side of a dependency slot. */
@@ -257,6 +263,12 @@ export type DependencyChange = SlotChange & {
   movement?: Movement
   /** index into `sets`: the importers that made the edit */
   importers: number
+  /**
+   * The versions added and removed (as `totals` counts them) whose
+   * `via` is this edit: its name and the version it resolves to on that
+   * side. Its own target is not counted.
+   */
+  brings: { added: number; removed: number }
 }
 
 /** A dependency of an instance that was compared with nothing. */
@@ -314,6 +326,22 @@ export type Artifact = {
 }
 
 /**
+ * The direct dependency a version hangs under: the nearest one an edit
+ * touched, else the nearest one. Ties go to the lowest name, then
+ * version.
+ */
+export type Via = {
+  /** the dependency's name in its importer */
+  name: string
+  /** the version it resolves to */
+  version: string
+  /** an edit of `dependencies` or `workspaces` touched it */
+  edit?: true
+  /** how many other direct dependencies lead to the version */
+  more?: number
+}
+
+/**
  * A version with an instance (a lockfile record, one per peer context
  * or modifier) on one side only, with every instance id of that
  * version on each side, sorted. Sorted by `version`.
@@ -335,6 +363,22 @@ export type VersionEntry = {
   artifact?: Artifact
   /** the instances that were compared with nothing, with their slots */
   instances?: InstanceSlots[]
+  /** index into `sets`: the importers with a dependency on an instance */
+  direct?: { base?: number; head?: number }
+  /**
+   * index into `sets`: the importers that reach an instance, through
+   * workspaces too
+   */
+  reach?: { base?: number; head?: number }
+  /**
+   * Reached, and only through dev dependencies, by that side's edges
+   * (whatever the stored flag says).
+   */
+  devOnly?: { base?: true; head?: true }
+  /** reached, and only through optional or peerOptional dependencies */
+  optionalOnly?: { base?: true; head?: true }
+  /** a version on one side only: the direct dependency it hangs under */
+  via?: Via
 }
 
 /**

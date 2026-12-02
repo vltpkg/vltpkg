@@ -37,9 +37,12 @@ const run = (
   })
 }
 
-/** each entry with the paths of its importers in place of their set */
+/**
+ * each entry with the paths of its importers in place of their set,
+ * and without `brings` (tested in index.ts)
+ */
 const edits = (result: LockfileDiff) =>
-  result.dependencies.map(({ importers, ...d }) => ({
+  result.dependencies.map(({ importers, brings, ...d }) => ({
     ...d,
     importers: result.sets[importers]?.map(i => result.importers[i]),
   }))

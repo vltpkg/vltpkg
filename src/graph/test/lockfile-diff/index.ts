@@ -3,7 +3,10 @@ import { resolve } from 'node:path'
 import t from 'tap'
 import { joinDepIDTuple } from '@vltpkg/dep-id'
 import { lockfileDiff } from '../../src/lockfile-diff/index.ts'
-import type { Side } from '../../src/lockfile-diff/types.ts'
+import type {
+  LockfileDiff,
+  Side,
+} from '../../src/lockfile-diff/types.ts'
 import { loadStandalone } from '../../src/lockfile/load-standalone.ts'
 import type { LockfileData } from '../../src/lockfile/types.ts'
 
@@ -116,7 +119,14 @@ t.test('the same packages, written by another version', async t => {
     {
       name: 'use-sync-external-store',
       versions: [
-        { version: '1.2.0', on: 'both', base: [use], head: [peer] },
+        {
+          version: '1.2.0',
+          on: 'both',
+          base: [use],
+          head: [peer],
+          reach: { base: 0, head: 0 },
+          direct: { base: 0, head: 0 },
+        },
       ],
       rekeyed: ['1.2.0'],
     },
@@ -474,6 +484,7 @@ t.test('a workspace added (vltpkg a56616c7b)', async t => {
         importers: result.sets.findIndex(
           s => s.join() === cli.join(),
         ),
+        brings: { added: 0, removed: 0 },
       },
       {
         name: 'promise-call-limit',
@@ -485,6 +496,7 @@ t.test('a workspace added (vltpkg a56616c7b)', async t => {
         importers: result.sets.findIndex(
           s => s.join() === cli.join(),
         ),
+        brings: { added: 0, removed: 0 },
       },
     ],
     'the dependency edits of a workspace on both sides',
@@ -751,4 +763,285 @@ t.test('the packages a registry option moved', async t => {
       },
     ],
   )
+})
+
+/** the importer paths of a set */
+const paths = (result: LockfileDiff, set?: number) =>
+  set === undefined ? undefined : (
+    result.sets[set]?.map(i => result.importers[i])
+  )
+
+const versionOf = (result: LockfileDiff, name: string, v: string) => {
+  const entry = result.packages
+    .find(p => p.name === name)
+    ?.versions?.find(e => e.version === v)
+  if (!entry) throw new Error(`no version ${name}@${v}`)
+  return entry
+}
+
+t.test(
+  'what a dependency brings in, and what hangs under it',
+  async t => {
+    // chalk added, with the five packages it brings in
+    const added = diff(
+      t.testdir(),
+      fixture('add-prod-dep/before.json'),
+      fixture('add-prod-dep/after.json'),
+    )
+    t.strictSame(
+      added.dependencies.map(d => [d.name, d.brings]),
+      [['chalk', { added: 5, removed: 0 }]],
+    )
+    const chalk = versionOf(added, 'chalk', '4.1.2')
+    t.equal(
+      chalk.via,
+      undefined,
+      'a direct dependency hangs under none',
+    )
+    t.strictSame(paths(added, chalk.direct?.head), ['.'])
+    for (const name of [
+      'ansi-styles',
+      'color-convert',
+      'color-name',
+      'has-flag',
+      'supports-color',
+    ]) {
+      const v = added.packages.find(p => p.name === name)
+        ?.versions?.[0]
+      t.strictSame(
+        v?.via,
+        { name: 'chalk', version: '4.1.2', edit: true },
+        name,
+      )
+      t.strictSame(paths(added, v?.reach?.head), ['.'], name)
+      t.equal(v?.direct, undefined, name)
+    }
+
+    // chalk removed: supports-color stays, as a direct dependency
+    const removed = diff(
+      t.testdir(),
+      fixture('remove-prod-dep/before.json'),
+      fixture('remove-prod-dep/after.json'),
+    )
+    t.strictSame(
+      removed.dependencies.map(d => [d.name, d.brings]),
+      [['chalk', { added: 0, removed: 3 }]],
+    )
+    t.strictSame(versionOf(removed, 'color-name', '1.1.4').via, {
+      name: 'chalk',
+      version: '4.1.2',
+      edit: true,
+    })
+
+    // the platform packages esbuild brings in are optional-only
+    const esbuild = diff(
+      t.testdir(),
+      fixture('optional-platform-packages/before.json'),
+      fixture('optional-platform-packages/esbuild-added.json'),
+    )
+    t.strictSame(esbuild.dependencies[0]?.brings, {
+      added: 23,
+      removed: 0,
+    })
+    const platform = esbuild.packages.filter(p =>
+      p.name.startsWith('@esbuild/'),
+    )
+    t.equal(platform.length, 23)
+    for (const p of platform) {
+      t.strictSame(
+        p.versions?.[0]?.optionalOnly,
+        { head: true },
+        p.name,
+      )
+    }
+    t.equal(
+      versionOf(esbuild, 'esbuild', '0.21.5').optionalOnly,
+      undefined,
+    )
+  },
+)
+
+t.test('the importers of each version', async t => {
+  // each workspace moved its own ms, a third one added one
+  const result = diff(
+    t.testdir(),
+    fixture('multi-version-two-to-three/before.json'),
+    fixture('multi-version-two-to-three/after.json'),
+  )
+  // direct and reach, base then head
+  const sets = (v: string) => {
+    const { direct, reach } = versionOf(result, 'ms', v)
+    return [direct?.base, direct?.head, reach?.base, reach?.head].map(
+      set => paths(result, set),
+    )
+  }
+  const a = ['packages/a']
+  const b = ['packages/b']
+  const c = ['packages/c']
+  t.strictSame(sets('1.0.0'), [undefined, c, undefined, c])
+  t.strictSame(sets('0.7.2'), [a, undefined, a, undefined])
+  t.strictSame(sets('0.7.3'), [undefined, a, undefined, a])
+  t.strictSame(sets('2.1.2'), [b, undefined, b, undefined])
+  t.strictSame(sets('2.1.3'), [undefined, b, undefined, b])
+})
+
+const npm = (spec: string) => `~npm~${spec}`
+const record = (name: string, flags = 0) => [flags, name]
+
+t.test('the nearest edit, and the other ways in', async t => {
+  const w = ws('w')
+  const base = {
+    ...empty(),
+    nodes: { [npm('x@1.0.0')]: record('x') },
+    edges: { [`${root} x`]: `prod ^1 ${npm('x@1.0.0')}` },
+  } as unknown as LockfileData
+  const direct = ['a1', 'a2', 'a3', 'a4']
+  const head = {
+    ...empty(),
+    nodes: {
+      [npm('x@1.0.0')]: record('x'),
+      [npm('deep@1.0.0')]: record('deep'),
+      // nothing depends on it
+      [npm('lone@1.0.0')]: record('lone'),
+      ...Object.fromEntries(
+        direct.map(n => [npm(`${n}@1.0.0`), record(n)]),
+      ),
+    },
+    edges: {
+      [`${root} x`]: `prod ^1 ${npm('x@1.0.0')}`,
+      [`${root} missing`]: 'prod ^1 MISSING',
+      [`${w} a1`]: `prod ^1 ${npm('a1@1.0.0')}`,
+      ...Object.fromEntries(
+        direct.flatMap(n => [
+          [`${root} ${n}`, `prod ^1 ${npm(`${n}@1.0.0`)}`],
+          [
+            `${npm(`${n}@1.0.0`)} deep`,
+            `prod ^1 ${npm('deep@1.0.0')}`,
+          ],
+        ]),
+      ),
+    },
+  } as unknown as LockfileData
+  const result = diff(t.testdir(), base, head)
+  t.strictSame(
+    versionOf(result, 'deep', '1.0.0').via,
+    { name: 'a1', version: '1.0.0', edit: true, more: 3 },
+    'the lowest name of four, and three more',
+  )
+  t.strictSame(
+    paths(result, versionOf(result, 'a1', '1.0.0').direct?.head),
+    ['.', 'w'],
+  )
+  t.strictSame(
+    result.dependencies.map(d => [d.name, d.brings]),
+    [
+      ['a1', { added: 1, removed: 0 }],
+      ['a2', { added: 0, removed: 0 }],
+      ['a3', { added: 0, removed: 0 }],
+      ['a4', { added: 0, removed: 0 }],
+      ['missing', { added: 0, removed: 0 }],
+    ],
+  )
+  const lone = versionOf(result, 'lone', '1.0.0')
+  t.strictSame(
+    [lone.reach, lone.direct, lone.via, lone.devOnly],
+    [undefined, undefined, undefined, undefined],
+    'nothing reaches it',
+  )
+})
+
+t.test('dev-only, and flags the edges contradict', async t => {
+  const DEV = 2
+  const OPTIONAL = 1
+  const peer = (n: number) => npm(`dup@1.0.0~peer.${n}`)
+  const base = {
+    ...empty(),
+    nodes: {
+      [npm('keep@1.0.0')]: record('keep'),
+      [npm('same@1.0.0')]: record('same', DEV),
+      [npm('was@1.0.0')]: record('was', DEV),
+      [npm('gone@1.0.0')]: record('gone', DEV),
+    },
+    edges: {
+      [`${root} keep`]: `prod ^1 ${npm('keep@1.0.0')}`,
+      [`${root} same`]: `prod ^1 ${npm('same@1.0.0')}`,
+      [`${root} was`]: `dev ^1 ${npm('was@1.0.0')}`,
+    },
+  } as unknown as LockfileData
+  const head = {
+    ...empty(),
+    nodes: {
+      // flagged dev, under a prod dependency, where it was not flagged
+      [npm('keep@1.0.0')]: record('keep', DEV),
+      // as wrong as it was
+      [npm('same@1.0.0')]: record('same', DEV),
+      // no longer dev-only
+      [npm('was@1.0.0')]: record('was', DEV),
+      // nothing reached it
+      [npm('gone@1.0.0')]: record('gone', DEV),
+      [npm('tool@1.0.0')]: record('tool', DEV),
+      [npm('both@1.0.0')]: record('both', DEV),
+      [npm('lib@1.0.0')]: record('lib', OPTIONAL),
+      [npm('opt@1.0.0')]: record('opt', OPTIONAL),
+      [peer(2)]: record('dup', DEV),
+      [peer(1)]: record('dup', DEV),
+      [peer(3)]: record('dup', DEV),
+    },
+    edges: {
+      [`${root} keep`]: `prod ^1 ${npm('keep@1.0.0')}`,
+      [`${root} same`]: `prod ^1 ${npm('same@1.0.0')}`,
+      [`${root} was`]: `prod ^1 ${npm('was@1.0.0')}`,
+      [`${root} gone`]: `prod ^1 ${npm('gone@1.0.0')}`,
+      [`${root} tool`]: `dev ^1 ${npm('tool@1.0.0')}`,
+      [`${npm('tool@1.0.0')} both`]: `prod ^1 ${npm('both@1.0.0')}`,
+      [`${root} lib`]: `prod ^1 ${npm('lib@1.0.0')}`,
+      [`${npm('lib@1.0.0')} both`]: `prod ^1 ${npm('both@1.0.0')}`,
+      [`${root} opt`]: `optional ^1 ${npm('opt@1.0.0')}`,
+      [`${npm('lib@1.0.0')} d2`]: `prod ^1 ${peer(2)}`,
+      [`${npm('keep@1.0.0')} d1`]: `prod ^1 ${peer(1)}`,
+      [`${npm('same@1.0.0')} d3`]: `prod ^1 ${peer(3)}`,
+    },
+  } as unknown as LockfileData
+  const result = diff(t.testdir(), base, head)
+  t.strictSame(versionOf(result, 'tool', '1.0.0').devOnly, {
+    head: true,
+  })
+  t.equal(
+    versionOf(result, 'both', '1.0.0').devOnly,
+    undefined,
+    'under a prod dependency too',
+  )
+  t.strictSame(versionOf(result, 'opt', '1.0.0').optionalOnly, {
+    head: true,
+  })
+  const flag = (
+    name: string,
+    found: 'dev' | 'optional',
+    id = npm(`${name}@1.0.0`),
+  ) => ({
+    side: 'head',
+    id,
+    package: { name, version: '1.0.0' },
+    kind: 'flag',
+    found,
+  })
+  t.strictSame(
+    result.inconsistencies,
+    [
+      flag('both', 'dev'),
+      flag('dup', 'dev', peer(1)),
+      flag('keep', 'dev'),
+      flag('lib', 'optional'),
+      flag('was', 'dev'),
+    ],
+    'once per package and flag, not for a flag that did not change',
+  )
+
+  // chalk moved to devDependencies, with all it brings in
+  const dev = diff(
+    t.testdir(),
+    fixture('prod-to-dev/before.json'),
+    fixture('prod-to-dev/after.json'),
+  )
+  t.strictSame(dev.inconsistencies, [])
 })

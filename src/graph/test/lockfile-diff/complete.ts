@@ -893,14 +893,16 @@ t.test(
       target: { name: 'b', version: '1.0.0' },
     })
     const c = { name: 'c', version: '1.0.0' }
+    const brings = { added: 0, removed: 0 }
     const result: Pick<LockfileDiff, 'dependencies' | 'packages'> = {
       dependencies: [
-        { name: 'added', to: toB('^1'), importers: 0 },
+        { name: 'added', to: toB('^1'), importers: 0, brings },
         {
           name: 'dep',
           from: toB('^1'),
           to: toB('^1.1'),
           importers: 0,
+          brings,
         },
         // another importer's edit
         {
@@ -908,6 +910,7 @@ t.test(
           from: toB('^1'),
           to: toB('^2'),
           importers: 1,
+          brings,
         },
         // not what the record says
         {
@@ -915,6 +918,7 @@ t.test(
           from: toB('^1'),
           to: toB('^4'),
           importers: 0,
+          brings,
         },
       ],
       packages: [
