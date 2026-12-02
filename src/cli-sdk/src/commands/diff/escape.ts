@@ -52,8 +52,8 @@ export const escapeUntrusted = (value: string): string =>
  * `JSON.stringify` with the same characters written as JSON escapes:
  * a parser reads the same values, and the text is as safe to print.
  */
-export const jsonUntrusted = (value: unknown, indent = 2): string =>
-  JSON.stringify(value, null, indent).replace(unsafeInJSON, ch =>
+export const jsonUntrusted = (value: unknown): string =>
+  JSON.stringify(value, null, 2).replace(unsafeInJSON, ch =>
     ch
       .split('')
       .map(unit => `\\u${hex(unit.charCodeAt(0)).padStart(4, '0')}`)
