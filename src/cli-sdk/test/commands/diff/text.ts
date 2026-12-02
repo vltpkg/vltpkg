@@ -1,6 +1,11 @@
 import { joinDepIDTuple } from '@vltpkg/dep-id'
-import { lockfile, lockfileDiff } from '@vltpkg/graph'
+import {
+  lockfile,
+  lockfileDiff,
+  narrowLockfileDiff,
+} from '@vltpkg/graph'
 import type {
+  Graph,
   LockfileData,
   LockfileDiff,
   LockfileDiffTypes,
@@ -692,4 +697,122 @@ t.test('colour', async t => {
 
 t.test('code-unit order', async t => {
   t.strictSame(['b', 'a', 'B', 'a'].sort(cmp), ['B', 'a', 'a', 'b'])
+})
+
+t.test('under a filter', async t => {
+  const load = (base: string, head: string) => {
+    const side = (path: string) => {
+      const data = read(path)
+      return {
+        data,
+        graph: lockfile.loadStandalone(data, {
+          projectRoot: fixtures,
+        }),
+      }
+    }
+    const b = side(base)
+    const h = side(head)
+    return {
+      diff: lockfileDiff(b, h, {
+        base: file(base),
+        head: file(head),
+      }),
+      graphs: { base: b.graph, head: h.graph },
+    }
+  }
+  const showcase = load(
+    'vltpkg-f9956d13/before.json',
+    'vltpkg-f9956d13/after.json',
+  )
+  // what a filter selecting the packages of these names keeps
+  const narrowed = (
+    names: string[],
+    filter: { scope?: string; target?: string } = { target: '#x' },
+    { diff, graphs } = showcase,
+  ) => {
+    const pick = (g: Graph) =>
+      new Set(
+        [...g.nodes.values()]
+          .filter(n => names.includes(n.name))
+          .map(n => n.id),
+      )
+    return narrowLockfileDiff(diff, graphs, {
+      ...filter,
+      selected: { base: pick(graphs.base), head: pick(graphs.head) },
+    })
+  }
+  const header = (d: LockfileDiff) => lockfileDiffDocument(d).header
+
+  t.matchSnapshot(
+    [
+      { scope: ':workspace#docs' },
+      { target: '#yargs' },
+      { scope: ':root', target: ':prod' },
+      { target: '#\u{202e}yargs' },
+    ]
+      .map(f => header(narrowed(['yargs'], f))[0])
+      .join('\n'),
+    'line 1 names the filter',
+  )
+  t.matchSnapshot(
+    header(narrowed(['yargs']))
+      .slice(1)
+      .join('\n'),
+    'lines 2 and 3, something kept',
+  )
+  t.matchSnapshot(
+    header(narrowed([])).slice(1).join('\n'),
+    'lines 2 and 3, nothing kept',
+  )
+
+  // line 3 counts records: what it says of the package entries is cut
+  const variants = load(
+    'peer-variants-regrouped/before.json',
+    'peer-variants-regrouped/after.json',
+  )
+  const every = narrowed(
+    [...variants.graphs.head.nodes.values()].map(n => n.name),
+    { target: '*' },
+    variants,
+  )
+  t.equal(every.packages.length, variants.diff.packages.length)
+  t.equal(
+    header(every)[2],
+    '8 → 12 lockfile entries, 4 workspaces',
+    'no peer variant counts',
+  )
+  t.equal(
+    header({
+      ...every,
+      totals: { ...every.totals, changed: every.totals.changed + 3 },
+    })[2],
+    '8 → 12 lockfile entries, 4 workspaces',
+    'no split of changed',
+  )
+
+  const inFull = (d: LockfileDiff, graphs?: typeof showcase.graphs) =>
+    lockfileDiffDocument(d, { graphs }).sections.find(
+      s => s.title === 'In full',
+    )?.rows.length
+  const { graphs } = showcase
+  const names = showcase.diff.packages.map(p => p.name)
+  t.matchSnapshot(
+    lockfileDiffText(narrowed(['yargs'], { target: '#yargs' }), {
+      graphs,
+    }),
+    'one package kept prints in full',
+  )
+  const five = narrowed(names.slice(0, 5))
+  t.equal(five.packages.length, 5)
+  t.equal(inFull(five, graphs), 5)
+  const six = narrowed(names.slice(0, 6))
+  t.equal(six.packages.length, 6)
+  t.equal(inFull(six, graphs), undefined, 'six are too many')
+  t.equal(inFull(five), undefined, 'routes need the graphs')
+  t.equal(inFull(narrowed([]), graphs), undefined, 'nothing kept')
+  t.equal(
+    inFull(showcase.diff, graphs),
+    undefined,
+    'only under a filter',
+  )
 })
