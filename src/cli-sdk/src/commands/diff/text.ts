@@ -149,7 +149,15 @@ const push = <T>(map: Map<string, T[]>, key: string, value: T) => {
 
 const checkFirst = (diff: LockfileDiff, all: boolean) => {
   const rows: TextRow[] = []
-  const row = (text: string) => rows.push({ cells: [text] })
+  // a text prints once: the peer variants of a version share it
+  const seen = new Set<string>()
+  const add = (r: TextRow) => {
+    const text = r.cells.join('  ')
+    if (seen.has(text)) return
+    seen.add(text)
+    rows.push(r)
+  }
+  const row = (text: string) => add({ cells: [text] })
   // names the members of a group, or folds them when there are more
   // than `inline`
   const group = (
@@ -181,7 +189,7 @@ const checkFirst = (diff: LockfileDiff, all: boolean) => {
       continue
     }
     const id = record.slice(record.indexOf(' ') + 1)
-    rows.push(
+    add(
       group(
         `unclassified ${esc(record)}  ${list.length} differences`,
         list.map(
@@ -238,25 +246,27 @@ const checkFirst = (diff: LockfileDiff, all: boolean) => {
       c.change === 'added' ? `added ${value(to)}`
       : c.change === 'removed' ? `removed (was ${value(from)})`
       : `${value(from)} → ${value(to)}`
-    const shared = SHARED.has(c.field)
-    if (!shared && c.change === 'changed') {
-      // the values are each record's own: one row per record
+    if (c.field === 'integrity' && c.change === 'changed') {
+      // one row per package
       for (const m of c.members) {
         if (replaced.has(keyOf(m))) continue
-        const what =
-          c.field === 'integrity' ? 'integrity replaced' : words
-        row(`${refText(m)}  ${what}  ${change(m)}`)
+        row(`${refText(m)}  integrity replaced  ${change(m)}`)
       }
       continue
     }
-    const integrity = c.members.flatMap(m => {
-      const r = c.field === 'format' && replaced.get(keyOf(m))
-      return r ?
-          [
-            `${refText(r)}  integrity ${esc(String(r.from))} → ${esc(String(r.to))}`,
-          ]
-        : []
-    })
+    const shared = SHARED.has(c.field)
+    const integrity = [
+      ...new Set(
+        c.members.flatMap(m => {
+          const r = c.field === 'format' && replaced.get(keyOf(m))
+          return r ?
+              [
+                `${refText(r)}  integrity ${esc(String(r.from))} → ${esc(String(r.to))}`,
+              ]
+            : []
+        }),
+      ),
+    ]
     const tail = integrity.length ? ', integrity differs with it' : ''
     // one row per before and after value; integrity added or removed
     // groups in bulk
@@ -271,22 +281,24 @@ const checkFirst = (diff: LockfileDiff, all: boolean) => {
       )
     }
     for (const [what, members] of buckets) {
-      const [first, ...more] = members
-      const said: TextRow =
-        first && !more.length ?
-          {
+      const names = [...new Set(members.map(refText))]
+      const said: TextRow[] =
+        names.length === 1 ?
+          members.map(m => ({
             cells: [
-              `${refText(first)}  ${words}  ${change(shared ? c : first)}${tail}`,
+              `${refText(m)}  ${words}  ${change(shared ? c : m)}${tail}`,
             ],
-          }
-        : group(
-            `${words}  ${what}${tail}  ` +
-              `${members.length} of ${entries} lockfile entries`,
-            members.map(refText),
-          )
-      rows.push(
-        all && integrity.length ? { ...said, sub: integrity } : said,
-      )
+          }))
+        : [
+            group(
+              `${words}  ${what}${tail}  ` +
+                `${members.length} of ${entries} lockfile entries`,
+              names,
+            ),
+          ]
+      for (const r of said) {
+        add(all && integrity.length ? { ...r, sub: integrity } : r)
+      }
     }
   }
 
@@ -329,7 +341,7 @@ const checkFirst = (diff: LockfileDiff, all: boolean) => {
     cmp(a, b),
   )) {
     const [one, ...more] = names
-    rows.push(
+    add(
       one && !more.length ?
         { cells: [`${one}  ${cause}`] }
       : group(
