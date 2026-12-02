@@ -745,6 +745,8 @@ Object {
       - png: Render the dependency graph as a PNG image and open it. (Only relevant for certain commands.)
       - count: Output the number of dependency relationships in the result set.
       - silent: Suppress all output to stdout.
+      - markdown: Compact, bounded plain Markdown for AI coding agents to read. Supported by every command; use \`json\` when the output has to be parsed.
+      - agent: Alias for \`markdown\`.
       
       If the requested view format is not supported for the current command, or if no option is provided, then it will fall back to the default.
     ),
@@ -759,6 +761,8 @@ Object {
       "count",
       "inspect",
       "silent",
+      "markdown",
+      "agent",
     ],
   },
   "workspace": Object {

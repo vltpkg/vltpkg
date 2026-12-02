@@ -27,7 +27,9 @@ import type { Test } from 'tap'
 import t from 'tap'
 import { Header } from 'tar'
 import type { LoadedConfig } from '../../src/config/index.ts'
+import { MAX_DOC } from '../../src/markdown.ts'
 import { drainer } from '../fixtures/drainer.ts'
+import { checkMarkdown } from '../fixtures/markdown-check.ts'
 
 const logged: unknown[][] = []
 const stdout = (...a: unknown[]) => logged.push(a)
@@ -55,7 +57,8 @@ const mockCommand = (t: Test, mocks: Record<string, any> = {}) =>
 t.test('cache basics', async t => {
   const { command, usage, views, CacheView } = await mockCommand(t)
 
-  t.strictSame(views, { human: CacheView })
+  t.equal(views.human, CacheView)
+  t.strictSame(Object.keys(views), ['human', 'markdown'])
   t.matchSnapshot(usage().usageMarkdown())
 
   await t.rejects(
@@ -493,6 +496,7 @@ t.test('info', async t => {
   const result = await command({
     positionals: ['info', pakukey],
     options,
+    values: {},
   } as unknown as LoadedConfig)
   t.equal(result, undefined)
   t.strictSame(logged, [[JSON.stringify(pakument, null, 2)]])
@@ -843,4 +847,153 @@ t.test('prune-store: copies stay while copied from', async t => {
     },
     'none copied from since now',
   )
+})
+
+const markdownConf = (positionals: string[], options: unknown) =>
+  ({
+    positionals,
+    options,
+    values: { view: 'markdown' },
+  }) as unknown as LoadedConfig
+
+t.test('markdown: ls and clean list the keys', async t => {
+  const track = drainer(t)
+  const dir = createCache(t)
+  const { command, views } = await mockCommand(t)
+  const options = { cache: dir }
+  Object.assign(options, {
+    packageInfo: track(new PackageInfoClient(options)),
+  })
+  const md = async (...positionals: string[]) => {
+    const conf = markdownConf(positionals, options)
+    return views.markdown(await command(conf), {}, conf) ?? ''
+  }
+
+  const ls = await md('ls')
+  t.equal(
+    ls,
+    `3 cache entries\n\n\`\`\`text\n${[headPakukey, pakukey, tgzkey].join('\n')}\n\`\`\``,
+  )
+  checkMarkdown(t, ls)
+
+  const entries = await md('ls', pakukey, '- nope')
+  t.match(
+    entries,
+    `1 cache entry\nnot found: \`- nope\`\n\n${pakukey}:\n  statusCode: 200\n  headers:\n`,
+  )
+  checkMarkdown(t, entries)
+
+  const removed = await md('clean')
+  t.equal(
+    removed,
+    `removed 2 cache entries\n\n\`\`\`text\n${headPakukey}\n${pakukey}\n\`\`\``,
+  )
+  checkMarkdown(t, removed)
+  t.equal(await md('clean'), 'removed 0 cache entries')
+  t.strictSame(logged, [], 'nothing else written')
+})
+
+t.test('markdown: info prints the body size only', async t => {
+  erred.length = 0
+  const track = drainer(t)
+  const dir = createCache(t)
+  const { command, views } = await mockCommand(t)
+  const options = { cache: dir }
+  Object.assign(options, {
+    packageInfo: track(new PackageInfoClient(options)),
+  })
+  const conf = markdownConf(['info', pakukey], options)
+  const result = await command(conf)
+  const body = JSON.stringify(pakument)
+  t.match(result, {
+    [pakukey]: { statusCode: 200, bodyBytes: body.length },
+  })
+  const out = views.markdown(result, {}, conf) ?? ''
+  t.match(out, /^1 cache entry\n\n/)
+  t.match(out, `\n  bodyBytes: ${body.length}`)
+  t.notMatch(out, 'dist-tags')
+  checkMarkdown(t, out)
+
+  const missing = markdownConf(['info', 'nope'], options)
+  t.equal(
+    views.markdown(await command(missing), {}, missing),
+    '0 cache entries\nnot found: nope',
+  )
+  t.strictSame(logged, [], 'nothing on stdout')
+  t.strictSame(erred, [], 'nothing on stderr')
+})
+
+t.test('markdown: store results and no result', async t => {
+  const { views } = await mockCommand(t)
+  const conf = markdownConf(['verify'], {})
+  t.equal(
+    views.markdown(
+      { checked: 2, removed: { 'a@1.0.0': 'no cached tarball' } },
+      {},
+      conf,
+    ),
+    'checked: 2\nremoved:\n  a@1.0.0: no cached tarball',
+  )
+  t.equal(
+    views.markdown(
+      { checked: 0, removed: {}, missing: ['b@1'] },
+      {},
+      conf,
+    ),
+    'checked: 0\nremoved: {}\nmissing:\n  b@1',
+  )
+  t.equal(views.markdown(undefined, {}, conf), undefined)
+})
+
+t.test('markdown: a listing over the budget', async t => {
+  const track = drainer(t)
+  const keys = Array.from(
+    { length: 300 },
+    (_, i) =>
+      `https://registry.npmjs.org/package-${i}/-/package-${i}-1.0.0.tgz`,
+  )
+  const files: Record<string, Buffer | string> = {}
+  for (const key of keys) {
+    const hash = createHash('sha512').update(key).digest('hex')
+    const entry = new CacheEntry(200, [
+      Buffer.from('content-type'),
+      Buffer.from('application/octet-stream'),
+    ])
+    entry.addBody(Buffer.from(key))
+    files[hash] = entry.encode()
+    files[`${hash}.key`] = key
+  }
+  const dir = t.testdir({ 'registry-client': files })
+  const { command, views, CacheView } = await mockCommand(t)
+  const options = { cache: dir }
+  Object.assign(options, {
+    packageInfo: track(new PackageInfoClient(options)),
+  })
+  const conf = markdownConf(['ls'], options)
+  const out = views.markdown(await command(conf), {}, conf) ?? ''
+  t.ok(out.length <= MAX_DOC, 'within the budget')
+  checkMarkdown(t, out, { cut: true })
+  const [first, note = ''] = out.split('\n')
+  t.equal(first, '300 cache entries')
+  const [, shown, rest] =
+    /^truncated: (\d+) of 300 keys; `([^`]+)` prints every key$/.exec(
+      note,
+    ) ?? []
+  t.ok(Number(shown) > 100 && Number(shown) < 300, 'a cut')
+
+  // the command it names prints every key
+  t.equal(rest, 'vlt cache ls --view=human')
+  const human = {
+    positionals: ['ls'],
+    options,
+    values: { view: 'human' },
+  } as unknown as LoadedConfig
+  new CacheView({}, human)
+  await command(human)
+  t.strictSame(
+    logged.map(([k]) => k).sort(),
+    [...keys].sort(),
+    'every key',
+  )
+  logged.length = 0
 })

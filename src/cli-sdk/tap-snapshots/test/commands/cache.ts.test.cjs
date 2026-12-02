@@ -267,6 +267,22 @@ Array [
 ]
 `
 
+exports[`test/commands/cache.ts > TAP > logged by markdown: a listing over the budget 1`] = `
+Array []
+`
+
+exports[`test/commands/cache.ts > TAP > logged by markdown: info prints the body size only 1`] = `
+Array []
+`
+
+exports[`test/commands/cache.ts > TAP > logged by markdown: ls and clean list the keys 1`] = `
+Array []
+`
+
+exports[`test/commands/cache.ts > TAP > logged by markdown: store results and no result 1`] = `
+Array []
+`
+
 exports[`test/commands/cache.ts > TAP > logged by prune-store 1`] = `
 Array [
   Array [

@@ -2,6 +2,7 @@ import type { Token } from '@vltpkg/registry-client'
 import t from 'tap'
 import type { LoadedConfig } from '../../src/config/index.ts'
 import type { TokenInfo } from '../../src/commands/token.ts'
+import { checkMarkdown } from '../fixtures/markdown-check.ts'
 
 const mockRegistryClient = {
   normalizeRegistryKey(url: string) {
@@ -760,5 +761,58 @@ t.test('views', async t => {
   t.test('json view returns undefined for void', async t => {
     const output = views.json(undefined)
     t.equal(output, undefined)
+  })
+
+  t.test('markdown view masks token values', async t => {
+    const local = 'Bearer npm_LOCALSECRET0123456789abcdef'
+    const remote = 'npm_REMOTESECRET0123456789abcdef'
+    const output =
+      views.markdown({
+        identity: '',
+        registries: [
+          {
+            registry: 'https://registry.npmjs.org/',
+            alias: 'default',
+            localToken: local,
+            tokens: [
+              {
+                key: 'abc123',
+                token: remote,
+                created: '2025-06-15T10:30:00.000Z',
+                readonly: false,
+              },
+              {
+                key: 'def456',
+                token: '',
+                created: '2025-01-20T08:00:00.000Z',
+                readonly: true,
+              },
+            ],
+          },
+          { registry: 'https://custom.registry.io/', tokens: [] },
+        ],
+      }) ?? ''
+    t.equal(
+      output,
+      [
+        'identity: ""',
+        'registries:',
+        '  - registry: https://registry.npmjs.org/',
+        '    alias: default',
+        '    localToken: `npm_LOCA…`',
+        '    tokens:',
+        '      |key|token|created|readonly|',
+        '      |---|---|---|---|',
+        '      |abc123|npm_REMO…|2025-06-15T10:30:00.000Z|false|',
+        '      |def456|""|2025-01-20T08:00:00.000Z|true|',
+        '  - registry: https://custom.registry.io/',
+        '    tokens: []',
+      ].join('\n'),
+    )
+    for (const secret of [local.slice(7), remote]) {
+      t.notOk(output.includes(secret.slice(0, 9)), 'no 9th char')
+    }
+    checkMarkdown(t, output)
+    t.equal(views.markdown(undefined), undefined)
   })
 })

@@ -1,3 +1,4 @@
+import type { Test } from 'tap'
 import t from 'tap'
 
 t.intercept(process.stdout, 'isTTY', { value: false })
@@ -17,6 +18,8 @@ import type { ViewFn, ViewOptions } from '../src/view.ts'
 import * as view from '../src/view.ts'
 import * as printErr from '../src/print-err.ts'
 import * as globalState from '../src/global-state.ts'
+import { MAX_DOC } from '../src/markdown.ts'
+import { checkMarkdown } from './fixtures/markdown-check.ts'
 
 const swept: string[] = []
 
@@ -727,6 +730,95 @@ t.test('outputCommand', async t => {
     t.ok(startCalled, 'lazy view class was loaded and started')
     // self-update replaces the running files during command()
     t.strictSame(order, ['load', 'command'], 'view loaded first')
+  })
+})
+
+t.test('markdown view', async t => {
+  const conf = {
+    explicit: {},
+    values: { view: 'markdown' },
+    abort,
+  } as unknown as LoadedConfig
+  const options = {} as ViewOptions
+  const result = { a: 1 }
+  const run = async (views?: Parameters<typeof getView>[1]) =>
+    ((await getView(conf, views)) as ViewFn)(result, options, conf)
+  const human = () => 'human'
+  const markdown = () => 'own'
+  class Klass extends view.ViewClass {}
+  process.env.VLT_VIEW = 'markdown'
+
+  t.test('getView', async t => {
+    t.equal(await getView(conf, { human, markdown }), markdown)
+    t.equal(
+      await getView(conf, {
+        human,
+        markdown: view.lazyView(async () => markdown),
+      }),
+      markdown,
+    )
+    t.equal(await run(), result, 'no views: the result as is')
+    t.equal(await run({ human }), 'a: 1')
+    t.equal(await run({ human, json: () => ({ b: 2 }) }), 'b: 2')
+    t.equal(
+      await run({
+        human,
+        json: view.lazyView(async () => () => ({ c: 3 })),
+      }),
+      'c: 3',
+    )
+    t.equal(await run({ json: async () => ({ d: 4 }) }), 'd: 4')
+    t.equal(await run({ json: Klass }), 'a: 1')
+    t.equal(await run(() => ({ e: 5 })), 'e: 5')
+    t.equal(
+      await run(view.lazyView(async () => () => ({ f: 6 }))),
+      'f: 6',
+    )
+    t.equal(await getView(conf, Klass), Klass)
+    t.equal(conf.values.view, 'markdown')
+    t.equal(process.env.VLT_VIEW, 'markdown')
+  })
+
+  const print = async (t: Test, output: unknown) => {
+    const logs = t.capture(console, 'log').args
+    await outputCommand(
+      {
+        async command() {
+          return output
+        },
+        usage: () => ({ usage: () => 'usage' }) as Jack,
+        views: class extends view.ViewClass {
+          async done(r: unknown) {
+            return r
+          }
+        },
+      },
+      conf,
+    )
+    return logs().map(([s]) => String(s))
+  }
+
+  t.test('outputCommand', async t => {
+    t.strictSame(
+      await print(t, 'a\n- b'),
+      ['a\n- b'],
+      'a string as is',
+    )
+    const [obj = ''] = await print(t, { a: { b: [1, 2] } })
+    t.equal(obj, 'a:\n  b:\n    1\n    2')
+    checkMarkdown(t, obj)
+    const [dirty = ''] = await print(
+      t,
+      `\u001b[31mred\u001b[0m \u202eevil\u200b\nnext`,
+    )
+    t.equal(dirty, 'red evil\nnext')
+    checkMarkdown(t, dirty)
+    const [big = ''] = await print(t, 'x\n'.repeat(10_000))
+    t.ok(big.length <= MAX_DOC)
+    t.match(big, /^truncated: /)
+    checkMarkdown(t, big, { cut: true })
+    t.strictSame(await print(t, undefined), [])
+    t.strictSame(await print(t, ''), [])
   })
 })
 

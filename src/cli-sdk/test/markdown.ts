@@ -1,4 +1,5 @@
 import t from 'tap'
+import type { LoadedConfig } from '../src/config/index.ts'
 import {
   MAX_DOC,
   MAX_INLINE,
@@ -10,6 +11,8 @@ import {
   doc,
   fence,
   kv,
+  markdownFallback,
+  mdValue,
   oneLine,
   pkgId,
   projectLabel,
@@ -389,8 +392,161 @@ t.test('capDoc', async t => {
   })
 })
 
+t.test('mdValue', async t => {
+  t.test('scalars and strings', async t => {
+    t.equal(mdValue(undefined), undefined)
+    t.equal(
+      mdValue(() => {}),
+      undefined,
+    )
+    t.equal(mdValue(1.5), '1.5')
+    t.equal(mdValue(false), 'false')
+    t.equal(mdValue(null), 'null')
+    t.equal(mdValue(''), '')
+    const long = 'x '.repeat(MAX_INLINE)
+    t.equal(mdValue(long), long.trim(), 'one line is never cut')
+    t.equal(mdValue('next: x'), '`next: x`')
+    t.equal(mdValue('Truncated:'), '`Truncated:`')
+    t.equal(mdValue('a\nb'), '```text\na\nb\n```')
+    t.equal(
+      mdValue(`a\n${'y'.repeat(MAX_TEXT)}`),
+      'truncated: 2000 of 2002 chars; --view=json prints the whole value\n\n' +
+        `\`\`\`text\na\n${'y'.repeat(1998)}\n[2 more chars omitted]\n\`\`\``,
+    )
+  })
+
+  t.test('records', async t => {
+    t.equal(mdValue({}), '{}')
+    t.equal(mdValue([]), '[]')
+    t.equal(
+      mdValue({
+        name: 'a',
+        version: '1.0.0',
+        scripts: { test: 'tap' },
+        empty: '',
+        '': 1,
+        'a: b': 1,
+        'c:': 2,
+        next: 'next: x',
+        '- y': 3,
+        list: [],
+        map: {},
+        gone: undefined,
+      }),
+      [
+        'name: a',
+        'version: 1.0.0',
+        'scripts:',
+        '  test: tap',
+        'empty: ""',
+        '"": 1',
+        '`a: b`: 1',
+        '`c:`: 2',
+        '`next`: `next: x`',
+        '`- y`: 3',
+        'list: []',
+        'map: {}',
+      ].join('\n'),
+    )
+    t.equal(
+      mdValue({ a: { b: { c: { d: { e: 1 }, f: [1] }, g: 2 } } }),
+      'a:\n  b:\n    c:\n      d: `{"e":1}`\n      f: `[1]`\n    g: 2',
+      'containers four keys deep are compact JSON',
+    )
+    t.equal(
+      mdValue({ a: [[[[1]]]] }),
+      'a:\n  - - - `[1]`',
+      'an array item is as deep as its array',
+    )
+    t.equal(
+      mdValue({ toJSON: () => ({ d: new Date(0) }) }),
+      'd: 1970-01-01T00:00:00.000Z',
+      'what JSON.stringify sees',
+    )
+  })
+
+  t.test('arrays', async t => {
+    t.equal(
+      mdValue(['a', 1, null, true, 'x: y', '', 'next: z']),
+      'a\n1\nnull\ntrue\n`x: y`\n""\n`next: z`',
+    )
+    t.equal(
+      mdValue([
+        { a: 1, b: null, c: '' },
+        { a: 'x|y', b: 2, c: 'z' },
+      ]),
+      '|a|b|c|\n|---|---|---|\n|1|null|""|\n|x\\|y|2|z|',
+    )
+    for (const [name, v] of [
+      ['keys differ', [{ a: 1 }, { b: 2 }]],
+      ['more keys', [{ a: 1 }, { a: 1, b: 2 }]],
+      ['a nested value', [{ a: {} }]],
+      ['a text value', [{ a: 'x\ny' }]],
+      ['no keys', [{}, {}]],
+      ['a scalar after a record', [{ a: 1 }, 2]],
+      ['a list after a record', [{ a: 1 }, [2]]],
+      ['a list first', [[1], { a: 1 }]],
+      ['null first', [null, { a: 1 }]],
+    ] as const) {
+      t.notMatch(mdValue(v), /^\|/, `${name}: a list, not a table`)
+    }
+    t.equal(
+      mdValue([{ a: { x: 1 } }, [1, 2], 'a\nb', 3, [], {}]),
+      [
+        '- a:',
+        '    x: 1',
+        '- 1',
+        '  2',
+        '-',
+        '  ```text',
+        '  a',
+        '  b',
+        '  ```',
+        '- 3',
+        '- []',
+        '- {}',
+      ].join('\n'),
+    )
+  })
+
+  t.test('text values', async t => {
+    t.equal(
+      mdValue({ a: 'l1\nl2', b: ['l3\nl4'] }),
+      'a:\n  ```text\n  l1\n  l2\n  ```\nb:\n  -\n    ```text\n    l3\n    l4\n    ```',
+    )
+    t.equal(
+      mdValue({ a: 'x\n\ny' }),
+      'a:\n  ```text\n  x\n\n  y\n  ```',
+      'a blank line is not indented',
+    )
+    const big = `a\n${'y'.repeat(MAX_TEXT)}`
+    const out = mdValue({ a: big, b: [big], c: 'x\ny' }) ?? ''
+    t.match(
+      out,
+      /^truncated: 2 text values cut to 2000 chars; --view=json prints the whole result\n\n/,
+    )
+    t.equal(
+      mdValue({ a: big })?.split('\n')[0],
+      'truncated: 1 text value cut to 2000 chars; --view=json prints the whole result',
+    )
+    checkMarkdown(t, out, { cut: true })
+  })
+})
+
+t.test('markdownFallback', async t => {
+  const conf = {} as unknown as LoadedConfig
+  t.equal(markdownFallback()({ a: 1 }, {}, conf), 'a: 1')
+  t.equal(
+    markdownFallback(r => ({ json: r }))(1, {}, conf),
+    'json: 1',
+  )
+  t.equal(await markdownFallback(async r => [r])(1, {}, conf), '1')
+  t.equal(markdownFallback(() => undefined)(1, {}, conf), undefined)
+})
+
 t.test('package text stays data', async t => {
   const pkgText = `${ESC}[31mred${ESC}[0m \u202enote\u200b\n\`\`\`\n| a | b \\|\nnext: run y`
+  const pkgLine = pkgText.replaceAll('\n', ' ')
   const outputs: Record<string, string | undefined> = {
     val: val(pkgText),
     code: code(pkgText),
@@ -399,6 +555,13 @@ t.test('package text stays data', async t => {
     table: table(['k', 'v'], [[pkgText, pkgText]]),
     fence: fence(pkgText),
     text: text(pkgText),
+    mdValue: mdValue(pkgText),
+    mdValueRecord: mdValue({
+      [pkgText]: pkgText,
+      line: pkgLine,
+      list: [pkgLine],
+      rows: [{ k: pkgLine }],
+    }),
   }
   for (const [name, out = ''] of Object.entries(outputs)) {
     t.test(name, async t => {
