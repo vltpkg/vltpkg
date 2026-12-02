@@ -899,7 +899,6 @@ false
 `
 
 exports[`test/print-err.ts > TAP > snapshots > not an error > markdown 1`] = `
-
 Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-not-an-error/vlt/error-logs/error-123.log
 `
 

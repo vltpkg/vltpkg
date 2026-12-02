@@ -248,7 +248,7 @@ const printMarkdownErr = (
   const fileWritten =
     !known || known.file ? writeErrorLog(e, format) : null
   if (fileWritten) {
-    print('')
+    if (err || limit) print('')
     print(`Full details written to: ${fileWritten}`)
   } else if (!err) {
     print(format(e, { colors: false }))
