@@ -48,6 +48,11 @@ t.test('urls', async t => {
     'https://h1.example/x,https://***@h2.example/y',
     'a url right after another',
   )
+  t.equal(
+    redactResult('npm:foo@https://u:p^a"ss@h.example/x.tgz'),
+    'npm:foo@https://***@h.example/x.tgz',
+    'a password with characters that end a url',
+  )
 })
 
 t.test('ids', async t => {
@@ -95,6 +100,13 @@ t.test('ids', async t => {
       'https://***@h.example/x.tgz',
     ])}/node_modules/x`,
     'inside a path',
+  )
+  t.equal(
+    redactResult(
+      joinDepIDTuple(['remote', 'https://u:p^a"ss@h.example/x.tgz']),
+    ),
+    joinDepIDTuple(['remote', 'https://***@h.example/x.tgz']),
+    'a password with characters that end a url',
   )
 })
 
