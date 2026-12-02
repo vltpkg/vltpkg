@@ -237,6 +237,18 @@ t.test('rows', async t => {
       'foo  ms 2.1.3 → mri 1.2.0  prod, spec npm:ms@2.1.3 → npm:mri@1.2.0  root',
     ],
   )
+  has(
+    edited(
+      'npm-alias/alias-added.json',
+      'npm-alias/alias-retargeted.json',
+      (_, nodes) => {
+        nodes['~npm~mri@1.2.0']![8] = { mri: 'bin.js' }
+      },
+    ),
+    [
+      'foo  ms 2.1.3 → mri 1.2.0  prod, spec npm:ms@2.1.3 → npm:mri@1.2.0  root  adds bin mri',
+    ],
+  )
   has(tagMoved(), [
     'abbrev (git github:npm/abbrev-js) 1f98768 → 7dad0ef  other commit, prod, spec github:npm/abbrev-js#v4.0.0 → github:npm/abbrev-js#v5.0.0  root',
   ])

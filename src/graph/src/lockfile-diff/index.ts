@@ -208,8 +208,11 @@ const devOnlyOf = (reached: { base: Reached; head: Reached }) => {
   }
   const head = versions(reached.head)
   const devOnly: { base?: PackageRef[]; head?: PackageRef[] } = {}
-  for (const [k, b] of [...versions(reached.base)].sort(([x], [y]) =>
-    byCodeUnit(x, y),
+  for (const [k, b] of [...versions(reached.base)].sort(
+    ([, { ref: x }], [, { ref: y }]) =>
+      byCodeUnit(x.kind ?? '', y.kind ?? '') ||
+      byCodeUnit(x.name, y.name) ||
+      byCodeUnit(x.version, y.version),
   )) {
     const h = head.get(k)
     if (h && h.prod !== b.prod) {
