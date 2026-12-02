@@ -343,7 +343,6 @@ t.test('workspaces added, moved and removed', async t => {
       {
         change: 'added',
         path: 'packages/c',
-        name: 'c',
         slots: [mri],
       },
     ],
@@ -361,7 +360,6 @@ t.test('workspaces added, moved and removed', async t => {
       from: 'packages/c',
       to: 'libs/c',
       inferred: true,
-      name: 'c',
       slots: [mri],
     },
   ])
@@ -372,7 +370,7 @@ t.test('workspaces added, moved and removed', async t => {
       fixture('workspaces/ws-moved.json'),
       fixture('workspaces/ws-removed.json'),
     ).workspaces,
-    [{ change: 'removed', path: 'libs/c', name: 'c', slots: [mri] }],
+    [{ change: 'removed', path: 'libs/c', slots: [mri] }],
   )
   // packages/e added, with two dependencies that were already locked:
   // no package came with it

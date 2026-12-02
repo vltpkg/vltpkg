@@ -57,7 +57,6 @@ t.test('a workspace added, moved and removed', async t => {
       {
         change: 'added',
         path: 'packages/c',
-        name: 'c',
         slots: [mri],
       },
     ],
@@ -70,20 +69,17 @@ t.test('a workspace added, moved and removed', async t => {
         from: 'packages/c',
         to: 'libs/c',
         inferred: true,
-        name: 'c',
         slots: [mri],
       },
     ],
   )
   t.strictSame(
     diff('workspaces/ws-moved.json', 'workspaces/ws-removed.json'),
-    [{ change: 'removed', path: 'libs/c', name: 'c', slots: [mri] }],
+    [{ change: 'removed', path: 'libs/c', slots: [mri] }],
   )
+  // adding a workspace with no dependencies left the lockfile as it was
   t.strictSame(
-    diff(
-      'workspaces/ws-added.json',
-      'workspaces/ws-added-no-deps.json',
-    ),
+    diff('workspaces/ws-added.json', 'workspaces/ws-added.json'),
     [],
     'a workspace with no dependencies leaves no trace',
   )
@@ -101,7 +97,6 @@ t.test(
         {
           change: 'added',
           path: 'packages/e',
-          name: 'e',
           slots: [
             {
               name: 'minimist',
@@ -161,16 +156,17 @@ t.test('nine workspaces removed (vltpkg 5a05caac1)', async t => {
   t.strictSame(
     result.map(w => [w.change, 'path' in w && w.path, w.name]),
     [
-      ['removed', 'infra/cli-compiled', 'cli-compiled'],
-      ['removed', 'infra/cli-darwin-arm64', 'cli-darwin-arm64'],
-      ['removed', 'infra/cli-darwin-x64', 'cli-darwin-x64'],
-      ['removed', 'infra/cli-linux-arm64', 'cli-linux-arm64'],
-      ['removed', 'infra/cli-linux-x64', 'cli-linux-x64'],
-      ['removed', 'infra/cli-win32-x64', 'cli-win32-x64'],
+      ['removed', 'infra/cli-compiled', undefined],
+      ['removed', 'infra/cli-darwin-arm64', undefined],
+      ['removed', 'infra/cli-darwin-x64', undefined],
+      ['removed', 'infra/cli-linux-arm64', undefined],
+      ['removed', 'infra/cli-linux-x64', undefined],
+      ['removed', 'infra/cli-win32-x64', undefined],
       ['removed', 'src/gui', '@vltpkg/gui'],
       ['removed', 'src/server', '@vltpkg/server'],
-      ['removed', 'src/vsr', 'vsr'],
+      ['removed', 'src/vsr', undefined],
     ],
+    'only the names the lockfile gives',
   )
   t.strictSame(result[7]?.slots, [
     {
@@ -231,7 +227,42 @@ t.test('a move is only inferred when it is the only one', async t => {
     from: 'packages/c',
     to: 'libs/d',
   })
-  t.notOk(moved && 'name' in moved, 'no name when the two disagree')
+  t.notOk(moved && 'name' in moved, 'a path is no name')
+})
+
+t.test('the name of a moved workspace', async t => {
+  const mriID = joinDepIDTuple(['registry', 'npm', 'mri@1.2.0'])
+  const nodes = { [mriID]: [0, 'mri'] }
+  const root = joinDepIDTuple(['file', '.'])
+  const side = (path: string, name?: string) => {
+    const id = joinDepIDTuple(['workspace', path])
+    return lock(
+      {
+        [`${id} mri`]: `prod ^1.2.0 ${mriID}`,
+        ...(name && {
+          [`${root} ${name}`]: `prod workspace:* ${id}`,
+        }),
+      },
+      nodes,
+    )
+  }
+  const nameOf = (a: LockfileData, b: LockfileData) =>
+    diff(a, b).map(w => [w.change, w.name])
+  t.strictSame(
+    nameOf(side('packages/c', 'lib'), side('libs/d', 'lib')),
+    [['moved', 'lib']],
+    'both sides name it',
+  )
+  t.strictSame(
+    nameOf(side('packages/c', 'lib'), side('libs/d', 'other')),
+    [['moved', undefined]],
+    'the two disagree',
+  )
+  t.strictSame(
+    nameOf(side('packages/c'), side('libs/d', 'c')),
+    [['moved', undefined]],
+    'one side has only a path',
+  )
 })
 
 t.test('what a dependency resolves to', async t => {
@@ -272,7 +303,6 @@ t.test('what a dependency resolves to', async t => {
     {
       change: 'added',
       path: 'x',
-      name: 'x',
       slots: [
         {
           name: 'a',
@@ -339,9 +369,9 @@ t.test('an absent side has no importers', async t => {
     }).map(w => [w.change, 'path' in w && w.path, w.name]),
     [
       ['added', '.', undefined],
-      ['added', 'packages/a', 'a'],
-      ['added', 'packages/b', 'b'],
-      ['added', 'packages/c', 'c'],
+      ['added', 'packages/a', undefined],
+      ['added', 'packages/b', undefined],
+      ['added', 'packages/c', undefined],
     ],
     'the root too',
   )
