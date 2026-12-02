@@ -415,6 +415,56 @@ export const eq = (
   versionB: Version | string,
 ) => compare(versionA, versionB) === 0
 
+/** The release types that {@link diff} can return. */
+export type ReleaseType =
+  | 'major'
+  | 'premajor'
+  | 'minor'
+  | 'preminor'
+  | 'patch'
+  | 'prepatch'
+  | 'prerelease'
+
+/**
+ * The release type by which two versions differ, or `null` if they have
+ * equal precedence. Same results as node-semver's `diff()`: the order of
+ * the arguments does not matter and build metadata is ignored. Throws if
+ * either version is not valid.
+ */
+export const diff = (
+  versionA: Version | string,
+  versionB: Version | string,
+): ReleaseType | null => {
+  const a = parse(versionA)
+  if (!a) {
+    throw syntaxError('invalid version', { found: versionA })
+  }
+  const b = parse(versionB)
+  if (!b) {
+    throw syntaxError('invalid version', { found: versionB })
+  }
+  const comparison = a.compare(b)
+  if (comparison === 0) return null
+  const [high, low] = comparison > 0 ? [a, b] : [b, a]
+  const highHasPre = !!high.prerelease?.length
+  if (low.prerelease?.length && !highHasPre) {
+    // leaving a prerelease of x.0.0 is always a major
+    if (!low.minor && !low.patch) return 'major'
+    if (
+      low.major === high.major &&
+      low.minor === high.minor &&
+      low.patch === high.patch
+    ) {
+      return low.minor && !low.patch ? 'minor' : 'patch'
+    }
+  }
+  const prefix = highHasPre ? 'pre' : ''
+  if (a.major !== b.major) return `${prefix}major`
+  if (a.minor !== b.minor) return `${prefix}minor`
+  if (a.patch !== b.patch) return `${prefix}patch`
+  return 'prerelease'
+}
+
 /** extract the major version number, or undefined if invalid */
 export const major = (version: Version | string) =>
   parse(version)?.major
