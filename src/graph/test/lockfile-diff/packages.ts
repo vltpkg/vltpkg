@@ -131,28 +131,28 @@ t.test(
   },
 )
 
+/** each workspace's `ms` slot moves from one version to another */
+const slotMoves = (moves: [string, string, string][]) => {
+  const side = (i: 1 | 2) =>
+    lock(
+      Object.fromEntries(
+        moves.map(m => [npm(`ms@${m[i]}`), rec('ms')]),
+      ),
+      moves.map(m => [ws(m[0]), 'ms', `prod * ${npm(`ms@${m[i]}`)}`]),
+    )
+  return run(side(1), side(2))
+}
+
 t.test(
   'the pair with more slots first, each version once',
   async t => {
     // 1.0.0 -> 2.0.0 (a), 1.0.0 -> 3.0.0 (b), 1.1.0 -> 2.0.0 (c and d)
-    const moves: [string, string, string][] = [
+    const result = slotMoves([
       ['a', '1.0.0', '2.0.0'],
       ['b', '1.0.0', '3.0.0'],
       ['c', '1.1.0', '2.0.0'],
       ['d', '1.1.0', '2.0.0'],
-    ]
-    const side = (i: 1 | 2) =>
-      lock(
-        Object.fromEntries(
-          moves.map(m => [npm(`ms@${m[i]}`), rec('ms')]),
-        ),
-        moves.map(m => [
-          ws(m[0]),
-          'ms',
-          `prod * ${npm(`ms@${m[i]}`)}`,
-        ]),
-      )
-    const result = run(side(1), side(2))
+    ])
     const ms = find(result, 'ms')
     t.strictSame(
       ms.replacements?.map(r => [r.from, r.to, r.pairedBy]),
@@ -179,6 +179,15 @@ t.test(
       'a move that is not a replacement says how far it went',
     )
     t.strictSame(counts(result), { added: 0, removed: 0, changed: 2 })
+    const tie = slotMoves([
+      ['a', '1.0.0', '2.0.0'],
+      ['b', '1.0.0', '10.0.0'],
+    ])
+    t.strictSame(
+      find(tie, 'ms').replacements?.map(r => [r.from, r.to]),
+      [['1.0.0', '2.0.0']],
+      'a tie goes to the lower version, in semver order',
+    )
   },
 )
 
