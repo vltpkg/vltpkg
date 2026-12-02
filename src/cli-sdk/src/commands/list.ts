@@ -24,8 +24,10 @@ import type {
 import type { DepID } from '@vltpkg/dep-id'
 import type { NodeLike } from '@vltpkg/types'
 import { MermaidImageView } from '../mermaid-image-view.ts'
+import { graphMarkdownView } from '../markdown-graph.ts'
 import type { CommandFn, CommandUsage } from '../index.ts'
 import type { Views } from '../view.ts'
+import type { LoadedConfig } from '../config/index.ts'
 
 export const needsRegistry = 'read'
 
@@ -108,6 +110,14 @@ export const views = {
   count: (result: ListResult) => result.edges.length,
   svg: MermaidImageView,
   png: MermaidImageView,
+  // names the query only when the user gave one: package names or
+  // --target, which is what highlightSelection records
+  markdown: (result: ListResult, _, conf: LoadedConfig) =>
+    graphMarkdownView(
+      result,
+      conf,
+      result.highlightSelection ? result.queryString : undefined,
+    ),
 } as const satisfies Views<ListResult>
 
 export const command: CommandFn<ListResult> = async conf => {

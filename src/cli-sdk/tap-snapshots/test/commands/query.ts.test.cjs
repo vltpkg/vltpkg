@@ -246,6 +246,32 @@ Defaults to listing all dependencies of the project root and workspaces.
 
 `
 
+exports[`test/commands/query.ts > TAP > query > should list * in markdown format 1`] = `
+my-project@1.0.0: 3 packages and the project, 5 edges match \`*\`
+1 dependency missing, listed as (missing)
+
+\`\`\`text
+bar@1.0.0 <- my-project (^1.0.0)
+custom:baz@1.0.0 <- bar@1.0.0 (custom:baz@^1.0.0)
+  path: my-project > bar@1.0.0 > custom:baz@1.0.0
+foo@1.0.0 <- my-project (^1.0.0), custom:baz@1.0.0 (^1.0.0)
+missing (missing) <- my-project (^1.0.0)
+my-project@1.0.0 [root]
+\`\`\`
+`
+
+exports[`test/commands/query.ts > TAP > query > should list #foo in markdown format 1`] = `
+my-project@1.0.0: 1 package, 2 edges match \`#foo\`
+
+\`\`\`text
+foo@1.0.0 <- my-project (^1.0.0), custom:baz@1.0.0 (^1.0.0)
+\`\`\`
+`
+
+exports[`test/commands/query.ts > TAP > query > should list #nope in markdown format 1`] = `
+0 packages match \`#nope\`
+`
+
 exports[`test/commands/query.ts > TAP > query > should list mermaid in json format 1`] = `
 flowchart TD
 a("root:my-project")
