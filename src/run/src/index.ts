@@ -61,8 +61,11 @@ const addPaths = async (
   env: NodeJS.ProcessEnv,
   command?: string,
 ): Promise<NodeJS.ProcessEnv> => {
-  const { PATH = '' } = env
-  const PATHsplit = PATH.split(delimiter)
+  // Windows env keys are case-insensitive, and PATH is usually `Path`
+  const pathKeys = Object.keys(env).filter(k => /^path$/i.test(k))
+  const PATHsplit = pathKeys.flatMap(
+    k => env[k]?.split(delimiter) ?? [],
+  )
   const paths = new Set<string>()
 
   // anything in the PATH that already has node_modules/.bin is a thing
@@ -77,7 +80,7 @@ const addPaths = async (
     if (dirExists(dotBin)) paths.add(dotBin)
     if (p === projectRoot) break
   }
-  for (const p of PATH.split(delimiter)) {
+  for (const p of PATHsplit) {
     /* c8 ignore next - pretty rare to have an empty entry */
     if (p) paths.add(p)
   }
@@ -94,7 +97,9 @@ const addPaths = async (
     /* c8 ignore stop */
   }
 
-  env.PATH = [...paths].join(delimiter)
+  const PATH = [...paths].join(delimiter)
+  for (const k of pathKeys) env[k] = PATH
+  env.PATH = PATH
   return env
 }
 

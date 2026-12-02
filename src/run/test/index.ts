@@ -1,7 +1,7 @@
 import { promiseSpawn } from '@vltpkg/promise-spawn'
 import type { Manifest } from '@vltpkg/types'
 import EventEmitter from 'node:events'
-import { resolve } from 'node:path'
+import { delimiter, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import t from 'tap'
 import {
@@ -1484,4 +1484,40 @@ await exec({
   t.equal(result.signal, null, 'not killed')
   t.equal(result.status, 0, result.stderr)
   t.equal(result.stdout.trim(), 'AbortError')
+})
+
+t.test('keeps a Path env key when adding .bin dirs', async t => {
+  let captured: NodeJS.ProcessEnv | undefined
+  const { execFG: mockExecFG } = await t.mockImport<
+    typeof import('../src/index.ts')
+  >('../src/index.ts', {
+    'foreground-child': {
+      foregroundChild: (
+        _cmd: string,
+        _args: string[],
+        opts: { env: NodeJS.ProcessEnv },
+        cb: (code: number | null, signal: null) => void,
+      ) => {
+        captured = opts.env
+        cb(0, null)
+      },
+    },
+  })
+  const cwd = t.testdir({ node_modules: { '.bin': {} } })
+  const nodeDir = resolve('/fake/node/dir')
+  // Windows env keys are case-insensitive and usually `Path`
+  await mockExecFG({
+    arg0: 'create-x',
+    cwd,
+    projectRoot: cwd,
+    env: { PATH: undefined, Path: nodeDir },
+  })
+  const expect = [resolve(cwd, 'node_modules/.bin'), nodeDir].join(
+    delimiter,
+  )
+  const keys = Object.keys(captured ?? {}).filter(k =>
+    /^path$/i.test(k),
+  )
+  t.ok(keys.length, 'has a path key')
+  for (const k of keys) t.equal(captured?.[k], expect, k)
 })
