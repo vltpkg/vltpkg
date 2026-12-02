@@ -467,8 +467,8 @@ t.test('mdValue', async t => {
 
   t.test('arrays', async t => {
     t.equal(
-      mdValue(['a', 1, null, true, 'x: y', '', 'next: z']),
-      'a\n1\nnull\ntrue\n`x: y`\n""\n`next: z`',
+      mdValue(['a', 1, null, true, 'x: y', 'w:', '', 'next: z']),
+      'a\n1\nnull\ntrue\n`x: y`\n`w:`\n""\n`next: z`',
     )
     t.equal(
       mdValue([
@@ -491,7 +491,7 @@ t.test('mdValue', async t => {
       t.notMatch(mdValue(v), /^\|/, `${name}: a list, not a table`)
     }
     t.equal(
-      mdValue([{ a: { x: 1 } }, [1, 2], 'a\nb', 3, [], {}]),
+      mdValue([{ a: { x: 1 } }, [1, 2], 'a\nb', 3, 'x: y', [], {}]),
       [
         '- a:',
         '    x: 1',
@@ -503,6 +503,7 @@ t.test('mdValue', async t => {
         '  b',
         '  ```',
         '- 3',
+        '- `x: y`',
         '- []',
         '- {}',
       ].join('\n'),

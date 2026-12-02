@@ -996,4 +996,18 @@ t.test('markdown: a listing over the budget', async t => {
     'every key',
   )
   logged.length = 0
+
+  // removed keys can no longer be listed
+  const entry = new CacheEntry(200, []).toJSON()
+  const removed =
+    views.markdown(
+      Object.fromEntries(keys.map(k => [k, entry])),
+      {},
+      markdownConf(['clean'], {}),
+    ) ?? ''
+  t.ok(removed.length <= MAX_DOC, 'within the budget')
+  t.match(
+    removed,
+    /^removed 300 cache entries\ntruncated: \d+ of 300 keys; the others were removed too\n\n```text\n/,
+  )
 })

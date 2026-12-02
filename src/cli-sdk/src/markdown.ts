@@ -426,18 +426,12 @@ const empty = (v: Container): string | undefined =>
 const scalar = (v: Scalar): string =>
   typeof v === 'string' ? val(v, Infinity) : String(v)
 
+/** text that reads as a key on a line of its own */
+const KEY_LIKE = /:(?: |$)/
+
 const label = (k: string): string => {
   const c = clean(k)
-  if (!c) return '""'
-  return (
-      BARE.test(c) &&
-        !MARKER.test(c) &&
-        !OWN_LINE.test(c) &&
-        !c.includes(': ') &&
-        !c.endsWith(':')
-    ) ?
-      c
-    : code(c)
+  return KEY_LIKE.test(c) ? code(c) : val(c, Infinity)
 }
 
 const indent = (lines: string[]): string[] =>
@@ -486,7 +480,9 @@ const isLine = (v: Json): v is Scalar => isScalar(v) && !isText(v)
 
 /** a scalar on a line of its own, in an array */
 const item = (v: Scalar): string =>
-  typeof v === 'string' && /:\s/.test(v) ? code(v) : scalar(v)
+  typeof v === 'string' && KEY_LIKE.test(clean(v)) ?
+    code(v)
+  : scalar(v)
 
 /** the lines of a non-empty record or array */
 const block = (v: Container, depth: number, cuts: Cuts): string[] => {
@@ -530,7 +526,7 @@ const entry = (
 /** an array item at `depth` */
 const nested = (v: Json, depth: number, cuts: Cuts): string[] => {
   if (isText(v)) return textBlock(v, cuts)
-  if (isScalar(v)) return [scalar(v)]
+  if (isScalar(v)) return [item(v)]
   const short =
     empty(v) ?? (depth >= MAX_DEPTH ? code(JSON.stringify(v)) : '')
   return short ? [short] : block(v, depth, cuts)
