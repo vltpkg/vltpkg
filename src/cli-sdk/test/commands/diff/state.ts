@@ -242,6 +242,11 @@ t.test('search', async t => {
   t.strictSame(named({ return: true }, none), none, 'no hits')
 
   t.strictSame(shown(named({ escape: true }, pkg)), shown(hits))
+  t.strictSame(shown(named({ escape: true }, press('/react\r'))), {
+    name: 'search',
+    query: 'react',
+    cursor: 0,
+  })
 
   const list = press('j\rj/x')
   const back = named({ escape: true }, list)
