@@ -193,7 +193,7 @@ export const directSection = (
     }
     // the bins of a version that came or went: none when an end of the
     // row is on both sides
-    if (sign || (move && gone && fresh)) {
+    if (sign || (gone && fresh)) {
       const adds = minus(fresh?.bins, gone?.bins)
       const drops = minus(gone?.bins, fresh?.bins)
       if (adds.length)
