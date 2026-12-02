@@ -1,0 +1,16 @@
+{
+  "lockfileVersion": 1,
+  "options": {
+    "registries": {
+      "npm": "https://registry.npmjs.org/"
+    }
+  },
+  "nodes": {
+    "~npm~ansi-styles@4.3.0": [0,"ansi-styles","sha512-zbB9rCJAT1rbjiVDb2hqKFHNYLxgtk8NURxZ3IZwD3F6NtxbXZQCnnSi1Lkx+IDohdPlFp222wVALIheZJQSEg=="],
+    "~npm~chalk@4.1.2": [0,"chalk","sha512-oKnbhFyRIXpUuez8iBMmyEa4nbj4IOQyuhc/wy9kY7/WVPcwIO9VA668Pu8RkO7+0G76SLROeyw9CpQ061i4mA=="]
+  },
+  "edges": {
+    "file~_d chalk": "prod 4.1.2 ~npm~chalk@4.1.2",
+    "~npm~chalk@4.1.2 ansi-styles": "prod ^4.1.0 ~npm~ansi-styles@4.3.0"
+  }
+}

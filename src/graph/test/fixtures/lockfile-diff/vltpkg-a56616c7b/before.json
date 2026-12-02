@@ -1,0 +1,28 @@
+{
+  "lockfileVersion": 1,
+  "options": {
+    "catalog": {
+      "eslint": "^9.39.1",
+      "promise-call-limit": "^3.0.2"
+    },
+    "registry": "https://registry.npmjs.org/",
+    "registries": {
+      "npm": "https://registry.npmjs.org/"
+    }
+  },
+  "nodes": {
+    "~npm~eslint@9.39.5~peer.12f3518ce9bee39f": [2,"eslint","sha512-DgZS62aPLXKlnxILS/AYCoRvHaZeXceIzlXPkkGGzJWSow1aEk0lbTlxUSlyjC8jcaKxAdOnTDz+o1JFSBsyjw==",null,null,null,null,null,{"eslint":"bin/eslint.js"}],
+    "~npm~promise-call-limit@3.0.2": [0,"promise-call-limit","sha512-mRPQO2T1QQVw11E7+UdCJu7S61eJVWknzml9sC1heAdj1jxl0fWMBypIt9ZOcLFf8FkG995ZD7RnVk7HH72fZw=="]
+  },
+  "edges": {
+    "file~_d eslint": "dev catalog: ~npm~eslint@9.39.5~peer.12f3518ce9bee39f",
+    "file~_d @vltpkg/cli-sdk": "dev workspace:* workspace~src+cli-sdk",
+    "file~_d @vltpkg/graph": "dev workspace:* workspace~src+graph",
+    "file~_d @vltpkg/semver": "dev workspace:* workspace~src+semver",
+    "workspace~src+cli-sdk eslint": "dev catalog: ~npm~eslint@9.39.5~peer.12f3518ce9bee39f",
+    "workspace~src+cli-sdk promise-call-limit": "prod catalog: ~npm~promise-call-limit@3.0.2",
+    "workspace~src+cli-sdk @vltpkg/graph": "prod workspace:* workspace~src+graph",
+    "workspace~src+cli-sdk @vltpkg/semver": "prod workspace:* workspace~src+semver",
+    "~npm~eslint@9.39.5~peer.12f3518ce9bee39f jiti": "peerOptional * MISSING"
+  }
+}

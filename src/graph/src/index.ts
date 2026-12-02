@@ -46,16 +46,23 @@ import {
 import type { LoadOptions as LockfileLoadOptions } from './lockfile/load.ts'
 import { loadEdges } from './lockfile/load-edges.ts'
 import { loadNodes } from './lockfile/load-nodes.ts'
+import { loadStandalone } from './lockfile/load-standalone.ts'
 import { save } from './lockfile/save.ts'
 export const lockfile = {
   load: lockfileLoad,
   loadData: lockfileLoadData,
   loadEdges,
   loadNodes,
+  loadStandalone,
   save,
 }
 
 export type { ActualLoadOptions, LockfileLoadOptions }
+export type { LoadStandaloneOptions } from './lockfile/load-standalone.ts'
+export {
+  importerPath,
+  lockfileImporterIDs,
+} from './lockfile/load-standalone.ts'
 export type { SaveOptions } from './lockfile/save.ts'
 
 import { build } from './ideal/build.ts'
