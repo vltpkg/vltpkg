@@ -282,15 +282,17 @@ export const views = {
   human: (results, { colors }: ViewOptions = {}) => {
     const style = (format: 'bold' | 'yellow', s: string) =>
       colors ? styleText(format, s, { validateStream: false }) : s
-    const rel = (f: string) => relative(process.cwd(), f)
     const lines = (r: CommandResultSingle) => [
       `🔖 ${style('bold', r.name)} ${r.oldVersion} → ${style('yellow', r.newVersion)}`,
       ...(r.committed ?
-        [`📝 Committed ${r.committed.map(rel).join(', ')}`]
+        [
+          `📝 Committed ${r.committed.map(f => relative(process.cwd(), f)).join(', ')}`,
+        ]
       : []),
       ...(r.tag ? [`🏷️ Tagged ${style('bold', r.tag)}`] : []),
     ]
     if (!Array.isArray(results)) return lines(results).join('\n')
+    if (results.length === 1) return results.flatMap(lines).join('\n')
     return results
       .flatMap((r, i) => {
         const last = i === results.length - 1

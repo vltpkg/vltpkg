@@ -1362,6 +1362,28 @@ t.test('version command with recursive', async t => {
 t.test('human view with arrays', async t => {
   const cmd = await mockCommand(t)
 
+  t.test('formats a one-element array flat', async t => {
+    const results = [
+      {
+        name: 'a',
+        oldVersion: '1.0.0',
+        newVersion: '1.0.1',
+        dir: '/test/a',
+        committed: [resolve('packages', 'a', 'package.json')],
+        tag: 'a-v1.0.1',
+      },
+    ]
+
+    t.equal(
+      cmd.views.human(results),
+      [
+        '🔖 a 1.0.0 → 1.0.1',
+        `📝 Committed ${join('packages', 'a', 'package.json')}`,
+        '🏷️ Tagged a-v1.0.1',
+      ].join('\n'),
+    )
+  })
+
   t.test('formats multiple results', async t => {
     const results = [
       {
