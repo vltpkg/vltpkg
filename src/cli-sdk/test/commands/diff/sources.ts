@@ -1,3 +1,4 @@
+import { joinDepIDTuple } from '@vltpkg/dep-id'
 import { lockfile } from '@vltpkg/graph'
 import {
   closeSync,
@@ -229,7 +230,11 @@ t.test('the loader takes a side as it is', async t => {
     importerManifest,
   })
   t.equal(graph.mainImporter.name, 'root')
-  t.equal(graph.nodes.get(ws('packages/w') as never)?.name, 'w-name')
+  t.equal(
+    graph.nodes.get(joinDepIDTuple(['workspace', 'packages/w']))
+      ?.name,
+    'w-name',
+  )
 })
 
 t.test(
@@ -255,6 +260,7 @@ t.test(
       'conflict.json': `<<<<<<< ours\n{ "${secret}": 1 }\n=======\n{}\n>>>>>>> theirs\n`,
       'array.json': '[]',
       'v0.json': lock({}, {}, 0),
+      'string.json': lock({}, {}, '1'),
       'none.json': JSON.stringify({
         options: {},
         nodes: {},
@@ -329,7 +335,11 @@ t.test(
     )
     fails(
       './none.json',
-      'The lockfile of ./none.json has lockfileVersion (none): only version 1 can be compared',
+      'The lockfile of ./none.json has no lockfileVersion: only version 1 can be compared',
+    )
+    fails(
+      './string.json',
+      'The lockfile of ./string.json has a lockfileVersion that is not a number: only version 1 can be compared',
     )
     for (const arg of [
       './manifest.json',

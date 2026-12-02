@@ -151,8 +151,12 @@ const parse = (text: string, label: string): LockfileData => {
   }
   const { lockfileVersion: version, nodes } = data
   if (version !== 1) {
+    const has =
+      typeof version === 'number' ? `lockfileVersion ${version}`
+      : version === undefined ? 'no lockfileVersion'
+      : 'a lockfileVersion that is not a number'
     throw sideError(
-      `The lockfile of ${label} has lockfileVersion ${typeof version === 'number' ? version : '(none)'}: only version 1 can be compared`,
+      `The lockfile of ${label} has ${has}: only version 1 can be compared`,
     )
   }
   // only the lockfile of what is installed stores manifests (slots 5
@@ -208,11 +212,11 @@ const readManifest = (
     const file = realpathSync(resolve(top, path, 'package.json'))
     const inside = relative(top, file)
     // a link out of the project is not followed
-    if (
-      inside.startsWith(`..${sep}`) ||
-      isAbsolute(inside) ||
-      statSync(file).size > MAX_MANIFEST_BYTES
-    ) {
+    if (inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+      return undefined
+    }
+    const stats = statSync(file)
+    if (!stats.isFile() || stats.size > MAX_MANIFEST_BYTES) {
       return undefined
     }
     const { name, version } = JSON.parse(

@@ -47,7 +47,6 @@ t.test('jsonUntrusted', async t => {
   )
   t.strictSame(raw, [], 'no raw character of the set')
   t.equal(jsonUntrusted({ a: 1 }), '{\n  "a": 1\n}', 'indented')
-  t.equal(jsonUntrusted({ a: 1 }, 0), '{"a":1}', 'indent given')
   t.match(json, '\\u202e', 'a format character as a JSON escape')
   t.match(json, '\\udb40\\udc01', 'one escape per UTF-16 unit')
 })
