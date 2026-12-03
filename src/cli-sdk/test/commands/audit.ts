@@ -40,6 +40,8 @@ let graph: Graph.Graph
 const reports = new Map<DepID, PackageReportData>()
 const startCalls: SecurityArchiveRefreshOptions[] = []
 const loadCalls: Graph.ActualLoadOptions[] = []
+let modifiers:
+  Pick<Graph.GraphModifier, 'targetsImporterEdge'> | undefined
 const stderr: string[] = []
 let startError: unknown = undefined
 
@@ -55,6 +57,7 @@ const Command = await t.mockImport<
   typeof import('../../src/commands/audit.ts')
 >('../../src/commands/audit.ts', {
   '@vltpkg/graph': t.createMock(Graph, {
+    GraphModifier: { maybeLoad: () => modifiers },
     actual: {
       load: (options: Graph.ActualLoadOptions) => {
         loadCalls.push(options)
@@ -190,6 +193,79 @@ t.test('refuses a project vlt did not install', async t => {
     message: /No vlt install found/,
   })
   t.strictSame(startCalls, [], 'never reaches the feed')
+})
+
+t.test('refuses an install another client changed', async t => {
+  reset()
+  const dir = installed(t)
+  const declares = (dependencies: Record<string, string>) => {
+    graph = new Graph.Graph({
+      projectRoot: dir,
+      ...specOptions,
+      mainManifest: { ...mainManifest, dependencies },
+    })
+    place(graph.mainImporter, 'ms', [], '^2.1.3')
+  }
+  declares({ ms: '^2.1.3' })
+  t.equal(
+    (await run({ dir })).exitCode,
+    0,
+    'audits what vlt installed',
+  )
+  startCalls.length = 0
+
+  // npm switched the project to other dependencies, keeping vlt's
+  // hidden lockfile in place
+  declares({ lodash: '4.17.15' })
+  await t.rejects(run({ dir }), {
+    message:
+      'package.json does not match the installed dependencies: lodash@4.17.15 is not installed\n\n  run `vlt install` before running `vlt audit`',
+    cause: { code: 'EQUERY', path: dir },
+  })
+  declares({ ms: '^2.1.4' })
+  await t.rejects(run({ dir }), { message: /ms@\^2\.1\.4 is not/ })
+  t.strictSame(startCalls, [], 'never reaches the feed')
+
+  // optional and peer dependencies may be left out of an install
+  graph = new Graph.Graph({
+    projectRoot: dir,
+    ...specOptions,
+    mainManifest: {
+      ...mainManifest,
+      optionalDependencies: { fsevents: '^2.0.0' },
+      peerDependencies: { react: '^19.0.0' },
+    },
+  })
+  await t.resolves(run({ dir }))
+
+  // a modifier sets the spec of an edge it governs
+  declares({ ms: '^2.1.4' })
+  modifiers = { targetsImporterEdge: () => true }
+  await t.resolves(run({ dir }))
+  modifiers = undefined
+})
+
+t.test('refuses a workspace another client changed', async t => {
+  reset()
+  const dir = installed(t, {
+    'vlt.json': JSON.stringify({ workspaces: ['packages/*'] }),
+    packages: {
+      a: {
+        'package.json': JSON.stringify({
+          name: 'a',
+          version: '1.0.0',
+          dependencies: { lodash: '4.17.15' },
+        }),
+      },
+    },
+  })
+  t.chdir(dir)
+  unload()
+  const monorepo = Monorepo.load(dir)
+  graph = newGraph(dir, monorepo)
+  await t.rejects(run({ dir, monorepo }), {
+    message: /^packages\/a\/package\.json does not match/,
+  })
 })
 
 t.test('audits the installed graph', async t => {

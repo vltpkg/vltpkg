@@ -1,6 +1,7 @@
+import { posix } from 'node:path'
 import { baseDepID } from '@vltpkg/dep-id'
 import { error } from '@vltpkg/error-cause'
-import { actual, GraphModifier } from '@vltpkg/graph'
+import { actual, getDependencies, GraphModifier } from '@vltpkg/graph'
 import { Query } from '@vltpkg/query'
 import { SecurityArchive } from '@vltpkg/security-archive'
 import { Monorepo } from '@vltpkg/workspaces'
@@ -145,6 +146,44 @@ const fixLookup = (conf: LoadedConfig): FixLookup => ({
   },
 })
 
+/**
+ * Throws when an audited importer's package.json declares a dependency
+ * the installed graph does not have, or under another spec. Another
+ * client changed `node_modules` since vlt installed it, and the hidden
+ * lockfile still describes what vlt installed: auditing that would
+ * report on packages that are no longer there.
+ */
+const assertInstalledAsDeclared = (
+  conf: LoadedConfig,
+  nodes: Iterable<Node>,
+  modifiers: GraphModifier | undefined,
+): void => {
+  for (const importer of nodes) {
+    if (!importer.importer) continue
+    for (const [name, { spec, type }] of getDependencies(
+      importer,
+      conf.options,
+    )) {
+      // a modifier sets the spec of an edge it governs
+      if (modifiers?.targetsImporterEdge(importer, spec)) continue
+      const edge = importer.edgesOut.get(name)
+      // an optional or peer dependency may be left out of an install
+      if (
+        edge ?
+          edge.spec.toString() === spec.toString()
+        : type !== 'prod' && type !== 'dev'
+      ) {
+        continue
+      }
+      const where = posix.join(importer.location, 'package.json')
+      throw error(
+        `${where} does not match the installed dependencies: ${safeText(String(spec), 128)} is not installed\n\n  run \`vlt install\` before running \`vlt audit\``,
+        { code: 'EQUERY', path: conf.options.projectRoot },
+      )
+    }
+  }
+}
+
 /** The importers and everything they depend on, at any depth. */
 const reachableFrom = (importers: Node[]): Set<Node> => {
   const reached = new Set<Node>(importers)
@@ -183,10 +222,11 @@ export const command: CommandFn<AuditResult> = async conf => {
   // every workspace, and use the selection to pick the importers
   const selecting =
     'workspace' in conf.values || 'workspace-group' in conf.values
+  const modifiers = GraphModifier.maybeLoad(conf.options)
   const graph = actual.load({
     ...conf.options,
     mainManifest,
-    modifiers: GraphModifier.maybeLoad(conf.options),
+    modifiers,
     monorepo:
       selecting && monorepo ?
         Monorepo.maybeLoad(projectRoot, {
@@ -201,6 +241,7 @@ export const command: CommandFn<AuditResult> = async conf => {
     selected ?
       reachableFrom(importers)
     : new Set(graph.nodes.values())
+  assertInstalledAsDeclared(conf, nodes, modifiers)
 
   // a gate reports on current data: expired cache entries are fetched
   // again before the report, not refreshed in the background after it
