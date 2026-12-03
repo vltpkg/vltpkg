@@ -714,6 +714,8 @@ const hyperlink = (
     `\x1b]8;;${url}\x1b\\${styleText('underline', text)}\x1b]8;;\x1b\\`
   : `${text} (${url})`
 
+const advisoriesUrl = 'https://github.com/advisories/'
+
 const findingRefs = (
   finding: AuditFinding,
   colors?: boolean,
@@ -736,8 +738,9 @@ const findingRefs = (
         colors,
       ),
     )
-  } else if (finding.url) {
-    // labelled with the host it really goes to, never with an id
+  } else if (finding.url?.startsWith(advisoriesUrl)) {
+    // the feed's own link, only when it is an advisory page (after url
+    // normalization), labelled with the host it really goes to
     refs.push(
       hyperlink(new URL(finding.url).host, finding.url, colors),
     )

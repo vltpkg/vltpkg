@@ -28,12 +28,12 @@ critical  direct@1.0.0
             vulnerability: critical  CVE-2026-0001 (https://nvd.nist.gov/vuln/detail/CVE-2026-0001)  GHSA-xxjr-mmjv-4gpg (https://github.com/advisories/GHSA-xxjr-mmjv-4gpg)  CVSS 9.8  CWE-79 (https://cwe.mitre.org/data/definitions/79.html)  actively exploited
               Bad thing
               affects < 1.0.1 -- patched in 1.0.1
-            possible vulnerability (AI-flagged): medium  socket.dev (https://socket.dev/npm/package/direct)
+            possible vulnerability (AI-flagged): medium
             fix: vlt install direct@1.0.1
             via my-project > direct
 
 high      deep@1.0.0
-            vulnerability: high  CVE-2026-0002 (https://nvd.nist.gov/vuln/detail/CVE-2026-0002)
+            vulnerability: high  CVE-2026-0002 (https://nvd.nist.gov/vuln/detail/CVE-2026-0002)  github.com (https://github.com/advisories/GHSA-x)
               affects < 1.0.1 -- patched in 1.0.1
             reachable: 1.0.1 is allowed by every dependent, run \`vlt update deep\`
             via my-project > mid > deep (and 1 more path)

@@ -1023,6 +1023,7 @@ t.test('formatAuditSummary', async t => {
           [
             cve('CVE-2026-0002', {
               vulnerableVersionRange: '< 1.0.1',
+              url: 'https://github.com/advisories/GHSA-x',
             }),
           ],
         ],
@@ -1031,7 +1032,11 @@ t.test('formatAuditSummary', async t => {
           [
             alert('didYouMean', {
               severity: 'middle' as 'medium',
-              props: { lastPublish: '', alternatePackage: 'lodash' },
+              props: {
+                lastPublish: '',
+                alternatePackage: 'lodash',
+                url: 'https://github.com/advisories/../../evil-org/repo',
+              },
             }),
           ],
         ],
@@ -1059,10 +1064,11 @@ t.test('formatAuditSummary', async t => {
     )
     t.match(
       colored,
-      '\x1b]8;;https://socket.dev/npm/package/direct\x1b\\',
-      'a feed url is labelled with its host',
+      '\x1b]8;;https://github.com/advisories/GHSA-x\x1b\\',
+      'a feed advisory url is linked, labelled with its host',
     )
-    t.match(colored, 'socket.dev')
+    t.notMatch(colored, 'socket.dev', 'other feed urls are not')
+    t.notMatch(colored, 'evil-org', 'checked after normalization')
 
     const one = audit(
       graph,
