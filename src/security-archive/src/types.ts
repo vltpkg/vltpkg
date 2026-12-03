@@ -11,6 +11,16 @@ export type SecurityArchiveRefreshOptions = {
    * security archive should have.
    */
   nodes: NodeLike[]
+  /**
+   * What to do with cached entries whose ttl has expired.
+   *
+   * - `background` (default): use them, and refresh them in a detached
+   *   process so the command does not wait for the network.
+   * - `blocking`: fetch them again before returning. Entries that could
+   *   not be refreshed are left out of the archive, so the caller sees
+   *   them as packages without security data.
+   */
+  revalidate?: 'background' | 'blocking'
 }
 
 /**

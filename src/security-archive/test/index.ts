@@ -822,6 +822,111 @@ ${JSON.stringify(englishDaysReport)}
     db.close()
   })
 
+  await t.test('blocking revalidation', async t => {
+    const warn = t.capture(console, 'warn').args
+    const dir = t.testdir()
+    const path = resolve(dir, 'blocking-revalidate.db')
+    const graph = getSimpleReportGraph()
+    const nodes = [...graph.nodes.values()]
+    const fooId = joinDepIDTuple([
+      'registry',
+      'npm',
+      '@ruyadorno/foo@1.0.0',
+    ])
+    const englishDaysId = joinDepIDTuple([
+      'registry',
+      'npm',
+      'english-days@1.0.0',
+    ])
+    const requested: string[][] = []
+    const respond = (reports: object[]) =>
+      t.intercept(global, 'fetch', {
+        value: async (_url: string, init: RequestInit) => {
+          const { components } = JSON.parse(init.body as string) as {
+            components: { purl: string }[]
+          }
+          requested.push(components.map(c => c.purl))
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              reports.map(r => JSON.stringify(r)).join('\n') + '\n',
+          } as unknown as Response
+        },
+      })
+
+    respond([fooReport, englishDaysReport])
+    await SecurityArchive.start({ nodes, path })
+
+    const db = new DatabaseSync(path)
+    const expire = () =>
+      db
+        .prepare('UPDATE cache SET start = ? WHERE depID = ?')
+        .run(
+          Date.now() - SecurityArchive.defaultTtl - 1000,
+          englishDaysId,
+        )
+
+    await t.test('refetches expired entries', async t => {
+      expire()
+      requested.length = 0
+      const englishDaysNewReport = {
+        ...englishDaysReport,
+        alerts: [],
+      }
+      respond([englishDaysNewReport])
+      const archive = await SecurityArchive.start({
+        nodes,
+        path,
+        revalidate: 'blocking',
+      })
+      t.strictSame(
+        requested,
+        [['pkg:npm/english-days@1.0.0']],
+        'should only request the expired entry',
+      )
+      t.strictSame(
+        archive.get(englishDaysId),
+        englishDaysNewReport,
+        'should use the refreshed report',
+      )
+      t.strictSame(archive.get(fooId), fooReport)
+      t.equal(archive.ok, true)
+      const row = db
+        .prepare('SELECT report, start FROM cache WHERE depID = ?')
+        .get(englishDaysId) as { report: string; start: number }
+      t.strictSame(
+        JSON.parse(row.report),
+        englishDaysNewReport,
+        'should persist the refreshed report',
+      )
+      t.ok(
+        row.start > Date.now() - 60_000,
+        'should reset the entry age',
+      )
+    })
+
+    await t.test(
+      'drops expired entries it cannot refresh',
+      async t => {
+        expire()
+        respond([])
+        const archive = await SecurityArchive.start({
+          nodes,
+          path,
+          revalidate: 'blocking',
+        })
+        t.equal(archive.has(englishDaysId), false)
+        t.equal(archive.get(englishDaysId), undefined)
+        t.strictSame(archive.get(fooId), fooReport)
+        t.equal(archive.ok, false)
+      },
+    )
+
+    db.close()
+    t.strictSame(warn(), [])
+  })
+
   await t.test('average score calculation', async t => {
     const dir = t.testdir()
     const path = resolve(dir, 'average-score.db')

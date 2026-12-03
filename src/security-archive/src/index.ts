@@ -230,7 +230,11 @@ export class SecurityArchive
   /**
    * Loads all valid items found in the database into the in-memory cache.
    */
-  #loadItemsFromDatabase(db: DatabaseSync, nodes: NodeLike[]): void {
+  #loadItemsFromDatabase(
+    db: DatabaseSync,
+    nodes: NodeLike[],
+    blocking: boolean,
+  ): void {
     const depIDs: string[] = []
     for (const node of nodes) {
       depIDs.push(`'${baseDepID(node.id)}'`)
@@ -265,7 +269,8 @@ export class SecurityArchive
     // Spawn a detached process to revalidate expired entries in the
     // background so that cli commands (vlt ls, vlt query) don't hang
     // waiting for stale-while-revalidate requests to complete.
-    this.#spawnUpdateExpired()
+    // A blocking refresh fetches them itself instead.
+    if (!blocking) this.#spawnUpdateExpired()
   }
 
   /**
@@ -344,16 +349,20 @@ export class SecurityArchive
   /**
    * Queues up all required packages that are missing from the archive.
    */
-  #queueUpRequiredPackages(): Set<Record<'purl', string>> {
+  #queueUpRequiredPackages(
+    blocking: boolean,
+  ): Set<Record<'purl', string>> {
     const queue = new Set<Record<'purl', string>>()
     for (const node of this.#nodesByID.values()) {
       const normalizedId = baseDepID(node.id)
-      // only queue npm-ecosystem registry refs missing from the archive
-      // also skips any pkg marked as expired
+      const missing = !this.has(normalizedId)
+      const expired = this.#expired.has(normalizedId)
+      // only queue npm-ecosystem registry refs missing from the archive,
+      // expired ones are left to the background revalidation unless
+      // the refresh is a blocking one
       if (
         usesNpmRegistry(node) &&
-        !this.has(normalizedId) &&
-        !this.#expired.has(normalizedId)
+        (blocking ? missing || expired : missing && !expired)
       ) {
         const purl = `pkg:npm/${node.name}@${node.version}`
         queue.add({ purl })
@@ -514,7 +523,11 @@ export class SecurityArchive
    * Any entry that is missing from the persisted cached values are going
    * to be requested in a batch-request to the remote socket.dev API.
    */
-  async refresh({ nodes }: SecurityArchiveRefreshOptions) {
+  async refresh({
+    nodes,
+    revalidate = 'background',
+  }: SecurityArchiveRefreshOptions) {
+    const blocking = revalidate === 'blocking'
     // should start by clearing the current in-memory cache
     this.clear()
     this.timedOut = false
@@ -535,9 +548,10 @@ export class SecurityArchive
     }
 
     try {
-      this.#loadItemsFromDatabase(db, nodes)
+      this.#loadItemsFromDatabase(db, nodes, blocking)
 
-      const queue = this.#queueUpRequiredPackages()
+      const queue = this.#queueUpRequiredPackages(blocking)
+      const refreshed = new Set<DepID>()
       // only reach for the remote API if there are packages queued up
       if (queue.size > 0) {
         const res = await this.#fetchRemoteData(queue)
@@ -545,6 +559,14 @@ export class SecurityArchive
         if (res !== undefined) {
           const ids = this.#loadFromNDJSON(res)
           this.#storeNewItemsToDatabase(db, ids)
+          for (const id of ids) refreshed.add(id)
+        }
+      }
+
+      // a blocking refresh only keeps expired entries it could refresh
+      if (blocking) {
+        for (const id of this.#expired) {
+          if (!refreshed.has(id)) this.delete(id)
         }
       }
 
