@@ -77,21 +77,18 @@ const malwareAlertTypes = new Set(['malware', 'gptMalware'])
  * Several of these type names encode a grade -- `mildCVE`, `mediumCVE`,
  * `criticalCVE` -- so the name is a better fallback than a fixed
  * default, and it keeps behaviour identical to the type-only mapping
- * this replaced. Malware is severe whatever the feed says, so it falls
- * back to critical rather than disappearing from every bucket.
+ * this replaced.
  */
-const typeImpliedLevel: Record<string, keyof LeveledInsights> = {
-  mildCVE: 'low',
-  gptAnomaly: 'low',
-  potentialVulnerability: 'medium',
-  mediumCVE: 'medium',
-  gptSecurity: 'medium',
-  cve: 'high',
-  highCVE: 'high',
-  criticalCVE: 'critical',
-  malware: 'critical',
-  gptMalware: 'critical',
-}
+const typeImpliedLevel = new Map<string, keyof LeveledInsights>([
+  ['mildCVE', 'low'],
+  ['gptAnomaly', 'low'],
+  ['potentialVulnerability', 'medium'],
+  ['mediumCVE', 'medium'],
+  ['gptSecurity', 'medium'],
+  ['cve', 'high'],
+  ['highCVE', 'high'],
+  ['criticalCVE', 'critical'],
+])
 
 /**
  * Bucket the alerts `include` selects by their own `severity` field.
@@ -140,7 +137,7 @@ const leveledBySeverity = (
         // the 'low' fallback is defensive only: every alert type the
         // callers' filters admit is a key of typeImpliedLevel
         /* c8 ignore next - impossible */
-        levels[typeImpliedLevel[alert.type] ?? 'low'] = true
+        levels[typeImpliedLevel.get(alert.type) ?? 'low'] = true
         break
     }
   }
