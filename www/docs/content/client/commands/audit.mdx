@@ -166,10 +166,14 @@ usually higher for the same tree.
 - Packages that do not come from the npm registry or the
   `registries.npm` URL (git, remote tarballs, `file:` and packages
   from other configured registries) have no security data. They are
-  listed as not audited, and do not fail the run, unless nothing at
-  all could be audited: that run is incomplete and exits with `1`. A
-  mirror of the npm registry set as `registry` is not audited; set it
-  as `registries.npm` instead.
+  listed as not audited, and do not fail the run.
+- The registry that bare package names resolve through (`registry`, or
+  the `default-registry-alias` one) is expected to serve the npm
+  registry's packages. When it is neither the npm registry nor the
+  `registries.npm` URL, its packages are not audited, which makes the
+  audit incomplete: the report names the registry and the command
+  exits with `1`. Set a mirror of the npm registry as `registries.npm`
+  to audit its packages.
 - Dependencies bundled inside another package's tarball are not part
   of the graph. Packages that bundle dependencies are listed.
 
@@ -233,6 +237,8 @@ installed under another name through an `npm:` alias lists those names
 in `aliases`. `noData` and `notAudited` list `name@version` of the
 packages without security data and of those that cannot be audited,
 and `bundled` the audited packages whose bundled dependencies were not
-audited. `incomplete` is `true` when a package has no security data or
-nothing could be audited. `auditLevel` is the level the run used,
-normalized: `info` is `low` and `moderate` is `medium`.
+audited. `notAuditedRegistry`, when present, is the registry bare
+names resolve through whose packages were not audited. `incomplete` is
+`true` when a package has no security data or `notAuditedRegistry` is
+set. `auditLevel` is the level the run used, normalized: `info` is
+`low` and `moderate` is `medium`.

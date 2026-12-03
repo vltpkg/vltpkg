@@ -202,6 +202,7 @@ const audit = async (
     warn,
     lookup = {},
     subgraph,
+    defaultRegistry = specOptions.registry,
   }: {
     auditLevel?: AuditLevel
     importers?: Node[]
@@ -209,6 +210,7 @@ const audit = async (
     warn?: (message: string) => void
     lookup?: LookupScript
     subgraph?: { within: Set<Node>; importers: Set<Node> }
+    defaultRegistry?: string
   } = {},
 ): Promise<AuditResult> => {
   const data = new Map<DepID, PackageReportData>()
@@ -247,6 +249,7 @@ const audit = async (
     subgraph,
     flagged: flaggedIds,
     archive,
+    defaultRegistry,
     targets: await findFixTargets({
       nodes,
       flagged: flaggedIds,
@@ -1384,10 +1387,13 @@ t.test('auditJSON', async t => {
     true,
   )
   t.equal(
-    auditJSON({ ...result, scannedCount: 0, notAudited: ['x@1.0.0'] })
-      .incomplete,
+    auditJSON({
+      ...result,
+      notAudited: ['x@1.0.0'],
+      notAuditedRegistry: 'https://mirror.example/',
+    }).incomplete,
     true,
-    'nothing audited',
+    'a mirror that is not audited',
   )
 })
 
@@ -1439,37 +1445,88 @@ t.test('formatAuditSummary', async t => {
     t.matchSnapshot(formatAuditSummary(flagged))
   })
 
-  t.test('nothing audited', async t => {
-    const graph = newGraph()
+  t.test('packages from an unaudited default registry', async t => {
+    // a mirror set as `registry`: bare names resolve through it
+    const mirror = (options: Record<string, unknown>) => {
+      const opts = { registries: specOptions.registries, ...options }
+      const graph = new Graph({
+        projectRoot: t.testdirName,
+        ...opts,
+        mainManifest: { name: 'my-project', version: '1.0.0' },
+      })
+      const add = (name: string, spec = '^1.0.0', as = name) =>
+        graph.placePackage(
+          graph.mainImporter,
+          'prod',
+          Spec.parse(as, spec, opts),
+          { name, version: '1.0.0' },
+        )!
+      return { graph, add }
+    }
+    const { graph, add } = mirror({
+      registry: 'https://user:secret@mirror.example/npm?x=1',
+    })
+    add('lodash')
+    // an alias resolves through registries.npm and is audited
+    const aliased = add(
+      'string-width',
+      'npm:string-width@^1.0.0',
+      'sw',
+    )
     placeOther(graph, 'local', { version: '1.0.0' })
-    const result = await audit(graph, new Map())
+    const result = await audit(graph, new Map([[aliased, []]]), {
+      defaultRegistry: 'https://user:secret@mirror.example/npm?x=1',
+    })
+    t.equal(result.scannedCount, 1)
+    t.equal(result.notAuditedRegistry, 'https://mirror.example/npm')
     t.equal(
       formatAuditSummary(result),
       [
-        'audit incomplete: no package comes from the npm registry or `registries.npm`',
-        '0 packages audited',
-        '1 package not audited (not from the npm registry or `registries.npm`):',
+        'audit incomplete: packages from https://mirror.example/npm are not audited, set `registries.npm` to it if it mirrors the npm registry',
+        '1 package audited',
+        '2 packages not audited (not from the npm registry or `registries.npm`):',
         '  local@1.0.0',
+        '  lodash@1.0.0',
       ].join('\n'),
-      'never the clean headline',
+      'never the clean headline, and no credentials',
     )
     t.equal(auditFails(result), true)
     t.equal(auditFails({ ...result, auditLevel: 'none' }), false)
     t.equal(
-      incompleteReason(result),
-      'no package comes from the npm registry or `registries.npm`',
+      incompleteReason({ ...result, noData: ['x@1.0.0'] }),
+      'no security data for 1 package; packages from https://mirror.example/npm are not audited',
     )
+
+    // the default alias pointing at a mirror
+    const alias = mirror({
+      'default-registry-alias': 'mirror',
+      registries: {
+        ...specOptions.registries,
+        mirror: 'mirror.invalid',
+      },
+    })
+    alias.add('lodash')
     t.equal(
-      incompleteReason({ ...result, scannedCount: 1 }),
-      undefined,
-      'complete',
+      (
+        await audit(alias.graph, new Map(), {
+          defaultRegistry: 'mirror.invalid',
+        })
+      ).notAuditedRegistry,
+      'the default registry',
+      'a registry url that does not parse is not printed',
     )
-    const empty = newGraph()
-    t.equal(
-      auditFails(await audit(empty, new Map())),
-      false,
-      'a project without dependencies is clean',
-    )
+
+    // other origins are listed and do not make the audit incomplete
+    const other = newGraph()
+    placeOther(other, 'local', { version: '1.0.0' })
+    place(other, other.mainImporter, 'corp', '1.0.0', {
+      spec: 'custom:corp@^1.0.0',
+    })
+    const listed = await audit(other, new Map())
+    t.strictSame(listed.notAudited, ['corp@1.0.0', 'local@1.0.0'])
+    t.equal(listed.notAuditedRegistry, undefined)
+    t.equal(auditFails(listed), false)
+    t.equal(incompleteReason(listed), undefined)
   })
 
   t.test('findings', async t => {

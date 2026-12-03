@@ -198,6 +198,16 @@ const assertInstalledAsDeclared = (
   }
 }
 
+/** The registry a bare package name resolves through, as Spec does. */
+const defaultRegistry = (conf: LoadedConfig): string | undefined => {
+  const {
+    registry,
+    registries,
+    'default-registry-alias': alias,
+  } = conf.options
+  return registry ?? registries[alias]
+}
+
 /** The importers and everything they depend on, at any depth. */
 const reachableFrom = (importers: Node[]): Set<Node> => {
   const reached = new Set<Node>(importers)
@@ -326,6 +336,7 @@ export const command: CommandFn<AuditResult> = async conf => {
       : undefined,
     flagged,
     archive: securityArchive,
+    defaultRegistry: defaultRegistry(conf),
     targets: await findFixTargets({
       nodes: audited,
       flagged,

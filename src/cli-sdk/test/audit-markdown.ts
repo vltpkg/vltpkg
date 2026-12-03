@@ -146,21 +146,17 @@ t.test('one of each', async t => {
   )
 })
 
-t.test('nothing audited', async t => {
+t.test('a mirror that is not audited', async t => {
+  const mirror = {
+    notAudited: ['lodash@1.0.0'],
+    notAuditedRegistry: 'https://mirror.example/',
+  }
   t.match(
-    auditMarkdown(
-      result({ scannedCount: 0, notAudited: ['local@1.0.0'] }),
-    ),
-    'incomplete: no package comes from the npm registry or `registries.npm`',
+    auditMarkdown(result(mirror)),
+    'incomplete: packages from https://mirror.example/ are not audited',
   )
   t.match(
-    auditMarkdown(
-      result({
-        auditLevel: 'none',
-        scannedCount: 0,
-        notAudited: ['local@1.0.0'],
-      }),
-    ),
+    auditMarkdown(result({ auditLevel: 'none', ...mirror })),
     /^result: pass/,
   )
 })

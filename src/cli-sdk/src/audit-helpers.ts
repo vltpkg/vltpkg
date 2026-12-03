@@ -1,5 +1,5 @@
 import { styleText as utilStyleText } from 'node:util'
-import { baseDepID } from '@vltpkg/dep-id'
+import { baseDepID, splitDepID } from '@vltpkg/dep-id'
 import {
   countDependencyPaths,
   getDependencyPaths,
@@ -723,6 +723,13 @@ export type AuditResult = {
   noData: string[]
   /** packages that cannot be audited: not from the npm registry */
   notAudited: string[]
+  /**
+   * The registry bare package names resolve through (`registry`, or the
+   * `default-registry-alias` one), when packages came from it and it is
+   * not the npm registry or `registries.npm`: a mirror the feed is not
+   * asked about, so the audit is incomplete.
+   */
+  notAuditedRegistry?: string
   /** audited packages that ship bundled dependencies */
   bundled: string[]
 }
@@ -752,12 +759,41 @@ export type BuildAuditOptions = {
   flagged: Set<DepID>
   archive: AuditArchive
   /**
+   * The URL of the registry bare package names resolve through:
+   * `registry`, else the `default-registry-alias` one.
+   */
+  defaultRegistry?: string
+  /**
    * The checked version to recommend, by base dep id, from
    * {@link findFixTargets}. Packages without one get no remediation.
    */
   targets?: ReadonlyMap<DepID, Version>
   /** called for diagnostics, e.g. an alert severity nobody knows */
   warn?: (message: string) => void
+}
+
+const withSlash = (url: string) =>
+  url.endsWith('/') ? url : `${url}/`
+
+/** The URL of the registry a registry package came from. */
+const registryOf = (node: Node): string | undefined => {
+  const [type, registry] = splitDepID(node.id)
+  if (type !== 'registry') return undefined
+  const url =
+    /^https?:\/\//.test(registry) ? registry : (
+      node.options.registries?.[registry]
+    )
+  return url && withSlash(url)
+}
+
+/** A registry URL to print: no credentials, query or fragment. */
+const displayUrl = (url: string): string => {
+  try {
+    const { origin, pathname } = new URL(url)
+    return safeText(`${origin}${pathname}`, 256)
+  } catch {
+    return 'the default registry'
+  }
 }
 
 const label = (node: Node) => {
@@ -791,6 +827,7 @@ export const buildAuditResult = ({
   subgraph = {},
   flagged,
   archive,
+  defaultRegistry,
   targets,
   warn = () => {},
 }: BuildAuditOptions): AuditResult => {
@@ -830,6 +867,14 @@ export const buildAuditResult = ({
     const [node] = group as [Node, ...Node[]]
     if (!usesNpmRegistry(node)) {
       result.notAudited.push(label(node))
+      const registry = registryOf(node)
+      if (
+        registry &&
+        defaultRegistry &&
+        registry === withSlash(defaultRegistry)
+      ) {
+        result.notAuditedRegistry ??= displayUrl(registry)
+      }
       continue
     }
     const report = archive.has(id) ? archive.get(id) : undefined
@@ -921,29 +966,30 @@ export const buildAuditResult = ({
 }
 
 /**
- * Whether nothing could be audited although there are packages: none
- * of them comes from the npm registry (or `registries.npm`). Such a run
- * says nothing about them, so it must not read as a clean one.
- */
-export const nothingAudited = (result: AuditResult): boolean =>
-  result.scannedCount === 0 && result.notAudited.length > 0
-
-/**
  * Whether the audit is incomplete: a package the feed should know had
- * no data, or nothing could be audited at all.
+ * no data, or packages came from a registry that bare names resolve
+ * through and the feed is not asked about.
  */
 export const auditIncomplete = (result: AuditResult): boolean =>
-  result.noData.length > 0 || nothingAudited(result)
+  result.noData.length > 0 || result.notAuditedRegistry !== undefined
 
 /** Why the audit is incomplete, when it is. */
 export const incompleteReason = (
   result: AuditResult,
-): string | undefined =>
-  result.noData.length > 0 ?
-    `no security data for ${plural(result.noData.length, 'package')}`
-  : nothingAudited(result) ?
-    'no package comes from the npm registry or `registries.npm`'
-  : undefined
+): string | undefined => {
+  const reasons: string[] = []
+  if (result.noData.length > 0) {
+    reasons.push(
+      `no security data for ${plural(result.noData.length, 'package')}`,
+    )
+  }
+  if (result.notAuditedRegistry) {
+    reasons.push(
+      `packages from ${result.notAuditedRegistry} are not audited`,
+    )
+  }
+  return reasons.length > 0 ? reasons.join('; ') : undefined
+}
 
 /**
  * Whether the audit fails: a finding at or above the audit level, or
@@ -1211,11 +1257,19 @@ const listLines = (heading: string, items: string[]): string[] => [
   ...capList(items, 10).map(item => `  ${item}`),
 ]
 
-const incompleteLines = (result: AuditResult): string[] =>
-  listLines(
-    `audit incomplete: ${incompleteReason(result)}:`,
-    result.noData,
-  )
+const incompleteLines = (result: AuditResult): string[] => [
+  ...(result.noData.length > 0 ?
+    listLines(
+      `audit incomplete: no security data for ${plural(result.noData.length, 'package')}:`,
+      result.noData,
+    )
+  : []),
+  ...(result.notAuditedRegistry ?
+    [
+      `audit incomplete: packages from ${result.notAuditedRegistry} are not audited, set \`registries.npm\` to it if it mirrors the npm registry`,
+    ]
+  : []),
+]
 
 /**
  * The human view. Findings first and the summary last, so the counts
@@ -1227,7 +1281,7 @@ export const formatAuditSummary = (
   { colors }: { colors?: boolean } = {},
 ): string => {
   const lines: string[] = []
-  const incomplete = result.noData.length > 0
+  const incomplete = incompleteLines(result)
   if (result.total > 0) {
     lines.push(...formatAuditRows(result, colors), '')
     lines.push(
@@ -1257,17 +1311,15 @@ export const formatAuditSummary = (
       `${plural(result.directCount, 'direct dependency', 'direct dependencies')}, ${result.indirectCount} transitive`,
     )
     lines.push('')
-  } else if (incomplete) {
-    lines.push(...incompleteLines(result))
-  } else if (nothingAudited(result)) {
-    lines.push(`audit incomplete: ${incompleteReason(result)}`)
+  } else if (incomplete.length > 0) {
+    lines.push(...incomplete)
   } else {
     lines.push('0 packages with security issues')
   }
 
   lines.push(`${plural(result.scannedCount, 'package')} audited`)
-  if (incomplete && result.total > 0) {
-    lines.push(...incompleteLines(result))
+  if (incomplete.length > 0 && result.total > 0) {
+    lines.push(...incomplete)
   }
   if (result.notAudited.length > 0) {
     lines.push(

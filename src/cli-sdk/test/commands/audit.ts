@@ -120,12 +120,14 @@ const run = async ({
   positionals = [],
   monorepo,
   packageInfo,
+  options = {},
 }: {
   dir: string
   values?: Record<string, unknown>
   positionals?: string[]
   monorepo?: Monorepo
   packageInfo?: { packument: (spec: Spec) => Promise<unknown> }
+  options?: Record<string, unknown>
 }) => {
   const v: Record<string, unknown> = { view: 'json', ...values }
   const conf = {
@@ -135,6 +137,9 @@ const run = async ({
       scurry: new PathScurry(dir),
       monorepo,
       packageInfo,
+      registries: specOptions.registries,
+      'default-registry-alias': 'npm',
+      ...options,
     },
     positionals,
     values: v,
@@ -400,6 +405,31 @@ t.test('audits the installed graph', async t => {
       'Warning: could not fetch security data: boom',
     ])
   })
+})
+
+t.test('a mirror that bare names resolve through', async t => {
+  reset()
+  const dir = installed(t)
+  const mirror = 'https://mirror.example/'
+  const opts = {
+    registries: { ...specOptions.registries, mirror },
+    'default-registry-alias': 'mirror',
+  }
+  graph = new Graph.Graph({ projectRoot: dir, ...opts, mainManifest })
+  graph.placePackage(
+    graph.mainImporter,
+    'prod',
+    Spec.parse('lodash', '^1.0.0', opts),
+    { name: 'lodash', version: '1.0.0' },
+  )
+  const { result, exitCode } = await run({ dir, options: opts })
+  t.equal(exitCode, 1)
+  t.equal(result.notAuditedRegistry, mirror)
+  const viaRegistry = await run({
+    dir,
+    options: { registry: mirror, registries: {} },
+  })
+  t.equal(viaRegistry.result.notAuditedRegistry, mirror)
 })
 
 t.test('--target chooses the audited packages', async t => {

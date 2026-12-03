@@ -94,6 +94,8 @@ const atEveryLevel = async (t: Test) => {
         projectRoot: dir,
         packageJson: new PackageJson(),
         scurry: new PathScurry(dir),
+        ...specOptions,
+        'default-registry-alias': 'npm',
       },
       positionals: [],
       values,
