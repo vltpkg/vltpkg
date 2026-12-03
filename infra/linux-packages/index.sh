@@ -39,6 +39,7 @@ index() {
   table { border-collapse: collapse; }
   td { padding: 0 2rem 0 0; white-space: nowrap; }
   td.size { text-align: right; }
+  a { text-underline-offset: 0.25em; }
 </style>
 <h1>pkg.vlt.io$(html "$path")</h1>
 EOF
