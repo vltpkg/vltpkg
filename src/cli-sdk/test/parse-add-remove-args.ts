@@ -467,6 +467,40 @@ t.test('parseAddArgs', async t => {
     )
 
     await t.test(
+      'file: spec rebased into the workspace stays a file: spec',
+      async t => {
+        t.chdir(dir)
+        unload()
+        const scurry = new PathScurry(dir)
+        const monorepo = Monorepo.load(dir)
+        const conf = new MockConfig() as LoadedConfig
+        // app/a/helpers and app/a/lib/h are inside workspace "a", so
+        // the rebased paths have no leading ../ and named specs keep
+        // their name
+        conf.positionals = [
+          'file:./app/a/helpers',
+          'x@file:./app/a/lib/h',
+          'y@file:./vendor/v',
+        ]
+        conf.values = {
+          workspace: ['a'],
+        } as OptionsResults<ConfigDefinitions>
+        const { add } = parseAddArgs(conf, scurry, monorepo)
+        const specs = [
+          ...(add.get('workspace~app+a')?.values() ?? []),
+        ].map(d => d.spec)
+        t.strictSame(
+          specs.map(s => [s.name, s.type, s.bareSpec]),
+          [
+            ['(unknown)', 'file', 'file:./helpers'],
+            ['x', 'file', 'file:./lib/h'],
+            ['y', 'file', 'file:../../vendor/v'],
+          ],
+        )
+      },
+    )
+
+    await t.test(
       'file spec rebased for multiple workspaces',
       async t => {
         t.chdir(dir)
