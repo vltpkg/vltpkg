@@ -18,14 +18,18 @@ graph at an unselected workspace) → select importers
 are what the selected importers reach, and routes, counts and
 dependents stay inside them) → refuse an install another client
 changed (`assertInstalledAsDeclared`: an importer's package.json
-declares a dependency the graph lacks, or a `node_modules/<name>` entry
-is not the same file, by device and inode, as the node the graph
-placed) → `SecurityArchive.start` with `revalidate: 'blocking'` →
+declares a dependency the graph lacks, a prod or dev one whose edge
+leads nowhere, which is how `actual.load` records a dependency missing
+from node_modules, or a `node_modules/<name>` entry is not the same
+file, by device and inode, as the node the graph placed) →
+`SecurityArchive.start` with `revalidate: 'blocking'` →
 `--target` query, if any (`conf.explicit` only, like `vlt update`; warn
 when it selects nothing; every view names it; `--scope` is ignored with
 a warning) → one DSS query (`auditQuery`) → `findFixTargets`
 (packument + feed lookups, only for the human/markdown views) →
-`buildAuditResult` → `auditFails` sets the exit code → views.
+`buildAuditResult` → `auditFails` sets the exit code → views. Queries
+take `conf.options.signal`; warnings go through `warn`, which
+`--loglevel=silent` and `error` turn off.
 
 ## Rules
 
@@ -71,19 +75,28 @@ a warning) → one DSS query (`auditQuery`) → `findFixTargets`
   none for aliases, `catalog:` or `workspace:`; `fix (semver-major):`
   past the caret range) plus what other dependents allow; transitive
   ones `reachable:`/`blocked:` from the dependents' declared ranges
-  (alias ranges read through; nothing when a dependent has no range).
+  (alias ranges read through; keyed by name and range as declared,
+  never by the cut printed form; a dependent with no range keeps
+  `reachable:` out, never `blocked:`).
   `reachable:` names what `vlt update` installs (`pickManifest` per
   range with no config options, as an install calls it; the other
   dependents' ranges plus the range the `fix:` line saves), each
-  version checked like the target, or is left out. Under `-w` it names
-  no command, since `vlt update` would reach unselected workspaces.
+  version checked like the target, or is left out. Under `-w` it says
+  "every dependent in the audited selection" and names no command,
+  since `vlt update` would reach unselected workspaces. Nor does it for
+  a copy that only `npm:` aliases lead to: `vlt update <name>` selects
+  copies by edge name (`#<name>`).
 - **Terminal safety**: every feed string goes through `safeText`, every
-  url through `safeUrl`; ids are printed and linked only when they
-  match their published formats; versions are printed from the parsed
-  semver. Links only go to NVD, GitHub advisories and MITRE CWE; a feed
-  url is linked only when it is a GitHub advisory page.
+  url through `safeUrl` (refused past 2,048 characters, never cut);
+  ids are printed and linked only when they match their published
+  formats; versions are printed from the parsed semver. Links only go
+  to NVD, GitHub advisories and MITRE CWE; a feed url is linked only
+  when it is a GitHub advisory page.
 - **The JSON view is vlt's own shape** (`auditJSON`), never raw feed
   objects, and only the agreed fields (`incomplete` first, `bundled`
-  kept; no remediation text, no AI-flagged label). Once released it is
-  API. The markdown view (`audit-markdown.ts`) starts with the result
-  and what made the audit incomplete.
+  kept; no remediation text, no AI-flagged label). Package names and
+  aliases, in the summary and in `noData`/`notAudited`/`bundled`, are
+  kept up to 214 characters, npm's longest, so two valid names never
+  collapse into one. Once released it is API. The markdown view
+  (`audit-markdown.ts`) starts with the result and what made the audit
+  incomplete.
