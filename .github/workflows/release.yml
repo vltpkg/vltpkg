@@ -12,6 +12,10 @@ on:
         options:
           - pr
           - publish
+          - linux-packages
+      version:
+        description: 'linux-packages: the published vlt version to package, e.g. 1.9.0'
+        type: string
       dry-run:
         description: 'Dry run the PR creation or release'
         type: boolean
@@ -402,6 +406,121 @@ jobs:
             --verify-tag \
             --title="${{ steps.versions.outputs.version }}" \
             --notes-file=release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # the apt and dnf repository at https://pkg.vlt.io (infra/linux-packages).
+  # A dry run signs with a throwaway key and uploads nothing.
+  publish-linux-packages:
+    name: Publish Linux Packages
+    runs-on: ubuntu-latest
+    needs:
+      - pre-check
+      - publish
+    # after a publish, or on its own for a version already on npm
+    if: >-
+      !cancelled() && (needs.publish.result == 'success' ||
+      needs.pre-check.outputs.action == 'linux-packages')
+    permissions:
+      # attaches the packages to the GitHub release
+      contents: write
+      # assumes the vltpkg-release-linux-packages role in AWS
+      id-token: write
+    env:
+      DRY_RUN: ${{ needs.pre-check.outputs.dry-run == 'true' }}
+      BUCKET: pkg-vlt-io
+      TAG: ${{ needs.publish.outputs.version || format('v{0}', inputs.version) }}
+    steps:
+      - name: Version
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::not a vlt version: ${TAG#v} (give it as 1.9.0)"
+            exit 1
+          fi
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup vlt
+        uses: vltpkg/setup-vlt@v1
+
+      - name: Setup Nodejs
+        uses: actions/setup-node@v4
+        with:
+          node-version: '^22.22.0'
+          check-latest: true
+
+      - name: Install dependencies
+        run: vlt install
+
+      - name: Pack the CLI
+        if: needs.pre-check.outputs.action != 'linux-packages'
+        run: |
+          node --run build:bundle
+          cd infra/cli && ../../scripts/bins/vlt pack
+
+      # the tarball npm has, for a version released earlier
+      - name: Download the CLI
+        if: needs.pre-check.outputs.action == 'linux-packages'
+        run: npm pack "vlt@${TAG#v}" --pack-destination infra/cli
+
+      - name: Install Packaging Tools
+        run: sudo apt-get install -y -qq apt-utils rpm createrepo-c
+
+      - name: Build Packages
+        run: |
+          version="${TAG#v}"
+          ./infra/linux-packages/deb/build.sh "infra/cli/vlt-$version.tgz" packages
+          ./infra/linux-packages/rpm/build.sh "infra/cli/vlt-$version.tgz" packages
+
+      - name: Configure AWS Credentials
+        if: env.DRY_RUN != 'true'
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::451504312483:role/vltpkg-release-linux-packages
+          aws-region: us-east-1
+
+      - name: Signing Key
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          if [[ "$DRY_RUN" == "true" ]]; then
+            gpg --batch --passphrase '' --quick-gen-key \
+              'vlt dry run <dry-run@vlt.invalid>' ed25519 sign never
+          else
+            aws secretsmanager get-secret-value \
+              --secret-id prod/pkg.vlt.io/signing-key \
+              --query SecretString --output text | gpg --batch --import
+          fi
+          fingerprint="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')"
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          echo "VLT_SIGNING_KEY=$fingerprint" >> "$GITHUB_ENV"
+
+      - name: Download Repository
+        if: env.DRY_RUN != 'true'
+        run: aws s3 sync "s3://$BUCKET" repo --no-progress
+
+      - name: Build Repository
+        run: |
+          ./infra/linux-packages/deb/repo.sh repo/deb packages/*.deb
+          ./infra/linux-packages/rpm/repo.sh repo/rpm packages/*.rpm
+          # the public keys users trust: both while the key is rotated
+          gpg --batch --yes --armor --export > repo/vlt.asc
+
+      - name: Upload Repository
+        if: env.DRY_RUN != 'true'
+        run: ./infra/linux-packages/publish.sh repo "$BUCKET"
+
+      # the copies in the repository: the signed RPM, and on a rerun the
+      # packages published first
+      - name: Attach Packages to the GitHub Release
+        if: env.DRY_RUN != 'true'
+        run: |
+          version="${TAG#v}"
+          version="${version/-/\~}"
+          gh release upload "$TAG" --clobber \
+            "repo/deb/pool/main/v/vlt/vlt_${version}_all.deb" \
+            "repo/rpm/vlt-${version}-1.noarch.rpm"
         env:
           GH_TOKEN: ${{ github.token }}
 
