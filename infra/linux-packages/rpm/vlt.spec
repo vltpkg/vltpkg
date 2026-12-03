@@ -1,4 +1,4 @@
-# Built by build.sh, which stages the files and defines vlt_version,
+# Built by rpm/build.sh, which stages the files and defines vlt_version,
 # vlt_node_min, vlt_root and vlt_files.
 
 Name: vlt
