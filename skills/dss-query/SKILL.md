@@ -52,7 +52,8 @@ Example answer shape:
 >   major
 > - `vlt query ':outdated(major)'` — whole graph, not just direct
 >
-> Add `--view=json` for machine-readable output. More:
+> Add `--view=agent` to read the result, `--view=json` for
+> machine-readable output. More:
 > <https://docs.vlt.io/client/selectors>
 
 ## Workflow
@@ -80,7 +81,8 @@ Example answer shape:
    dependencies, not its dependents. The rule transfers; the fix alone
    doesn't.
 5. **Uncertain match?** Offer to run it: `vlt query '<selector>'`
-   (always single-quote the selector in the shell). Output format:
+   (always single-quote the selector in the shell). Add `--view=agent`
+   to read the result yourself. Other output formats:
    `--view=human|json|mermaid|svg|png|count` — defaults to human (json
    when piped).
 6. **Iterate**: compare results against the expected outcome from step

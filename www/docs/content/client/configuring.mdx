@@ -522,8 +522,30 @@ argument as the package, and attempt to run the default executable.
 
 ### `--view=<output>`
 
-Configures the output format for commands. Valid options: "human",
-"json", "mermaid", "count"
+Configures the output format for commands. Defaults to `human` if
+stdout is a TTY or the `CI` environment variable is set, or `json`
+otherwise.
+
+- `human`: Maximally ergonomic output reporting for human consumption.
+- `json`: Parseable JSON output for machines.
+- `markdown`: Compact, bounded plain Markdown for AI coding agents to
+  read. Every command supports it; use `json` when the output has to
+  be parsed. See
+  [CLI Output for Agents](/client/agent-resources/cli-output).
+- `agent`: Alias for `markdown`.
+- `inspect`: Output results with `util.inspect`.
+- `mermaid`: Output mermaid diagramming syntax. (Only relevant for
+  certain commands.)
+- `svg`: Render the dependency graph as an SVG image and open it.
+  (Only relevant for certain commands.)
+- `png`: Render the dependency graph as a PNG image and open it. (Only
+  relevant for certain commands.)
+- `count`: Output the number of dependency relationships in the result
+  set.
+- `silent`: Suppress all output to stdout.
+
+If the current command does not support the requested view, it falls
+back to the default.
 
 ### `--dashboard-root=<path>`
 

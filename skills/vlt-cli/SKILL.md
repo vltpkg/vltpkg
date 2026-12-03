@@ -29,10 +29,12 @@ A map of the CLI, one line per command. For anything deeper, defer to
   <https://docs.vlt.io/llms.txt>. Commands:
   <https://docs.vlt.io/client/commands.md>. Config keys:
   <https://docs.vlt.io/client/configuring.md>.
-- When stdout is not a TTY and `CI` is unset, the default `--view` is
-  `json`, so in a sandbox `vlt help <cmd>` prints a JSON-encoded
-  string: add `--view=human` (`vlt <cmd> -h` is unaffected).
-  `--view=json` works on every command.
+- Pass `--view=agent` to any command whose output you read,
+  `vlt help <cmd>` included: short, bounded Markdown, with a
+  `truncated:` line when it cuts; see
+  <https://docs.vlt.io/client/agent-resources/cli-output.md>. Pass
+  `--view=json` when a program parses the output. When stdout is not a
+  TTY and `CI` is unset, the default `--view` is `json`.
 - Confirm with the user before publishing, unpublishing, deprecating,
   changing access, or creating or revoking tokens or trusted
   publishers. Never approve or reject a staged version yourself.
@@ -211,7 +213,8 @@ Where queries go:
 - `--allow-scripts=<query>`, `--allow-skills=<query>`: `vlt install`,
   `vlt update`, `vlt uninstall`, `vlt ci`.
 - `vlt query '<selector>' --expect-results='>=1'` exits non-zero when
-  the count does not match: a CI gate. `--view=count|json|mermaid`.
+  the count does not match: a CI gate.
+  `--view=agent|count|json|mermaid`.
 - Deeper: the `dss-query` skill
   (`vlx skills add vltpkg/vltpkg -- --skill dss-query`),
   <https://docs.vlt.io/client/selectors.md> and

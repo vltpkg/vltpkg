@@ -1,4 +1,4 @@
 {
   "title": "Agent Resources",
-  "pages": ["markdown", "skills"]
+  "pages": ["markdown", "skills", "cli-output"]
 }
