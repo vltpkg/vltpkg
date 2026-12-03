@@ -310,9 +310,35 @@ export const diffLockfileOptions = (
   options: LoadOptions,
   lockfileOptions: LockfileData['options'] = {},
   aliases?: Set<string>,
+): OptionsChange[] =>
+  diffStoredOptions(lockfileOptions, buildCurrentOptions(options), {
+    defaults: true,
+    unpinnedNpm: true,
+    aliases,
+    defaultRegistryAlias: options['default-registry-alias'],
+  })
+
+/**
+ * Compares two lockfile `options` blocks entry by entry, so key order
+ * is not a change. Without `rules`, every entry is compared as stored.
+ *
+ * - `defaults`: a `from` entry equal to a built-in default is no entry.
+ * - `unpinnedNpm`: see {@link withoutUnpinnedNpm}.
+ * - `aliases`: only the `registries` entries in use (plus `npm` and
+ *   `defaultRegistryAlias`) are compared.
+ */
+export const diffStoredOptions = (
+  fromOptions: LockfileData['options'],
+  toOptions: LockfileData['options'],
+  rules: {
+    defaults?: boolean
+    unpinnedNpm?: boolean
+    aliases?: Set<string>
+    defaultRegistryAlias?: string
+  } = {},
 ): OptionsChange[] => {
-  const current = asRecord(buildCurrentOptions(options))
-  const stored = asRecord(lockfileOptions)
+  const current = asRecord(toOptions)
+  const stored = asRecord(fromOptions)
   const changes: OptionsChange[] = []
   for (const section of unionKeys(stored, current)) {
     const from = stored[section]
@@ -345,28 +371,30 @@ export const diffLockfileOptions = (
           storedScopeRegistryDefaults(stored)
         : sectionDefaults[section]
       const storedRecord =
-        defaults && isRecordStringString(from) ?
+        rules.defaults && defaults && isRecordStringString(from) ?
           removeDefaultItems(defaults, from)
         : (from as Record<string, string> | undefined)
       if (section === 'registries') {
         // an alias nothing in the lockfile uses changes nothing, on
         // either side (a lockfile may still store one from before)
         const used = (record: Record<string, string> | undefined) =>
-          record && aliases ?
+          record && rules.aliases ?
             usedRegistries(
               record,
-              aliases,
-              options['default-registry-alias'],
+              rules.aliases,
+              rules.defaultRegistryAlias,
             )
           : record
         diffRecords(
           section,
           used(storedRecord),
           used(
-            withoutUnpinnedNpm(
-              to as Record<string, string> | undefined,
-              storedRecord,
-            ),
+            rules.unpinnedNpm ?
+              withoutUnpinnedNpm(
+                to as Record<string, string> | undefined,
+                storedRecord,
+              )
+            : (to as Record<string, string> | undefined),
           ),
           changes,
         )
