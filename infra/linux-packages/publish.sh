@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Uploads the repository written by deb/repo.sh and rpm/repo.sh, and
-# vlt.asc, to the S3 bucket behind https://pkg.vlt.io:
+# Uploads the repository written by deb/repo.sh and rpm/repo.sh, vlt.asc,
+# and the pages index.sh writes, to the S3 bucket behind https://pkg.vlt.io:
 #
 #   publish.sh <repo> <bucket>
 #
@@ -36,7 +36,7 @@ changing=(
   deb/dists/stable/InRelease
 )
 
-excludes=()
+excludes=(--exclude '*index.html')
 for f in "${changing[@]}"; do
   excludes+=(--exclude "$f")
 done
@@ -44,6 +44,11 @@ done
 # a name here always holds the same bytes, so the size tells what is uploaded
 aws s3 sync "$repo" "$bucket" --size-only --no-progress \
   --cache-control "$immutable" "${excludes[@]}"
+
+# the directory listings, which change with what they list
+aws s3 sync "$repo" "$bucket" --no-progress --exclude '*' \
+  --include '*index.html' --content-type 'text/html; charset=utf-8' \
+  --cache-control "$mutable"
 
 for f in "${changing[@]}"; do
   aws s3 cp "$repo/$f" "$bucket/$f" --no-progress --cache-control "$mutable"

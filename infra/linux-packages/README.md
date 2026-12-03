@@ -16,6 +16,9 @@ far and sign its metadata with the GPG key whose fingerprint is in
 `VLT_SIGNING_KEY`. `vlt.asc`, the public key, sits next to both
 directories.
 
+`index.sh <repo>` writes an `index.html` listing into every directory,
+so the repository can be browsed.
+
 `publish.sh <repo> <bucket>` uploads both, and `vlt.asc`, to the S3
 bucket behind https://pkg.vlt.io, in an order that is safe for clients
 reading it meanwhile. The release workflow builds, signs and publishes
