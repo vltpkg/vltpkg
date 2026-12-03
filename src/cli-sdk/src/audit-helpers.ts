@@ -9,7 +9,7 @@ import { usesNpmRegistry } from '@vltpkg/security-archive'
 import { parse, parseRange } from '@vltpkg/semver'
 import { safeText, safeUrl } from './safe-text.ts'
 import type { DepID } from '@vltpkg/dep-id'
-import type { Node } from '@vltpkg/graph'
+import type { Node, SubgraphOptions } from '@vltpkg/graph'
 import type {
   PackageAlert,
   PackageReportData,
@@ -374,10 +374,13 @@ const dependentsFix = (
   name: string,
   nodes: Node[],
   target: Version,
+  { within }: SubgraphOptions,
 ): string | undefined => {
   const ranged = new Map<string, string>()
   for (const node of nodes) {
-    for (const { name: dependent, range } of getDependents(node)) {
+    for (const { name: dependent, range } of getDependents(node, {
+      within,
+    })) {
       if (range === undefined) continue
       const entry = `${safeText(dependent, 128)} (${safeText(range, 64)})`
       if (!ranged.has(entry)) ranged.set(entry, range)
@@ -451,6 +454,12 @@ export type BuildAuditOptions = {
   importers: Iterable<Node>
   /** the audited packages; importers among them are skipped */
   nodes: Iterable<Node>
+  /**
+   * Limits routes, path counts and dependents to the audited part of
+   * the graph, e.g. a selection of workspaces. Defaults to the whole
+   * graph.
+   */
+  subgraph?: SubgraphOptions
   /** the base ids of the packages the discovery query matched */
   flagged: Set<DepID>
   archive: AuditArchive
@@ -486,6 +495,7 @@ export const buildAuditResult = ({
   auditLevel,
   importers,
   nodes,
+  subgraph = {},
   flagged,
   archive,
   warn = () => {},
@@ -572,7 +582,7 @@ export const buildAuditResult = ({
     let pathCount = 0
     let pathCountTruncated = false
     for (const n of group) {
-      const count = countDependencyPaths(n)
+      const count = countDependencyPaths(n, subgraph)
       pathCount += count.count
       pathCountTruncated ||= count.truncated
     }
@@ -582,7 +592,8 @@ export const buildAuditResult = ({
       severity: worst.severity,
       direct,
       path: safeText(
-        getDependencyPaths(node, { maxPaths: 1 }).paths[0],
+        getDependencyPaths(node, { ...subgraph, maxPaths: 1 })
+          .paths[0],
         512,
       ),
       pathCount,
@@ -598,7 +609,7 @@ export const buildAuditResult = ({
       const remediation =
         direct ?
           installFix(node.name, declared, target)
-        : dependentsFix(node.name, group, target)
+        : dependentsFix(node.name, group, target, subgraph)
       if (remediation) pkg.remediation = remediation
     }
 

@@ -3,6 +3,7 @@ import { error } from '@vltpkg/error-cause'
 import { actual, GraphModifier } from '@vltpkg/graph'
 import { Query } from '@vltpkg/query'
 import { SecurityArchive } from '@vltpkg/security-archive'
+import { Monorepo } from '@vltpkg/workspaces'
 import {
   asAuditLevel,
   auditFails,
@@ -142,11 +143,22 @@ export const command: CommandFn<AuditResult> = async conf => {
   }
   assertVltInstalled(projectRoot, 'audit')
 
+  // the configured monorepo only loads the selected workspaces, so a
+  // graph loaded with it ends at the workspaces they depend on: load
+  // every workspace, and use the selection to pick the importers
+  const selecting =
+    'workspace' in conf.values || 'workspace-group' in conf.values
   const graph = actual.load({
     ...conf.options,
     mainManifest,
     modifiers: GraphModifier.maybeLoad(conf.options),
-    monorepo,
+    monorepo:
+      selecting && monorepo ?
+        Monorepo.maybeLoad(projectRoot, {
+          scurry: conf.options.scurry,
+          packageJson,
+        })
+      : monorepo,
     loadManifests: true,
   })
   const { importers, selected } = selectImporters(conf, graph)
@@ -189,6 +201,11 @@ export const command: CommandFn<AuditResult> = async conf => {
     auditLevel,
     importers,
     nodes,
+    // routes and dependents of a selection stay inside it
+    subgraph:
+      selected ?
+        { within: nodes, importers: new Set(importers) }
+      : undefined,
     flagged: new Set(matched.map(node => baseDepID(node.id))),
     archive: securityArchive,
     warn: message => {

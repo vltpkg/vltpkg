@@ -39,6 +39,7 @@ const installed = (t: Test, files: Record<string, unknown> = {}) =>
 let graph: Graph.Graph
 const reports = new Map<DepID, PackageReportData>()
 const startCalls: SecurityArchiveRefreshOptions[] = []
+const loadCalls: Graph.ActualLoadOptions[] = []
 const stderr: string[] = []
 let startError: unknown = undefined
 
@@ -54,7 +55,12 @@ const Command = await t.mockImport<
   typeof import('../../src/commands/audit.ts')
 >('../../src/commands/audit.ts', {
   '@vltpkg/graph': t.createMock(Graph, {
-    actual: { load: () => graph },
+    actual: {
+      load: (options: Graph.ActualLoadOptions) => {
+        loadCalls.push(options)
+        return graph
+      },
+    },
   }),
   '@vltpkg/security-archive': {
     ...SecurityArchiveModule,
@@ -138,6 +144,7 @@ const run = async ({
 const reset = () => {
   reports.clear()
   startCalls.length = 0
+  loadCalls.length = 0
   stderr.length = 0
 }
 
@@ -345,20 +352,40 @@ t.test('workspaces', async t => {
   )
 
   const audit = async (values: Record<string, unknown>) => {
-    const { result, exitCode } = await run({ dir, values, monorepo })
+    // the configured monorepo only has the selected workspaces, the
+    // way the config loads it
+    const selected = Monorepo.load(dir, {
+      load: {
+        paths: values.workspace as string[] | undefined,
+        groups: values['workspace-group'] as string[] | undefined,
+      },
+    })
+    const { result, exitCode } = await run({
+      dir,
+      values,
+      monorepo: selected,
+    })
     const r = result
+    t.equal(
+      loadCalls.at(-1)?.monorepo?.size,
+      3,
+      'the graph has every workspace',
+    )
     return {
       exitCode,
       reported: Object.values(r.summary)
         .flat()
-        .map(p => `${p.name}:${p.direct ? 'direct' : 'transitive'}`),
+        .map(
+          p =>
+            `${p.name}:${p.direct ? 'direct' : 'transitive'}:${p.path}`,
+        ),
       scanned: r.scannedCount,
     }
   }
 
   t.strictSame(await audit({}), {
     exitCode: 1,
-    reported: ['evil:direct'],
+    reported: ['evil:direct:a > evil'],
     scanned: 2,
   })
   t.strictSame(await audit({ workspace: ['packages/b'] }), {
@@ -368,14 +395,23 @@ t.test('workspaces', async t => {
   })
   t.strictSame(await audit({ workspace: ['packages/a'] }), {
     exitCode: 1,
-    reported: ['evil:direct'],
+    reported: ['evil:direct:a > evil'],
     scanned: 1,
   })
   t.strictSame(
     await audit({ workspace: ['packages/c'] }),
-    { exitCode: 1, reported: ['evil:transitive'], scanned: 2 },
-    'what a selected workspace depends on is audited too',
+    {
+      exitCode: 1,
+      reported: ['evil:transitive:c > a > evil'],
+      scanned: 2,
+    },
+    'what a selected workspace depends on is audited too, through the unselected workspace',
   )
+  t.strictSame(await audit({ 'workspace-group': ['packages'] }), {
+    exitCode: 1,
+    reported: ['evil:direct:a > evil'],
+    scanned: 2,
+  })
   await t.rejects(
     run({ dir, values: { workspace: ['nope'] }, monorepo }),
     {
