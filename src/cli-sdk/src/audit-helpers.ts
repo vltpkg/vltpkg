@@ -203,14 +203,17 @@ const cvePattern = /^CVE-\d{4}-\d{4,}$/
 const ghsaPattern = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/
 const cwePattern = /^CWE-\d+$/
 
+/** The longest package name the npm registry accepts. */
+const maxNameLength = 214
+
 /**
- * npm's package-name grammar, at most 214 characters long. Names end
- * up in copy-pasteable commands.
+ * npm's package-name grammar, at most {@link maxNameLength} characters
+ * long. Names end up in copy-pasteable commands.
  */
 const packageNamePattern =
   /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/
 const isPackageName = (name: string): boolean =>
-  name.length <= 214 && packageNamePattern.test(name)
+  name.length <= maxNameLength && packageNamePattern.test(name)
 
 const isRecord = (o: unknown): o is Record<string, unknown> =>
   typeof o === 'object' && o !== null
@@ -959,7 +962,7 @@ const displayUrl = (url: string): string => {
 
 const label = (node: Node) => {
   const version = safeText(node.version, 64)
-  const name = safeText(node.name, 128)
+  const name = safeText(node.name, maxNameLength)
   return version ? `${name}@${version}` : name
 }
 
@@ -1053,7 +1056,7 @@ export const buildAuditResult = ({
       pathCountTruncated ||= count.truncated
     }
     const pkg: AuditPackage = {
-      name: safeText(node.name, 128),
+      name: safeText(node.name, maxNameLength),
       version: safeText(node.version, 64),
       severity: worst.severity,
       direct,
@@ -1074,7 +1077,7 @@ export const buildAuditResult = ({
           edge.name !== n.name &&
           (!subgraph.within || subgraph.within.has(edge.from))
         ) {
-          aliases.add(safeText(edge.name, 128))
+          aliases.add(safeText(edge.name, maxNameLength))
         }
       }
     }

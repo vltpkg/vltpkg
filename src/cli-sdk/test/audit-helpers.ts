@@ -1322,6 +1322,35 @@ t.test('remediation', async t => {
     )
   })
 
+  t.test('a long name is kept whole', async t => {
+    // the longest the npm registry accepts
+    const name = `a${'-'.repeat(212)}z`
+    const alias = `b${'-'.repeat(212)}z`
+    const graph = newGraph()
+    const node = place(graph, graph.mainImporter, name, '1.0.0')
+    place(graph, graph.mainImporter, name, '1.0.0', {
+      as: alias,
+      spec: `npm:${name}@^1.0.0`,
+    })
+    // two more that only differ at their last character, with no
+    // security data
+    const missing = [`c${'-'.repeat(212)}x`, `c${'-'.repeat(212)}y`]
+    for (const other of missing) {
+      place(graph, graph.mainImporter, other, '1.0.0')
+    }
+    const result = await audit(
+      graph,
+      new Map([[node, [cve('CVE-2026-0001')]]]),
+    )
+    const pkg = onlyPackage(result)
+    t.equal(pkg.name, name)
+    t.strictSame(pkg.aliases, [alias])
+    t.strictSame(
+      result.noData,
+      missing.map(other => `${other}@1.0.0`),
+    )
+  })
+
   t.test('no dependent at all', async t => {
     const graph = newGraph()
     const orphan = graph.addNode(
