@@ -853,6 +853,30 @@ t.test('EUSAGE heading is styled only with colors', async t => {
   t.notMatch(print(false), '\x1b[')
 })
 
+t.test('EUSAGE close match is yellow, not its backticks', async t => {
+  const { printErr } = await t.mockImport<
+    typeof import('../src/print-err.ts')
+  >('../src/print-err.ts')
+  const print = (colors: boolean, command: string) => {
+    const lines: string[] = []
+    printErr(
+      error('bloopy doop', {
+        code: 'EUSAGE',
+        validOptions: ['publish', 'revoke'],
+        found: command === 'help' ? 'publsh' : 'revok',
+      }),
+      (() => ({ usage: () => 'usage' })) as CommandUsage,
+      (...a: string[]) => void lines.push(...a),
+      { colors },
+      { command },
+    )
+    return lines.join('\n')
+  }
+  t.match(print(true, 'trust'), '`\x1b[33mrevoke\x1b[39m`?')
+  t.match(print(true, 'help'), '`\x1b[33mvlt publish\x1b[39m`?')
+  t.match(print(false, 'trust'), 'Did you mean `revoke`?')
+})
+
 t.test('didYouMean', async t => {
   const { didYouMean } = await t.mockImport<
     typeof import('../src/print-err.ts')

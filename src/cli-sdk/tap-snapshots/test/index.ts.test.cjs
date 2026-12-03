@@ -44,9 +44,11 @@ Error: No matching workspaces found. Make sure the vlt.json config, the "workspa
 `
 
 exports[`test/index.ts > TAP > unknown config > must match snapshot 1`] = `
-Invalid Option Flag
+✖ Invalid Option Flag
 Unknown option '--unknown'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- --unknown'
+
   Found: --unknown
+
   Run 'vlt help' for more information about available options.
 `
 

@@ -279,12 +279,11 @@ const printUsageError = (
   const details: string[] = []
   if (found) details.push(`Found: ${found}`)
   if (match) {
-    details.push(
-      `Did you mean \`${isHelp ? `vlt ${match}` : match}\`?`,
-    )
+    // highlighted in yellow like `vlt ls`, the backticks are not
+    const cmd = style('yellow', isHelp ? `vlt ${match}` : match)
+    details.push(`Did you mean \`${cmd}\`?`)
   }
   if (expected) details.push(`Expected one of: ${expected}`)
-  stderr('')
   stderr(style(['bold', 'red'], `✖ ${fieldLine(title)}`))
   if (details.length) {
     stderr('')

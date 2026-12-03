@@ -53,7 +53,7 @@ export const isCI = (): boolean =>
   )
 /* c8 ignore stop */
 
-const supportsColor = (stream: WriteStream) => {
+export const supportsColor = (stream: WriteStream) => {
   // the npm CLI's rule: any NO_COLOR but '' or '0' turns color off
   const { NO_COLOR } = process.env
   if (NO_COLOR && NO_COLOR !== '0') return false
