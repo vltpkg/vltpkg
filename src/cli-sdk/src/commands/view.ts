@@ -105,20 +105,22 @@ const formatScore = (score: number): string =>
 const formatAlertSeverity = (
   severity: PackageAlert['severity'],
 ): string => {
-  switch (severity) {
+  // widened: the feed spells medium `middle`, which the declared type
+  // does not list, so it rendered as `[MIDDLE]`
+  const level: unknown = severity
+  switch (level) {
     case 'critical':
       return '[CRITICAL]'
     case 'high':
       return '[HIGH]'
-    // `middle` is the feed's spelling of medium; previously unhandled,
-    // so these alerts fell through and rendered as `[MIDDLE]`
     case 'middle':
+    case 'medium':
       return '[MEDIUM]'
     case 'low':
       return '[LOW]'
     /* c8 ignore next 2 */
     default:
-      return `[${String(severity).toUpperCase()}]`
+      return `[${String(level).toUpperCase()}]`
   }
 }
 

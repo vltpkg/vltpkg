@@ -61,7 +61,7 @@ const mockSecurity: PackageReportData = {
       key: 'outdatedDependency',
       type: 'supplyChainRisk',
       severity: 'low',
-      category: 'supplyChainRisk',
+      category: 'supply-chain',
     },
   ],
   score: {
@@ -564,28 +564,28 @@ t.test('human formatting edge cases', async t => {
           {
             key: 'crit',
             type: 'vulnerability',
-            severity: 'critical',
-            category: 'vulnerability',
+            severity: 'critical' as const,
+            category: 'security',
           },
           {
             key: 'high',
             type: 'vulnerability',
-            severity: 'high',
-            category: 'vulnerability',
+            severity: 'high' as const,
+            category: 'security',
           },
           {
             key: 'med',
             type: 'risk',
-            severity: 'middle',
+            severity: 'medium' as const,
             category: 'quality',
           },
           {
             key: 'low',
             type: 'info',
-            severity: 'low',
-            category: 'other',
+            severity: 'low' as const,
+            category: 'info',
           },
-        ] satisfies PackageAlert[],
+        ],
       },
     }
     const output = Command.views.human(result, {}, {} as LoadedConfig)
@@ -593,6 +593,28 @@ t.test('human formatting edge cases', async t => {
     t.ok(output.includes('[HIGH]'))
     t.ok(output.includes('[MEDIUM]'))
     t.ok(output.includes('[LOW]'))
+  })
+
+  t.test('the feed spells medium as middle', async t => {
+    const result = {
+      packument: mockPackument,
+      manifest: mockManifest,
+      security: {
+        ...mockSecurity,
+        alerts: [
+          {
+            key: 'med',
+            type: 'mediumCVE',
+            // the declared type lists `medium`, the feed sends `middle`
+            severity: 'middle' as 'medium',
+            category: 'vulnerability',
+          },
+        ],
+      },
+    }
+    const output = Command.views.human(result, {}, {} as LoadedConfig)
+    t.ok(output.includes('[MEDIUM]'))
+    t.notOk(output.includes('[MIDDLE]'))
   })
 
   t.test('fallback name and version', async t => {
