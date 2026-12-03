@@ -1,21 +1,19 @@
-import { format } from 'node:util'
+import { format, styleText } from 'node:util'
 import { asRootError, findRootError } from '@vltpkg/output/error'
 import { isError } from '@vltpkg/types'
 import { setVltJsonOnly } from '@vltpkg/workspaces'
 import { loadPackageJson } from 'package-json-from-dist'
-import {
-  getSortedCliOptions,
-  getSortedKeys,
-} from './config/definition.ts'
+import { getSortedKeys } from './config/definition.ts'
 import { Config } from './config/index.ts'
 import {
   flushAndExit,
   outputCommand,
   stderr,
   stdout,
+  supportsColor,
 } from './output.ts'
 import { oneLine } from './markdown.ts'
-import { indent, MAX_ERROR_LINE } from './print-err.ts'
+import { didYouMean, indent, MAX_ERROR_LINE } from './print-err.ts'
 import { loadCommand } from './load-command.ts'
 import { mark } from '@vltpkg/output/trace'
 import { notifyUpdate } from './update-notifier.ts'
@@ -54,41 +52,64 @@ const loadVlt = async (cwd: string, argv: string[]) => {
     const print = (line: unknown) =>
       stderr(markdown ? oneLine(line, MAX_ERROR_LINE) : line)
     const isConfigFile = typeof path === 'string'
+    // a flag error in the human view is styled like a usage error
+    const styled = !isConfigFile && code !== 'ECONFIG' && !markdown
+    const colors = styled && wantsColor(argv)
+    const style = (f: Parameters<typeof styleText>[0], s: string) =>
+      colors ? styleText(f, s, { validateStream: false }) : s
     const msg =
       isConfigFile ? `Problem in Config File ${path}`
       : code === 'ECONFIG' ? 'Config Error'
       : 'Invalid Option Flag'
+    // the markdown view gets no list of keys or close match
+    const unknownKey =
+      !wanted && !name && code !== 'ECONFIG' && !markdown
     const validOptions =
-      wanted || name || code === 'ECONFIG' || markdown ? undefined
-      : isConfigFile ? getSortedKeys()
-      : getSortedCliOptions()
-    print(msg)
+      unknownKey && isConfigFile ? getSortedKeys() : undefined
+    // a close match, not the full list, for an unknown flag
+    const match =
+      unknownKey && !isConfigFile && typeof found === 'string' ?
+        didYouMean(found.replace(/^-+|=.*/gs, ''), getSortedKeys())
+      : undefined
+    print(styled ? style(['bold', 'red'], `✖ ${msg}`) : msg)
     print(err.message)
-    if (name) print(indent(`Field: ${format(name)}`))
+    const details: string[] = []
+    if (name) details.push(style('yellow', `Field: ${format(name)}`))
     if (found !== undefined) {
-      print(
-        indent(
-          `Found: ${isConfigFile ? JSON.stringify(found) : format(found)}`,
-        ),
+      details.push(
+        `Found: ${isConfigFile ? JSON.stringify(found) : format(found)}`,
       )
     }
-    if (wanted) print(indent(`Wanted: ${format(wanted)}`))
+    if (wanted) details.push(`Wanted: ${format(wanted)}`)
     if (Array.isArray(validValues)) {
-      print(indent(`Valid values: ${validValues.join(', ')}`))
+      details.push(`Valid values: ${validValues.join(', ')}`)
     }
     // eg the global project can't be created
-    if (isError(cause)) print(indent(`Cause: ${cause.message}`))
+    if (isError(cause)) details.push(`Cause: ${cause.message}`)
     if (validOptions) {
-      stderr(indent('Valid Options:'))
-      stderr(indent(validOptions.join('\n'), 4))
+      details.push(
+        `Valid Options:\n${indent(validOptions.join('\n'))}`,
+      )
     }
+    if (match) {
+      // only the flag is yellow, not its backticks
+      const flag = style('yellow', `--${match}`)
+      details.push(`Did you mean \`${flag}\`?`)
+    }
+    // a flag error sets its details apart, like a usage error
+    if (styled && details.length) print('')
+    for (const detail of details) print(indent(detail))
     // `vlt help` would fail the same way
     if (code !== 'ECONFIG') {
+      if (styled) print('')
       print(
         markdown ?
           'Run `vlt help` for usage'
         : indent(
-            `Run 'vlt help' for more information about available options.`,
+            style(
+              'dim',
+              `Run 'vlt help' for more information about available options.`,
+            ),
           ),
       )
     }
@@ -105,6 +126,20 @@ const wantsMarkdown = (argv: string[]) => {
     else if (arg.startsWith('--view=')) view = arg.slice(7)
   }
   return view === 'markdown' || view === 'agent'
+}
+
+// the last `--color` or `--no-color` before `--`, else VLT_COLOR, else
+// what stderr supports; a vlt.json color is unseen
+const wantsColor = (argv: string[]) => {
+  const env = process.env.VLT_COLOR
+  // as the config reads it: only '1' is true
+  let color = env === undefined ? undefined : env === '1'
+  for (const arg of argv) {
+    if (arg === '--') break
+    if (arg === '--color' || arg === '-c') color = true
+    else if (arg === '--no-color' || arg === '-C') color = false
+  }
+  return color ?? supportsColor(process.stderr)
 }
 
 const run = async () => {

@@ -15,9 +15,14 @@ export const run = async (
   {
     argv = [],
     cwd = process.cwd(),
+    stderrColor = false,
+    mocks = {},
   }: {
     argv?: string[]
     cwd?: string
+    /** whether stderr supports color */
+    stderrColor?: boolean
+    mocks?: Record<string, unknown>
   } = {},
 ) => {
   // Do not pick up user configs in the home directory
@@ -54,7 +59,9 @@ export const run = async (
           state.config = conf
         },
         flushAndExit: (code?: number) => process.exit(code),
+        supportsColor: () => stderrColor,
       },
+      ...mocks,
     },
   )
   unload()
@@ -190,6 +197,119 @@ t.test('unknown config', async t => {
   t.matchSnapshot(logs.join('\n'))
 })
 
+t.test('unknown config with a close match', async t => {
+  t.intercept(process, 'exit', {
+    value: () => {
+      throw new Error()
+    },
+  })
+  const { logs } = await run(t, { argv: ['--registr=x'] })
+  t.ok(logs.includes('  Did you mean `--registry`?'))
+  t.equal(
+    logs.at(-1),
+    "  Run 'vlt help' for more information about available options.",
+  )
+})
+
+t.test('unknown config colors', async t => {
+  t.intercept(process, 'exit', {
+    value: () => {
+      throw new Error()
+    },
+  })
+  const bold = (s: string) => `\x1b[1m${s}\x1b[22m`
+  const red = (s: string) => `\x1b[31m${s}\x1b[39m`
+  const yellow = (s: string) => `\x1b[33m${s}\x1b[39m`
+  const dim = (s: string) => `\x1b[2m${s}\x1b[22m`
+  const help =
+    "Run 'vlt help' for more information about available options."
+  const logs = async (argv: string[], stderrColor = false) =>
+    (await run(t, { argv, stderrColor })).logs
+
+  const colored = await logs(['--registr=x'], true)
+  t.equal(colored[0], bold(red('✖ Invalid Option Flag')))
+  t.ok(
+    colored.includes(`  Did you mean \`${yellow('--registry')}\`?`),
+    'only the flag is yellow, not its backticks',
+  )
+  t.equal(colored.at(-1), `  ${dim(help)}`)
+  t.ok(
+    (await logs(['--access=bogus'], true)).includes(
+      `  ${yellow('Field: access')}`,
+    ),
+    'the field is yellow',
+  )
+
+  const plain = [
+    '✖ Invalid Option Flag',
+    "Unknown option '--registr'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- --registr'",
+    '',
+    '  Found: --registr=x',
+    '  Did you mean `--registry`?',
+    '',
+    `  ${help}`,
+  ]
+  t.strictSame(
+    await logs(['--registr=x']),
+    plain,
+    'stderr has no color',
+  )
+  t.strictSame(await logs(['--registr=x', '--no-color'], true), plain)
+  t.strictSame(await logs(['--registr=x', '-C'], true), plain)
+  t.strictSame(await logs(['--registr=x', '-c', '-C'], true), plain)
+  t.strictSame(
+    await logs(['--registr=x', '--', '--color']),
+    plain,
+    'a --color after -- is a positional',
+  )
+  t.equal((await logs(['--registr=x', '--color']))[0], colored[0])
+  t.equal(
+    (await logs(['--registr=x', '-C', '-c']))[0],
+    colored[0],
+    'the last one wins',
+  )
+  process.env.VLT_COLOR = '0'
+  t.strictSame(
+    await logs(['--registr=x'], true),
+    plain,
+    'VLT_COLOR=0 turns color off, as in the config',
+  )
+  t.equal((await logs(['--registr=x', '-c']))[0], colored[0])
+  process.env.VLT_COLOR = '1'
+  t.equal((await logs(['--registr=x']))[0], colored[0])
+  t.strictSame(await logs(['--registr=x', '-C']), plain)
+  delete process.env.VLT_COLOR
+
+  // no blank line for details that are not there
+  const { logs: bare } = await run(t, {
+    mocks: {
+      '../src/config/index.ts': {
+        Config: {
+          load: async () => {
+            throw new Error('could not serialize value', {
+              cause: { code: 'JACKSPEAK' },
+            })
+          },
+        },
+      },
+    },
+  })
+  t.strictSame(bare, [
+    '✖ Invalid Option Flag',
+    'could not serialize value',
+    '',
+    `  ${help}`,
+  ])
+
+  // a config file error is not styled
+  const cwd = t.testdir({
+    'vlt.json': JSON.stringify({ config: { color: 'foo' } }),
+  })
+  const { logs: file } = await run(t, { argv: ['--color'], cwd })
+  t.match(file[0], /^Problem in Config File /)
+  t.notMatch(file.join('\n'), '\x1b[')
+})
+
 t.test('invalid option value', async t => {
   let exitCode = 0
   t.intercept(process, 'exit', {
@@ -206,10 +326,12 @@ t.test('invalid option value', async t => {
   t.type(error, Error)
   t.equal(exitCode, 1)
   t.strictSame(logs, [
-    'Invalid Option Flag',
+    '✖ Invalid Option Flag',
     'Invalid value provided for --update-check-interval: 0',
+    '',
     '  Field: update-check-interval',
     '  Found: 0',
+    '',
     "  Run 'vlt help' for more information about available options.",
   ])
 })
@@ -228,11 +350,13 @@ t.test('invalid option value with fixed values', async t => {
   t.type(error, Error)
   t.equal(exitCode, 1)
   t.strictSame(logs, [
-    'Invalid Option Flag',
+    '✖ Invalid Option Flag',
     'Invalid value provided for --access: "bogus"',
+    '',
     '  Field: access',
     '  Found: bogus',
     '  Valid values: public, restricted',
+    '',
     "  Run 'vlt help' for more information about available options.",
   ])
 })
@@ -274,7 +398,6 @@ t.test('unknown flag in the markdown view', async t => {
 
   const textForm = await logs(['--nope', '--', '--view=markdown'])
   t.equal(textForm.at(-1), text)
-  t.ok(textForm.includes('  Valid Options:'))
 
   process.env.VLT_VIEW = 'agent'
   t.strictSame(await logs(['--nope']), markdown)

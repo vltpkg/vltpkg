@@ -53,8 +53,11 @@ t.test('help with invalid command', async t => {
     } as unknown as LoadedConfig)
     t.fail('should have thrown')
   } catch (err: any) {
-    t.equal(err.message, 'Unknown command: nonexistent')
+    t.equal(err.message, 'Unknown command')
     t.equal(err.cause?.code, 'EUSAGE')
+    t.equal(err.cause?.found, 'nonexistent')
+    t.ok(err.cause?.validOptions.includes('publish'))
+    t.notOk(err.cause?.validOptions.includes('pub'), 'no aliases')
   }
 })
 

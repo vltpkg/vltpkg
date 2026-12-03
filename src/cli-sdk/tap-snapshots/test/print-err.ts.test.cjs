@@ -602,8 +602,47 @@ Run \`vlt help ls\` for usage
 `
 
 exports[`test/print-err.ts > TAP > snapshots > EUSAGE > basic > output 1`] = `
-usage
-Usage Error: bloopy doop
+✖ Usage Error: bloopy doop
+
+  usage
+
+  Run \`vlt help install\` for all options.
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EUSAGE > close match and usage lines > markdown 1`] = `
+Usage Error: Invalid trust subcommand
+  Found: revok
+  Valid options: github, list, ls, revoke
+Run \`vlt help trust\` for usage
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EUSAGE > close match and usage lines > output 1`] = `
+✖ Usage Error: Invalid trust subcommand
+
+  Found: revok
+  Did you mean \`revoke\`?
+  Expected one of: github, list, ls, revoke
+
+  Usage:
+    vlt trust github
+    vlt trust revoke
+
+  Run \`vlt help trust\` for all options.
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EUSAGE > unknown command > markdown 1`] = `
+Usage Error: Unknown command
+  Found: publsh
+Run \`vlt help\` for usage
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EUSAGE > unknown command > output 1`] = `
+✖ Usage Error: Unknown command
+
+  Found: publsh
+  Did you mean \`vlt publish\`?
+
+  Run \`vlt help\` to list all commands.
 `
 
 exports[`test/print-err.ts > TAP > snapshots > EUSAGE > validOptions > markdown 1`] = `
@@ -614,10 +653,14 @@ Run \`vlt help ls\` for usage
 `
 
 exports[`test/print-err.ts > TAP > snapshots > EUSAGE > validOptions > output 1`] = `
-usage
-Usage Error: bloopy doop
+✖ Usage Error: bloopy doop
+
   Found: x
-  Valid options: a, b
+  Expected one of: a, b
+
+  usage
+
+  Run \`vlt help install\` for all options.
 `
 
 exports[`test/print-err.ts > TAP > snapshots > graph-run error no stdio output > file 1`] = `

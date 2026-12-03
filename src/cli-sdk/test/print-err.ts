@@ -19,7 +19,11 @@ const testErr = async (
   t: Test,
   name: string,
   e: unknown,
-  opts?: { formatter?: ErrorFormatOptions },
+  opts?: {
+    formatter?: ErrorFormatOptions
+    usage?: string
+    command?: string
+  },
 ) =>
   t.test(name, async t => {
     const dir = t.testdir()
@@ -40,11 +44,16 @@ const testErr = async (
     const { printErr } = await t.mockImport<
       typeof import('../src/print-err.ts')
     >('../src/print-err.ts')
+    const usage = (() => ({
+      usage: () => opts?.usage ?? 'usage',
+    })) as CommandUsage
+    const command = opts?.command ?? 'install'
     printErr(
       e,
-      (() => ({ usage: () => 'usage' })) as CommandUsage,
+      usage,
       (...a: string[]) => void lines.push(...a.join(' ').split('\n')),
       { ...formatOptions, ...opts?.formatter },
+      { command },
     )
 
     const linesNoFile: string[] = []
@@ -65,10 +74,11 @@ const testErr = async (
     })
     printErrNoFile(
       e,
-      (() => ({ usage: () => 'usage' })) as CommandUsage,
+      usage,
       (...a: string[]) =>
         void linesNoFile.push(...a.join(' ').split('\n')),
       { ...formatOptions, ...opts?.formatter },
+      { command },
     )
 
     let fileContents: string | null = null
@@ -85,7 +95,10 @@ const testErr = async (
 
     // the markdown view, with and without an error log, after the log
     // is read: parseError() changes the error it is given
-    const markdown = { view: 'markdown', command: 'ls' }
+    const markdown = {
+      view: 'markdown',
+      command: opts?.command ?? 'ls',
+    }
     const md: string[] = []
     printErr(
       e,
@@ -170,6 +183,30 @@ t.test('snapshots', async t => {
         validOptions: ['a', 'b'],
         found: 'x',
       }),
+    )
+    await testErr(
+      t,
+      'close match and usage lines',
+      error('Invalid trust subcommand', {
+        code: 'EUSAGE',
+        validOptions: ['github', 'list', 'ls', 'revoke'],
+        found: 'revok',
+      }),
+      {
+        command: 'trust',
+        usage:
+          'Usage:\n  vlt trust github\n  vlt trust revoke\n\nManage trust\n\n  Options',
+      },
+    )
+    await testErr(
+      t,
+      'unknown command',
+      error('Unknown command', {
+        code: 'EUSAGE',
+        validOptions: ['install', 'publish', 'query'],
+        found: 'publsh',
+      }),
+      { command: 'help' },
     )
   })
 
@@ -795,4 +832,58 @@ t.test('markdown view', async t => {
     t.match(lines.join('\n'), /Full details written to:/)
     t.notMatch(lines.join('\n'), /Full details:|ci-log-marker/)
   })
+})
+
+t.test('EUSAGE heading is styled only with colors', async t => {
+  const { printErr } = await t.mockImport<
+    typeof import('../src/print-err.ts')
+  >('../src/print-err.ts')
+  const print = (colors: boolean) => {
+    const lines: string[] = []
+    printErr(
+      error('bloopy doop', { code: 'EUSAGE' }),
+      (() => ({ usage: () => 'usage' })) as CommandUsage,
+      (...a: string[]) => void lines.push(...a),
+      { colors },
+      { command: 'install' },
+    )
+    return lines.join('\n')
+  }
+  t.match(print(true), '\x1b[')
+  t.notMatch(print(false), '\x1b[')
+})
+
+t.test('EUSAGE close match is yellow, not its backticks', async t => {
+  const { printErr } = await t.mockImport<
+    typeof import('../src/print-err.ts')
+  >('../src/print-err.ts')
+  const print = (colors: boolean, command: string) => {
+    const lines: string[] = []
+    printErr(
+      error('bloopy doop', {
+        code: 'EUSAGE',
+        validOptions: ['publish', 'revoke'],
+        found: command === 'help' ? 'publsh' : 'revok',
+      }),
+      (() => ({ usage: () => 'usage' })) as CommandUsage,
+      (...a: string[]) => void lines.push(...a),
+      { colors },
+      { command },
+    )
+    return lines.join('\n')
+  }
+  t.match(print(true, 'trust'), '`\x1b[33mrevoke\x1b[39m`?')
+  t.match(print(true, 'help'), '`\x1b[33mvlt publish\x1b[39m`?')
+  t.match(print(false, 'trust'), 'Did you mean `revoke`?')
+})
+
+t.test('didYouMean', async t => {
+  const { didYouMean } = await t.mockImport<
+    typeof import('../src/print-err.ts')
+  >('../src/print-err.ts')
+  t.equal(didYouMean('revok', ['github', 'revoke']), 'revoke')
+  t.equal(didYouMean('list', ['list']), undefined, 'exact match')
+  t.equal(didYouMean('push', ['publish']), undefined, 'too far')
+  t.equal(didYouMean('abcdef', ['abcdxy', 'abcdex']), 'abcdex')
+  t.equal(didYouMean('abcde', ['abcdx', 'abcdy']), 'abcdx', 'tie')
 })

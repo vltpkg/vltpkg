@@ -39,10 +39,11 @@ const {
         err: unknown,
         _usage: unknown,
         _stderr: unknown,
-        _opts: unknown,
+        opts: unknown,
         context: unknown,
       ) {
         errsPrinted.push(err)
+        errOpts.push(opts)
         errContexts.push(context)
       },
     }),
@@ -56,7 +57,8 @@ const {
 )
 
 const errsPrinted: unknown[] = []
-// the view and command each printErr call got
+// the format options and the context of each printErr call
+const errOpts: unknown[] = []
 const errContexts: unknown[] = []
 // errsPrinted.length at each conf.abort()
 const aborted: number[] = []
@@ -953,4 +955,37 @@ t.test('--global', async t => {
     } as unknown as LoadedConfig)
     t.strictSame(logs(), [['usage']])
   })
+})
+
+t.test('NO_COLOR turns error colors off', async t => {
+  const { exitCode = 0 } = process
+  t.teardown(() => {
+    delete process.env.FORCE_COLOR
+    delete process.env.NO_COLOR
+    if (t.passing()) process.exitCode = exitCode
+  })
+  const failing: Command<true> = {
+    async command() {
+      throw new Error('nope')
+    },
+    usage: () => ({ usage: () => 'usage' }) as Jack,
+    views: {},
+  }
+  const conf = {
+    command: 'install',
+    explicit: {},
+    values: { view: 'inspect' },
+    options: {},
+    abort,
+  } as unknown as LoadedConfig
+  process.env.FORCE_COLOR = '1'
+  for (const [noColor, colors] of [
+    ['1', false],
+    ['0', true],
+  ] as const) {
+    process.env.NO_COLOR = noColor
+    errOpts.length = 0
+    await outputCommand(failing, conf)
+    t.match(errOpts, [{ colors }], `NO_COLOR=${noColor}`)
+  }
 })
