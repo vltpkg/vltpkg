@@ -5,6 +5,7 @@ import type { CommandFn, CommandUsage } from '../index.ts'
 import { lazyView } from '../view.ts'
 import type { Views } from '../view.ts'
 import type { InstallResult } from './install.ts'
+import { withDiff } from './install/summary.ts'
 
 export type CIResult = Pick<
   InstallResult,
@@ -53,6 +54,10 @@ export const views = {
     async () =>
       (await import('./install/reporter.ts')).InstallReporter,
   ),
+  markdown: lazyView(
+    async () =>
+      (await import('./install/markdown.ts')).installMarkdownView,
+  ),
 } as const satisfies Views<CIResult>
 
 export const command: CommandFn<CIResult> = async conf => {
@@ -69,6 +74,9 @@ export const command: CommandFn<CIResult> = async conf => {
     lockfileOnly: conf.options['lockfile-only'],
   }
 
-  const { buildQueue, graph, skills } = await install(ciOptions)
-  return { buildQueue, graph, ...(skills ? { skills } : null) }
+  const { buildQueue, graph, diff, skills } = await install(ciOptions)
+  return withDiff(
+    { buildQueue, graph, ...(skills ? { skills } : null) },
+    diff,
+  )
 }

@@ -1,9 +1,11 @@
 import t from 'tap'
 import type { LoadedConfig } from '../../src/config/index.ts'
 import type { CIResult } from '../../src/commands/ci.ts'
+import * as summary from '../../src/commands/install/summary.ts'
 import { loadLazyView } from '../../src/view.ts'
 
 const options = {}
+const diff = { the: 'diff' }
 let log = ''
 t.afterEach(() => (log = ''))
 const warned: unknown[] = []
@@ -17,6 +19,7 @@ const Command = await t.mockImport<
       return {
         graph: {},
         buildQueue: ['··a@1.0.0'],
+        diff,
         ...(opts.allowSkills ?
           {
             skills: {
@@ -31,6 +34,7 @@ const Command = await t.mockImport<
   '../../src/migrate-workspaces.ts': {
     warnIgnoredWorkspaces: (conf: LoadedConfig) => warned.push(conf),
   },
+  '../../src/commands/install/summary.ts': summary,
 })
 
 t.test('usage', t => {
@@ -57,6 +61,12 @@ t.test('command execution', async t => {
     result.buildQueue,
     ['··a@1.0.0'],
     'passes buildQueue through',
+  )
+  t.equal(summary.diffOf(result), diff, 'the diff is kept')
+  t.strictSame(
+    Object.keys(result),
+    ['buildQueue', 'graph'],
+    'not in the result',
   )
 })
 
@@ -118,6 +128,9 @@ t.test('views', async t => {
     'InstallReporter',
     'human view uses InstallReporter',
   )
+
+  const markdown = await loadLazyView(Command.views.markdown)
+  t.equal(markdown.name, 'installMarkdownView')
 
   t.end()
 })

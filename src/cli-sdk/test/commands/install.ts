@@ -5,6 +5,7 @@ import t from 'tap'
 import type { LoadedConfig } from '../../src/config/index.ts'
 import type { InstallResult } from '../../src/commands/install.ts'
 import type { SelfUpdate } from '../../src/self-update.ts'
+import { isLazyView, loadLazyView } from '../../src/view.ts'
 
 const options = {}
 const parsedAdd = new Map()
@@ -1281,4 +1282,10 @@ t.test('saves --allow-scripts after install', async t => {
     await t.rejects(run(), { message: 'bad query' })
     t.strictSame(log, ['check allow-scripts #bad'])
   })
+})
+
+t.test('views.markdown is the install markdown view', async t => {
+  t.ok(isLazyView(Command.views.markdown))
+  const markdown = await loadLazyView(Command.views.markdown)
+  t.equal(markdown.name, 'installMarkdownView')
 })

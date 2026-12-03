@@ -231,6 +231,10 @@ export const views = {
     async () =>
       (await import('./install/reporter.ts')).InstallReporter,
   ),
+  markdown: lazyView(
+    async () =>
+      (await import('./install/markdown.ts')).installMarkdownView,
+  ),
 } as const satisfies Views<InstallCommandResult>
 
 export const command: CommandFn<

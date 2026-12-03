@@ -10,6 +10,7 @@ import type { CommandFn, CommandUsage } from '../index.ts'
 import { lazyView } from '../view.ts'
 import type { Views } from '../view.ts'
 import type { InstallResult } from './install.ts'
+import { withDiff } from './install/summary.ts'
 
 export const needsRegistry = 'read'
 export const needsNpmRegistry = true
@@ -95,6 +96,10 @@ export const views = {
     async () =>
       (await import('./install/reporter.ts')).InstallReporter,
   ),
+  markdown: lazyView(
+    async () =>
+      (await import('./install/markdown.ts')).installMarkdownView,
+  ),
 } as const satisfies Views<InstallResult>
 
 // a package name, never a spec or query
@@ -136,7 +141,7 @@ export const command: CommandFn<InstallResult> = async conf => {
       String(conf.get('allow-scripts'))
     : ':not(*)'
   /* c8 ignore stop */
-  const { buildQueue, graph, skills } = await update({
+  const { buildQueue, graph, diff, skills } = await update({
     ...conf.options,
     allowScripts,
     target,
@@ -149,7 +154,7 @@ export const command: CommandFn<InstallResult> = async conf => {
     await conf.addConfigToFile(persist.which, persist.values)
   const allowSkillsSave = await saveAllow(conf, 'allow-skills')
   const allowScriptsSave = await saveAllow(conf, 'allow-scripts')
-  return {
+  const result = {
     buildQueue,
     graph,
     ...(persist ? { persistedConfig: persist } : null),
@@ -157,4 +162,5 @@ export const command: CommandFn<InstallResult> = async conf => {
     ...(allowSkillsSave ? { allowSkills: allowSkillsSave } : null),
     ...(allowScriptsSave ? { allowScripts: allowScriptsSave } : null),
   }
+  return withDiff(result, diff)
 }

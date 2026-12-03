@@ -2,9 +2,11 @@ import { error } from '@vltpkg/error-cause'
 import t from 'tap'
 import type { LoadedConfig } from '../../src/config/index.ts'
 import type { InstallResult } from '../../src/commands/install.ts'
+import * as summary from '../../src/commands/install/summary.ts'
 import { isLazyView, loadLazyView } from '../../src/view.ts'
 
 const options = {}
+const diff = { the: 'diff' }
 let log = ''
 t.afterEach(() => (log = ''))
 
@@ -17,9 +19,11 @@ const Command = await t.mockImport<
       log += 'update\n'
       return {
         graph: {},
+        diff,
       }
     },
   },
+  '../../src/commands/install/summary.ts': summary,
 })
 
 t.test('usage', t => {
@@ -37,6 +41,22 @@ t.test('update with no arguments', async t => {
     get: (_key: string) => undefined,
   } as unknown as LoadedConfig)
   t.matchSnapshot(log, 'should call update with expected options')
+})
+
+t.test('keeps the diff next to the result', async t => {
+  const result = await Command.command({
+    positionals: [],
+    values: {},
+    options,
+    explicit: {},
+    get: (_key: string) => undefined,
+  } as unknown as LoadedConfig)
+  t.equal(summary.diffOf(result), diff)
+  t.strictSame(
+    Object.keys(result),
+    ['buildQueue', 'graph'],
+    'not in the result',
+  )
 })
 
 t.test('unknown spec prefix from package.json', async t => {
@@ -136,6 +156,12 @@ t.test('views.human uses InstallReporter', async t => {
   t.ok(isLazyView(Command.views.human))
   const human = await loadLazyView(Command.views.human)
   t.equal(human.name, 'InstallReporter')
+})
+
+t.test('views.markdown is the install markdown view', async t => {
+  t.ok(isLazyView(Command.views.markdown))
+  const markdown = await loadLazyView(Command.views.markdown)
+  t.equal(markdown.name, 'installMarkdownView')
 })
 
 // Test JSON view with buildQueue

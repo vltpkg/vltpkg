@@ -1,9 +1,10 @@
-import type { Diff, UpToDate } from '@vltpkg/graph'
+import type { Diff, Node, UpToDate } from '@vltpkg/graph'
 
 /**
  * The add / change / remove lists of an install: a package name that is
  * both added and removed is a change, and removed nodes that were never
- * on disk are left out.
+ * on disk are left out. `nodes` holds the node behind each `add` and
+ * `change` entry; entries replayed from `upToDate` have none.
  */
 export const installSummary = (i: {
   diff?: Diff
@@ -16,6 +17,7 @@ export const installSummary = (i: {
   // platform-specific binaries). These end up in the delete set via
   // optionalFail but should not be reported as removals.
   const actual = i.diff?.from
+  const nodes = new Map<object, Node>()
 
   // Build a map of deleted nodes by name for detecting changes
   const deletedByName = new Map<
@@ -47,19 +49,42 @@ export const installSummary = (i: {
     const prev = deletedByName.get(node.name)
     if (prev) {
       // Package exists in both add and delete = changed
-      change.push({
+      const entry = {
         name: node.name,
         from: prev.version,
         to: node.version,
-      })
+      }
+      change.push(entry)
+      nodes.set(entry, node)
       deletedByName.delete(node.name)
     } else {
-      add.push({ name: node.name, version: node.version })
+      const entry = { name: node.name, version: node.version }
+      add.push(entry)
+      nodes.set(entry, node)
     }
   }
 
   // Remaining deleted nodes that weren't matched = pure removals
   const remove = [...deletedByName.values()]
 
-  return { add, change, remove }
+  return { add, change, remove, nodes }
 }
+
+const diffs = new WeakMap<object, Diff>()
+
+/**
+ * Keep the diff of an install next to a result that does not carry it,
+ * for the markdown view. The result, and what other views print of it,
+ * stays as it is.
+ */
+export const withDiff = <R extends object>(
+  result: R,
+  diff?: Diff,
+): R => {
+  if (diff) diffs.set(result, diff)
+  return result
+}
+
+/** The diff kept with {@link withDiff}, if any. */
+export const diffOf = (result: object): Diff | undefined =>
+  diffs.get(result)

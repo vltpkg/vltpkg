@@ -2,9 +2,12 @@ import { PathScurry } from 'path-scurry'
 import t from 'tap'
 import type { LoadedConfig } from '../../src/config/index.ts'
 import type { UninstallResult } from '../../src/commands/uninstall.ts'
+import * as summary from '../../src/commands/install/summary.ts'
 import type { SelfRefused } from '../../src/self-update.ts'
+import { loadLazyView } from '../../src/view.ts'
 
 const options = { scurry: new PathScurry() }
+const diff = { the: 'diff' }
 let log = ''
 let uninstallOptions: Record<string, unknown> | undefined
 
@@ -17,10 +20,13 @@ const Command = await t.mockImport<
       log += 'uninstall\n'
       return {
         graph: {},
+        // the whole reify result
+        diff: { diff },
         ...(opts.allowSkills ? { skills: { removed: [] } } : null),
       }
     },
   },
+  '../../src/commands/install/summary.ts': summary,
   '../../src/parse-add-remove-args.ts': {
     parseRemoveArgs: (conf: LoadedConfig, _scurry: PathScurry) => {
       const items =
@@ -40,13 +46,15 @@ t.matchSnapshot(Command.usage().usage(), 'usage')
 
 // removes a package
 log = ''
-await Command.command({
+const removed = await Command.command({
   positionals: ['abbrev@2'],
   values: {},
   options,
   get: (_key: string) => undefined,
 } as LoadedConfig)
 t.matchSnapshot(log, 'should uninstall a dependency')
+t.equal(summary.diffOf(removed), diff, 'the diff is kept')
+t.strictSame(Object.keys(removed), ['graph'], 'not in the result')
 
 // forwards --lockfile-only to the graph as `lockfileOnly`
 log = ''
@@ -189,4 +197,9 @@ t.test('--global', async t => {
   t.strictSame(await Command.command(conf()), { self: no })
   t.equal(glog, 'assert\nself\n', 'nothing removed')
   t.strictSame(Command.views.json({ self: no }), { self: no })
+})
+
+t.test('views.markdown is the install markdown view', async t => {
+  const markdown = await loadLazyView(Command.views.markdown)
+  t.equal(markdown.name, 'installMarkdownView')
 })
