@@ -9,7 +9,10 @@ import { error } from '@vltpkg/error-cause'
 import { userAgent } from '@vltpkg/user-agent'
 import { XDG } from '@vltpkg/xdg'
 import { asPackageReportData, getItemScore } from './types.ts'
-import { __CODE_SPLIT_SCRIPT_NAME } from './update-expired.ts'
+import {
+  __CODE_SPLIT_SCRIPT_NAME,
+  busyTimeout,
+} from './update-expired.ts'
 import type { UpdateExpiredPayload } from './update-expired.ts'
 import type { DepID } from '@vltpkg/dep-id'
 import type { NodeLike } from '@vltpkg/types'
@@ -71,6 +74,11 @@ export type SecurityArchiveOptions = LRUCache.OptionsBase<
    * unscanned and a warning is printed.
    */
   timeout?: number
+  /**
+   * Print no warnings, for a caller that reports what went wrong
+   * itself, e.g. from {@link SecurityArchive.timedOut}.
+   */
+  quiet?: boolean
 }
 
 /**
@@ -90,6 +98,7 @@ export class SecurityArchive
   #path: string
   #retries: number
   #timeout: number
+  #quiet: boolean
   #nodesByName = new Map<string, Set<NodeLike>>()
   #nodesByID = new Map<DepID, NodeLike>()
 
@@ -147,6 +156,7 @@ export class SecurityArchive
     this.#path =
       options.path ?? new XDG('vlt').cache('security-archive.db')
     this.#retries = options.retries ?? 3
+    this.#quiet = options.quiet ?? false
     this.#timeout =
       asTimeout(options.timeout) ??
       asTimeout(process.env.VLT_SECURITY_ARCHIVE_TIMEOUT) ??
@@ -207,12 +217,35 @@ export class SecurityArchive
     }
   }
 
+  #warn(message: string) {
+    // eslint-disable-next-line no-console
+    if (!this.#quiet) console.warn(message)
+  }
+
+  /**
+   * Runs a database step, naming the database file in what it throws:
+   * a locked, unreadable or corrupt cache is not a failed fetch.
+   */
+  #useDatabase<T>(step: () => T): T {
+    try {
+      return step()
+    } catch (err) {
+      // node:sqlite throws errors
+      const { message } = err as Error
+      throw error(
+        `Could not use the security data cache at ${this.#path}: ${message}`,
+        { path: this.#path, cause: err },
+      )
+    }
+  }
+
   /**
    * Opens a connection to the database at the given path.
    */
   #openDatabase(): DatabaseSync {
     mkdirSync(dirname(this.#path), { recursive: true })
     const db = new DatabaseSync(this.#path)
+    db.exec(`PRAGMA busy_timeout = ${busyTimeout}`)
     db.exec(
       'CREATE TABLE IF NOT EXISTS cache ' +
         '(depID TEXT PRIMARY KEY, report TEXT, ttl INTEGER, start INTEGER) ' +
@@ -420,8 +453,7 @@ export class SecurityArchive
     } catch (err) {
       if (!signal.aborted) throw err
       this.timedOut = true
-      // eslint-disable-next-line no-console
-      console.warn(
+      this.#warn(
         `security-archive: timed out after ${this.#timeout}ms fetching security data; ${queue.size} package(s) left unscanned (use :scanned to exclude them). Set VLT_SECURITY_ARCHIVE_TIMEOUT=<ms> to wait longer.`,
       )
     }
@@ -463,8 +495,7 @@ export class SecurityArchive
           }),
         )
       } else {
-        // eslint-disable-next-line no-console
-        console.warn(
+        this.#warn(
           `security-archive: failed to find node for ${scope}${data.name}@${data.version} found in the response.`,
         )
       }
@@ -532,7 +563,7 @@ export class SecurityArchive
     this.clear()
     this.timedOut = false
 
-    const db = this.#openDatabase()
+    const db = this.#useDatabase(() => this.#openDatabase())
 
     // indexes nodes by name and id for quick lookup
     this.#nodesByName.clear()
@@ -548,7 +579,9 @@ export class SecurityArchive
     }
 
     try {
-      this.#loadItemsFromDatabase(db, nodes, blocking)
+      this.#useDatabase(() =>
+        this.#loadItemsFromDatabase(db, nodes, blocking),
+      )
 
       const queue = this.#queueUpRequiredPackages(blocking)
       const refreshed = new Set<DepID>()
@@ -558,8 +591,16 @@ export class SecurityArchive
         // on timeout nothing is loaded nor cached
         if (res !== undefined) {
           const ids = this.#loadFromNDJSON(res)
-          this.#storeNewItemsToDatabase(db, ids)
           for (const id of ids) refreshed.add(id)
+          // what the feed answered is used either way: a cache that
+          // cannot be written to only costs the next run a request
+          try {
+            this.#storeNewItemsToDatabase(db, ids)
+          } catch (err) {
+            this.#warn(
+              `security-archive: could not save to the cache at ${this.#path}: ${(err as Error).message}`,
+            )
+          }
         }
       }
 

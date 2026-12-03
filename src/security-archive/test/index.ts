@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import t from 'tap'
@@ -650,6 +652,104 @@ ${JSON.stringify(englishDaysReport)}
       t.equal(archive.timedOut, false, 'should reset timed out')
       t.strictSame(warn(), [], 'should not warn again')
       t.equal(countRows(path), 2, 'should cache new data')
+    })
+  })
+
+  await t.test('quiet', async t => {
+    const dir = t.testdir()
+    const path = resolve(dir, 'quiet.db')
+    const warn = t.capture(console, 'warn').args
+    t.intercept(global, 'fetch', { value: hangingFetch })
+    const archive = new SecurityArchive({
+      path,
+      timeout: 50,
+      quiet: true,
+    })
+    await archive.refresh({ nodes })
+    t.equal(archive.timedOut, true)
+    t.strictSame(warn(), [], 'the caller says it itself')
+  })
+
+  await t.test('another process holding the database', async t => {
+    const dir = t.testdir()
+    const path = resolve(dir, 'locked.db')
+    // it creates the database and holds its lock for a while, as a
+    // second command started at the same time on a cold cache does
+    const holder = spawn(
+      process.execPath,
+      [
+        '-e',
+        `const { DatabaseSync } = require('node:sqlite')
+        const db = new DatabaseSync(process.argv[1])
+        db.exec('BEGIN EXCLUSIVE')
+        process.stdout.write('locked\\n')
+        setTimeout(() => { db.exec('COMMIT'); db.close() }, 300)`,
+        path,
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    )
+    const exited = once(holder, 'exit')
+    await once(holder.stdout, 'data')
+    t.intercept(global, 'fetch', {
+      value: async () =>
+        ({
+          ok: true,
+          status: 200,
+          text: async () => `${JSON.stringify(fooReport)}
+${JSON.stringify(englishDaysReport)}
+`,
+        }) as unknown as Response,
+    })
+    const archive = new SecurityArchive({ path })
+    await archive.refresh({ nodes })
+    t.equal(archive.ok, true, 'waited for it instead of failing')
+    t.equal(countRows(path), 2)
+    await exited
+  })
+
+  await t.test('a database that cannot be written to', async t => {
+    const dir = t.testdir()
+    const path = resolve(dir, 'readonly.db')
+    const warn = t.capture(console, 'warn').args
+    t.intercept(global, 'fetch', {
+      value: async () =>
+        ({
+          ok: true,
+          status: 200,
+          text: async () => `${JSON.stringify(fooReport)}
+${JSON.stringify(englishDaysReport)}
+`,
+        }) as unknown as Response,
+    })
+    const { prepare } = DatabaseSync.prototype
+    t.intercept(DatabaseSync.prototype, 'prepare', {
+      value: function (this: DatabaseSync, sql: string) {
+        if (sql.startsWith('INSERT')) {
+          throw new Error('attempt to write a readonly database')
+        }
+        return prepare.call(this, sql)
+      },
+    })
+    const archive = new SecurityArchive({ path })
+    await archive.refresh({ nodes })
+    t.equal(archive.ok, true, 'what the feed answered is used')
+    t.strictSame(archive.get(fooId), fooReport)
+    t.strictSame(warn(), [
+      [
+        `security-archive: could not save to the cache at ${path}: attempt to write a readonly database`,
+      ],
+    ])
+  })
+
+  await t.test('a database that cannot be used', async t => {
+    // a directory where the database file should be
+    const path = t.testdir({ 'security.db': {} }) + '/security.db'
+    const archive = new SecurityArchive({ path })
+    await t.rejects(archive.refresh({ nodes }), {
+      message: new RegExp(
+        `^Could not use the security data cache at ${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `,
+      ),
+      cause: { path },
     })
   })
 

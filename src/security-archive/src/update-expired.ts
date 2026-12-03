@@ -11,6 +11,14 @@ import type { DepID } from '@vltpkg/dep-id'
 import type { JSONItemResponse } from './types.ts'
 import type EventEmitter from 'node:events'
 
+/**
+ * How long a connection waits for another process to release the
+ * security archive database, in milliseconds, before it gives up with
+ * "database is locked": two commands started together on a cold cache
+ * both create it and write to it.
+ */
+export const busyTimeout = 10_000
+
 export const __CODE_SPLIT_SCRIPT_NAME = import.meta.filename
 
 const SOCKET_API_V0_URL = 'https://api.socket.dev/v0/purl?alerts=true'
@@ -190,6 +198,7 @@ export const main = async (
   // Write to database
   mkdirSync(dirname(dbPath), { recursive: true })
   const db = new DatabaseSync(dbPath)
+  db.exec(`PRAGMA busy_timeout = ${busyTimeout}`)
   db.exec(
     'CREATE TABLE IF NOT EXISTS cache ' +
       '(depID TEXT PRIMARY KEY, report TEXT, ttl INTEGER, start INTEGER) ' +
