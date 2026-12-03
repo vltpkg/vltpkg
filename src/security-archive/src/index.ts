@@ -68,7 +68,7 @@ export type SecurityArchiveOptions = LRUCache.OptionsBase<
    * Defaults to `VLT_SECURITY_ARCHIVE_TIMEOUT` env or
    * {@link SecurityArchive.defaultTimeout}. Positive integers only,
    * other values are ignored. On timeout, missing packages are left
-   * unscanned and a warning is printed.
+   * unscanned and a warning is printed unless `quiet`.
    */
   timeout?: number
 }
@@ -90,6 +90,7 @@ export class SecurityArchive
   #path: string
   #retries: number
   #timeout: number
+  #quiet = false
   #nodesByName = new Map<string, Set<NodeLike>>()
   #nodesByID = new Map<DepID, NodeLike>()
 
@@ -273,6 +274,7 @@ export class SecurityArchive
    * The process runs independently — the main process does not wait for it.
    */
   #spawnUpdateExpired(): void {
+    if (this.#quiet) return
     const expired: UpdateExpiredPayload['expired'] = []
     for (const depID of this.#expired) {
       const node = this.#nodesByID.get(baseDepID(depID))
@@ -411,6 +413,7 @@ export class SecurityArchive
     } catch (err) {
       if (!signal.aborted) throw err
       this.timedOut = true
+      if (this.#quiet) return
       // eslint-disable-next-line no-console
       console.warn(
         `security-archive: timed out after ${this.#timeout}ms fetching security data; ${queue.size} package(s) left unscanned (use :scanned to exclude them). Set VLT_SECURITY_ARCHIVE_TIMEOUT=<ms> to wait longer.`,
@@ -514,10 +517,14 @@ export class SecurityArchive
    * Any entry that is missing from the persisted cached values are going
    * to be requested in a batch-request to the remote socket.dev API.
    */
-  async refresh({ nodes }: SecurityArchiveRefreshOptions) {
+  async refresh({
+    nodes,
+    quiet = false,
+  }: SecurityArchiveRefreshOptions) {
     // should start by clearing the current in-memory cache
     this.clear()
     this.timedOut = false
+    this.#quiet = quiet
 
     const db = this.#openDatabase()
 

@@ -11,6 +11,12 @@ export type SecurityArchiveRefreshOptions = {
    * security archive should have.
    */
   nodes: NodeLike[]
+  /**
+   * Leaves the timeout message to the caller, which reads `timedOut`,
+   * and skips the background refresh of expired entries. Defaults to
+   * `false`.
+   */
+  quiet?: boolean
 }
 
 /**
