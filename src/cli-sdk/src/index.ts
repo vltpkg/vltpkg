@@ -40,7 +40,14 @@ const loadVlt = async (cwd: string, argv: string[]) => {
     const code =
       findRootError(e, { code: 'ECONFIG' }) ? 'ECONFIG' : 'JACKSPEAK'
     const err = asRootError(e, { code })
-    const { found, path, wanted, name, cause } = err.cause
+    const {
+      found,
+      path,
+      wanted,
+      name,
+      cause,
+      validOptions: validValues,
+    } = err.cause
     const isConfigFile = typeof path === 'string'
     const msg =
       isConfigFile ? `Problem in Config File ${path}`
@@ -61,6 +68,9 @@ const loadVlt = async (cwd: string, argv: string[]) => {
       )
     }
     if (wanted) stderr(indent(`Wanted: ${format(wanted)}`))
+    if (Array.isArray(validValues)) {
+      stderr(indent(`Valid values: ${validValues.join(', ')}`))
+    }
     // eg the global project can't be created
     if (isError(cause)) stderr(indent(`Cause: ${cause.message}`))
     if (validOptions) {

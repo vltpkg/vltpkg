@@ -214,6 +214,29 @@ t.test('invalid option value', async t => {
   ])
 })
 
+t.test('invalid option value with fixed values', async t => {
+  let exitCode = 0
+  t.intercept(process, 'exit', {
+    value: (code: number) => {
+      exitCode = code
+      if (code !== 0) {
+        throw new Error()
+      }
+    },
+  })
+  const { error, logs } = await run(t, { argv: ['--access=bogus'] })
+  t.type(error, Error)
+  t.equal(exitCode, 1)
+  t.strictSame(logs, [
+    'Invalid Option Flag',
+    'Invalid value provided for --access: "bogus"',
+    '  Field: access',
+    '  Found: bogus',
+    '  Valid values: public, restricted',
+    "  Run 'vlt help' for more information about available options.",
+  ])
+})
+
 t.test('unknown config in file', async t => {
   let exitCode = 0
   const cwd = t.testdir({
