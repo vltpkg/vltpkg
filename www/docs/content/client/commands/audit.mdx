@@ -17,15 +17,19 @@ Check installed dependencies for malware, known vulnerabilities,
 possible vulnerabilities and typosquats.
 
 The audited graph is the one built by `vlt install`. In a project
-installed by another client, not installed at all, or changed by
-another client since (a `package.json` dependency the graph does not
-have, or a `node_modules` entry that is not the package vlt
-installed), the command errors instead of reporting a clean result.
+installed by another client, not installed at all, or changed since (a
+`package.json` dependency the graph does not have, a production or dev
+dependency missing from `node_modules`, or a `node_modules` entry that
+is not the package vlt installed), the command errors instead of
+reporting a clean result.
 
-Every finding is printed. The command exits with `1` when a finding is
-at or above `--audit-level`, or when a package that should have
-security data has none (unless the level is `none`), so it can gate CI
-directly. Otherwise it exits with `0`.
+The `human` and `json` views print every finding; the `markdown` view
+lists up to five per package and says how many more there are. The
+command exits with `1` when a finding is at or above `--audit-level`,
+or when the audit is incomplete (a package that should have security
+data has none, or packages come from a default registry that is not
+audited), unless the level is `none`, so it can gate CI directly.
+Otherwise it exits with `0`.
 
 ## Examples
 
@@ -33,7 +37,7 @@ Audit all installed dependencies
 
 <Code code="$ vlt audit" title="Terminal" lang="bash" />
 
-Fail only on high and critical findings
+Fail on high and critical findings, or an incomplete audit
 
 <Code
   code="$ vlt audit --audit-level=high"
@@ -69,13 +73,16 @@ The lowest severity of finding that makes the command exit with `1`.
 Defaults to `low`.
 
 ```
---audit-level=[info | low | moderate | high | critical | none]
+--audit-level=[info | low | moderate | medium | high | critical | none]
 ```
 
-As with `npm audit`, the level does not filter the report: every
-finding is printed at every level. `medium` is accepted as the same as
+As with `npm audit`, the level does not filter the report: the same
+findings are printed at every level. An incomplete audit fails at
+every level but `none`. `medium` is accepted as the same as
 `moderate`, and `info` behaves as `low`, the lowest grade the security
-data uses. `none` always exits with `0`.
+data uses. `none` fails on neither findings nor an incomplete audit; a
+usage error, or an install the command refuses to audit, still exits
+with `1`.
 
 ### view
 
@@ -88,10 +95,12 @@ Output format. Defaults to human-readable, or json if no tty.
 - `human`: the findings, a summary, and what was and was not audited
 - `json`: the same report as an object (see below)
 - `count`: the number of packages with findings; an incomplete audit
-  also prints a warning on stderr
+  also prints a warning on stderr, unless `--loglevel` is `silent` or
+  `error`
 - `markdown` (or `agent`): the result, what made the audit incomplete
   and a table of the packages with findings, for a coding agent to
-  read
+  read. Like every markdown view it is cut to 16,000 characters, which
+  drops the least severe rows under a `truncated:` line
 
 ### target
 
@@ -158,8 +167,14 @@ transitive dependency gets that line alone: `reachable:` when every
 dependent allows the version, with the versions `vlt update <name>`
 installs for them and for the range the `fix:` line saves (usually
 newer, and checked the same way: no line when one of them is not), or
-`blocked:` with the dependents that hold it back. With `--workspace`
-or `--workspace-group`, the `reachable:` line names no command, since
+`blocked:` with the dependents that hold it back. When a dependent
+declares no range (a git or `file:` spec, a dist-tag) and none blocks
+the version, nothing can be said for all of them: a transitive
+dependency gets no line, and a direct one no remediation at all. The
+`reachable:` line names no command when a copy of the package is only
+installed through an `npm:` alias, which `vlt update <name>` does not
+select. With `--workspace` or `--workspace-group`, it says "every
+dependent in the audited selection" and names no command, since
 `vlt update` would also reach the workspaces left out. Otherwise each
 advisory shows its own patched version.
 

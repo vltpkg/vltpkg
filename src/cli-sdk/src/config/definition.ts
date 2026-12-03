@@ -644,8 +644,9 @@ export const definition = j
       description: `The lowest severity of finding that makes
                     \`vlt audit\` exit with 1. It does not filter the
                     report. \`medium\` is the same as \`moderate\`,
-                    \`info\` the same as \`low\`, and \`none\` always
-                    exits with 0. Defaults to \`low\`.`,
+                    \`info\` the same as \`low\`, and \`none\` fails on
+                    neither findings nor an incomplete audit (an error
+                    still exits with 1). Defaults to \`low\`.`,
     },
   })
 

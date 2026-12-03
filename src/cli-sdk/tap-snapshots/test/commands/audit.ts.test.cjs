@@ -17,10 +17,11 @@ Security data comes from Socket for every package installed from the npm
 registry. Other packages (git, tarball, \`file:\` and other registries) are listed
 as not audited.
 
-Every finding is printed. The command exits with 1 when a finding is at or above
-\`--audit-level\`, when a package that should have security data has none, or when
-packages come from a registry that bare names resolve through and that is not
-audited.
+The human and json views print every finding; the markdown view lists up to five
+per package and says how many more there are. The command exits with 1 when a
+finding is at or above \`--audit-level\`, when a package that should have security
+data has none, or when packages come from a registry that bare names resolve
+through and that is not audited.
 
   Examples
 
@@ -28,7 +29,7 @@ audited.
 
     ​vlt audit
 
-    Fail only on high and critical findings
+    Fail on high and critical findings, or an incomplete audit
 
     ​vlt audit --audit-level=high
 
@@ -48,10 +49,13 @@ audited.
 
     audit-level
       The lowest severity that makes the command exit with 1. Defaults to \`low\`.
-      It does not filter the report. \`medium\` is the same as \`moderate\`, \`info\`
-      the same as \`low\`, and \`none\` always exits with 0.
+      It does not filter the report, and an incomplete audit fails at every
+      level but \`none\`. \`medium\` is the same as \`moderate\`, \`info\` the same as
+      \`low\`, and \`none\` fails on neither findings nor an incomplete audit (an
+      error, such as a usage error or an install it refuses, still exits with
+      1).
 
-      ​--audit-level=[info | low | moderate | high | critical | none]
+      ​--audit-level=[info | low | moderate | medium | high | critical | none]
 
     target
       Audit only the packages this DSS query selects. Routes and remediation

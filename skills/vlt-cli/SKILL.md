@@ -58,8 +58,11 @@ A map of the CLI, one line per command. For anything deeper, defer to
   command that upgrades each.
 - `vlt audit`: malware, known vulnerabilities and typosquats in the
   installed packages. Exits 1 on a finding at or above `--audit-level`
-  (npm's levels, default `low`) or when security data is missing; the
-  level never filters the report.
+  (npm's levels, default `low`) or when the audit is incomplete (an
+  npm-registry package without security data, or bare names resolving
+  through a registry that is not npm's), unless the level is `none`;
+  the level never filters the report. Git, tarball, `file:` and
+  packages from other named registries are listed as not audited.
 - `vlt pkg get|set|delete <key>` (`p`): read and edit package.json.
 - `vlt run <script>` (`r`, bin `vlr`) runs package.json scripts;
   `vlt exec <bin>` (`x`, bin `vlx`) runs a package bin, installing it
