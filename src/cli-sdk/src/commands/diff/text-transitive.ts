@@ -395,7 +395,12 @@ export const transitiveSection = (
   }
 }
 
-const listedText = ({ name, type, spec, target }: WorkspaceSlot) =>
+export const listedText = ({
+  name,
+  type,
+  spec,
+  target,
+}: WorkspaceSlot) =>
   `${esc(name)} ${type === 'prod' ? '' : `(${type}) `}${esc(spec)} → ` +
   (!target ? '(unresolved)'
   : !target.kind && target.name === name ? short(target.version)
