@@ -14,6 +14,7 @@ import {
 import { commandUsage } from '../config/usage.ts'
 import { assertVltInstalled } from '../is-vlt-installed.ts'
 import { stderr } from '../output.ts'
+import { safeText } from '../safe-text.ts'
 import { isVerbose } from '../verbose-log.ts'
 import type { DepID } from '@vltpkg/dep-id'
 import type { Graph, Node } from '@vltpkg/graph'
@@ -164,9 +165,10 @@ export const command: CommandFn<AuditResult> = async conf => {
     })
   } catch (err) {
     // without security data every package is reported as having none,
-    // which makes the audit incomplete and fails it
+    // which makes the audit incomplete and fails it. The message can
+    // quote what the remote answered, so it is scrubbed like feed text.
     stderr(
-      `Warning: could not fetch security data: ${err instanceof Error ? err.message : String(err)}`,
+      `Warning: could not fetch security data: ${safeText(err instanceof Error ? err.message : err, 256)}`,
     )
     securityArchive = new Map<DepID, PackageReportData>()
   }

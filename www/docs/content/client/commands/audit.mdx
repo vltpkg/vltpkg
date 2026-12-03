@@ -108,10 +108,13 @@ Each package is graded by its most severe finding. Findings listed by
 CISA as actively exploited are marked, and counted in the summary.
 
 When it is safe to recommend one, a package gets a single remediation
-line: `fix: vlt install <name>@<version>` for a direct dependency, the
-lowest version that fixes every advisory on it; for a transitive one,
-whether the ranges its dependents declare already allow that version
-(`vlt update <name>` picks it up) or which of them hold it back.
+line. The version is the highest of the first patched versions its
+advisories name, when that is a release above the installed version
+and outside every advisory's affected range. For a direct dependency
+the line is `fix: vlt install <name>@<version>`; for a transitive one,
+it says whether the ranges its dependents declare already allow that
+version (`vlt update <name>` picks it up) or which of them hold it
+back. Otherwise each advisory shows its own patched version.
 
 ### How counts work
 
@@ -173,8 +176,7 @@ fetched again before the report is printed.
   "indirectCount": 0,
   "scannedCount": 1,
   "noData": [],
-  "notAudited": [],
-  "bundled": []
+  "notAudited": []
 }
 ```
 
@@ -182,6 +184,6 @@ A finding's `kind` is `malware`, `vulnerability`,
 `possible-vulnerability` or `typosquat`, and its `severity` one of
 `low`, `medium`, `high` and `critical`. Other finding fields are
 present when known: `cve`, `ghsa`, `url`, `title`, `cvss`, `cwes`,
-`affects`, `patched`, `exploited`, `alternatePackage` and `aiFlagged`.
-`noData` and `notAudited` list `name@version` of the packages without
-security data and of those that cannot be audited.
+`affects`, `patched`, `exploited` and `alternatePackage`. `noData` and
+`notAudited` list `name@version` of the packages without security data
+and of those that cannot be audited.

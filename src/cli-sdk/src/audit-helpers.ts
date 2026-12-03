@@ -124,23 +124,19 @@ export const alertKind = (
 }
 
 /**
- * The level the feed states for an alert. The feed spells medium
- * `middle` (and npm says `moderate`); case and whitespace are ignored.
+ * The level the feed states for an alert, when it is one of the four.
+ * The feed spells medium `middle`. Any other value, `CRITICAL` or
+ * `moderate` included, is not trusted to mean a level.
  */
 const statedSeverity = (
   alert: PackageAlert,
 ): SeverityLevel | undefined => {
   const severity: unknown = alert.severity
-  switch (
-    typeof severity === 'string' ?
-      severity.trim().toLowerCase()
-    : undefined
-  ) {
+  switch (severity) {
     case 'low':
       return 'low'
     case 'middle':
     case 'medium':
-    case 'moderate':
       return 'medium'
     case 'high':
       return 'high'
@@ -552,8 +548,9 @@ export const buildAuditResult = ({
       if (!kind) continue
       // the same alert listed twice is one finding
       if (typeof alert.key === 'string' && alert.key) {
-        if (seen.has(alert.key)) continue
-        seen.add(alert.key)
+        const id = `${alert.type}\0${alert.key}`
+        if (seen.has(id)) continue
+        seen.add(id)
       }
       if (kind !== 'malware' && !statedSeverity(alert)) {
         warn(
@@ -642,18 +639,33 @@ export const auditFails = (result: AuditResult): boolean => {
 }
 
 /**
- * The JSON view: the result without the human-only remediation text.
+ * The JSON view: the result without what only the human view shows
+ * (remediation text, bundled dependencies, AI-flagged labels). Once
+ * released this shape is API, so it only carries what was agreed on.
  */
-export const auditJSON = (result: AuditResult) => ({
+export const auditJSON = ({
+  bundled: _,
+  ...result
+}: AuditResult) => ({
   ...result,
   summary: Object.fromEntries(
     severityOrder.map(severity => [
       severity,
       result.summary[severity].map(
-        ({ remediation: _, ...pkg }) => pkg,
+        ({ remediation: _, findings, ...pkg }) => ({
+          ...pkg,
+          findings: findings.map(
+            ({ aiFlagged: _, ...finding }) => finding,
+          ),
+        }),
       ),
     ]),
-  ) as Record<SeverityLevel, Omit<AuditPackage, 'remediation'>[]>,
+  ) as Record<
+    SeverityLevel,
+    (Omit<AuditPackage, 'remediation' | 'findings'> & {
+      findings: Omit<AuditFinding, 'aiFlagged'>[]
+    })[]
+  >,
 })
 
 const severityFormat: Record<

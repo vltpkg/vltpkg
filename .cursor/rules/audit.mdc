@@ -52,6 +52,8 @@ are what the selected importers reach) → `SecurityArchive.start` with
 - **Terminal safety**: every feed string goes through `safeText`, every
   url through `safeUrl`; ids are printed and linked only when they
   match their published formats; versions are printed from the parsed
-  semver. Feed urls are labelled with their real host.
+  semver. Links only go to NVD, GitHub advisories and MITRE CWE; a feed
+  url is linked only when it is a GitHub advisory page.
 - **The JSON view is vlt's own shape** (`auditJSON`), never raw feed
-  objects. Once released it is API.
+  objects, and only the agreed fields (no bundled list, no AI-flagged
+  label). Once released it is API.

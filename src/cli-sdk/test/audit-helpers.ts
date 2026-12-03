@@ -297,11 +297,8 @@ t.test('alertSeverity', async t => {
   t.equal(level('cve', 'low'), 'low')
   t.equal(level('cve', 'middle'), 'medium')
   t.equal(level('cve', 'medium'), 'medium')
-  t.equal(level('cve', 'moderate'), 'medium')
   t.equal(level('cve', 'high'), 'high')
   t.equal(level('cve', 'critical'), 'critical')
-  t.equal(level('cve', ' CRITICAL '), 'critical', 'case and spaces')
-  t.equal(level('criticalCVE', 'LOW'), 'low')
 
   // unrecognized: the level the type implies
   for (const severity of [
@@ -311,6 +308,11 @@ t.test('alertSeverity', async t => {
     5,
     'constructor',
     '__proto__',
+    // not one of the feed's spellings, so not trusted as a level
+    'moderate',
+    'CRITICAL',
+    'LOW',
+    ' low',
   ]) {
     t.equal(level('criticalCVE', severity), 'critical')
     t.equal(level('highCVE', severity), 'high')
@@ -529,7 +531,16 @@ t.test('reported packages', async t => {
     new Map<Node, unknown[] | undefined>([
       [
         a,
-        [alert('mildCVE', { severity: 'low' }), repeated, repeated],
+        [
+          alert('mildCVE', { severity: 'low' }),
+          repeated,
+          repeated,
+          // the same key on another type is another alert
+          alert('gptDidYouMean', {
+            severity: 'low',
+            key: repeated.key,
+          }),
+        ],
       ],
       [b, [alert('malware', { severity: 'low', key: '' })]],
       [notFlagged, [alert('malware')]],
@@ -565,8 +576,12 @@ t.test('reported packages', async t => {
   t.equal(result.scannedCount, 7)
   const pa = packages(result).find(p => p.name === 'a')!
   t.strictSame(
-    pa.findings.map(f => f.severity),
-    ['high', 'low'],
+    pa.findings.map(f => [f.kind, f.severity]),
+    [
+      ['vulnerability', 'high'],
+      ['vulnerability', 'low'],
+      ['typosquat', 'low'],
+    ],
     'same alert listed twice is one finding, most severe first',
   )
   t.equal(pa.path, 'my-project > a')
@@ -893,12 +908,22 @@ t.test('auditJSON', async t => {
   const pkg = place(graph, graph.mainImporter, 'pkg', '1.0.0')
   const result = audit(
     graph,
-    new Map([[pkg, [cve('CVE-2026-0001')]]]),
+    new Map([
+      [
+        pkg,
+        [
+          cve('CVE-2026-0001'),
+          alert('gptSecurity', { severity: 'low' }),
+        ],
+      ],
+    ]),
   )
+  result.bundled.push('pkg@1.0.0')
   t.equal(
     onlyPackage(result).remediation,
     'fix: vlt install pkg@1.0.1',
   )
+  t.equal(onlyPackage(result).findings[1]?.aiFlagged, true)
   const json = JSON.parse(
     JSON.stringify(auditJSON(result)),
   ) as Record<string, unknown>
@@ -923,6 +948,7 @@ t.test('auditJSON', async t => {
               affects: '< 1.0.1',
               patched: '1.0.1',
             },
+            { kind: 'possible-vulnerability', severity: 'low' },
           ],
         },
       ],
@@ -935,7 +961,6 @@ t.test('auditJSON', async t => {
     scannedCount: 1,
     noData: [],
     notAudited: [],
-    bundled: [],
   })
 })
 

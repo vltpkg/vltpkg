@@ -254,8 +254,10 @@ t.test(
   'unexpected severity spellings never lower a grade',
   async t => {
     project({
+      // not the feed's spellings: the level the type implies
       upper: [alert('cve', 'CRITICAL')],
       moderate: [alert('cve', 'moderate')],
+      lower: [alert('criticalCVE', 'LOW')],
       middle: [alert('mildCVE', 'middle')],
       empty: [alert('criticalCVE', '')],
       missing: [alert('criticalCVE', undefined)],
@@ -266,8 +268,9 @@ t.test(
     })
     t.strictSame(await atEveryLevel(t), {
       reported: {
-        upper: 'critical',
-        moderate: 'medium',
+        upper: 'high',
+        moderate: 'high',
+        lower: 'critical',
         middle: 'medium',
         empty: 'critical',
         missing: 'critical',

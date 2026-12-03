@@ -281,6 +281,7 @@ t.test('audits the installed graph', async t => {
     stderr.length = 0
     for (const failure of [
       new Error('Failed to fetch security data'),
+      new Error('Unexpected token \x1b[8m in JSON'),
       'boom',
     ]) {
       startError = failure
@@ -292,6 +293,7 @@ t.test('audits the installed graph', async t => {
     startError = undefined
     t.strictSame(stderr, [
       'Warning: could not fetch security data: Failed to fetch security data',
+      'Warning: could not fetch security data: Unexpected token [8m in JSON',
       'Warning: could not fetch security data: boom',
     ])
   })
