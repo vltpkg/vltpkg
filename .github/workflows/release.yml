@@ -12,6 +12,10 @@ on:
         options:
           - pr
           - publish
+          - linux-packages
+      version:
+        description: 'linux-packages: the published vlt version to package, e.g. 1.9.0'
+        type: string
       dry-run:
         description: 'Dry run the PR creation or release'
         type: boolean
@@ -413,7 +417,10 @@ jobs:
     needs:
       - pre-check
       - publish
-    if: needs.publish.result == 'success'
+    # after a publish, or on its own for a version already on npm
+    if: >-
+      !cancelled() && (needs.publish.result == 'success' ||
+      needs.pre-check.outputs.action == 'linux-packages')
     permissions:
       # attaches the packages to the GitHub release
       contents: write
@@ -422,8 +429,15 @@ jobs:
     env:
       DRY_RUN: ${{ needs.pre-check.outputs.dry-run == 'true' }}
       BUCKET: pkg-vlt-io
-      TAG: ${{ needs.publish.outputs.version }}
+      TAG: ${{ needs.publish.outputs.version || format('v{0}', inputs.version) }}
     steps:
+      - name: Version
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::not a vlt version: ${TAG#v} (give it as 1.9.0)"
+            exit 1
+          fi
+
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -440,16 +454,22 @@ jobs:
         run: vlt install
 
       - name: Pack the CLI
+        if: needs.pre-check.outputs.action != 'linux-packages'
         run: |
           node --run build:bundle
           cd infra/cli && ../../scripts/bins/vlt pack
+
+      # the tarball npm has, for a version released earlier
+      - name: Download the CLI
+        if: needs.pre-check.outputs.action == 'linux-packages'
+        run: npm pack "vlt@${TAG#v}" --pack-destination infra/cli
 
       - name: Install Packaging Tools
         run: sudo apt-get install -y -qq apt-utils rpm createrepo-c
 
       - name: Build Packages
         run: |
-          version="$(jq -r .version infra/cli/package.json)"
+          version="${TAG#v}"
           ./infra/linux-packages/deb/build.sh "infra/cli/vlt-$version.tgz" packages
           ./infra/linux-packages/rpm/build.sh "infra/cli/vlt-$version.tgz" packages
 
