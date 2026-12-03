@@ -1,5 +1,6 @@
 import t from 'tap'
 import type { Test } from 'tap'
+import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
 import {
@@ -231,10 +232,20 @@ t.test('unpacking runs inline once closed', async t => {
 // A pool backed by the stub worker, whose behaviour is chosen per job
 // by its target (see fixtures/stub-worker.ts). Warmed with a minimum
 // of one job; `ready` false hands back before the boot is done.
+// `workers` are the threads it started.
 const stubPool = async (t: Test, size: number, ready = true) => {
+  const real = await import('node:worker_threads')
+  const workers: InstanceType<typeof real.Worker>[] = []
+  class RecordedWorker extends real.Worker {
+    constructor(...args: ConstructorParameters<typeof real.Worker>) {
+      super(...args)
+      workers.push(this)
+    }
+  }
   const { PlacementPool } = await t.mockImport<
     typeof import('../src/placement-pool.ts')
   >('../src/placement-pool.ts', {
+    'node:worker_threads': { ...real, Worker: RecordedWorker },
     '../src/placement-worker.ts': {
       __CODE_SPLIT_SCRIPT_NAME: resolve(
         import.meta.dirname,
@@ -246,7 +257,7 @@ const stubPool = async (t: Test, size: number, ready = true) => {
   t.teardown(() => pool.close())
   const warmed = pool.warm(1)
   if (ready) await warmed
-  return { pool, warmed }
+  return { pool, warmed, workers }
 }
 
 t.test(
@@ -294,6 +305,34 @@ t.test('close while warm is waiting releases it', async t => {
   await pool.close()
   await warmed
   t.equal(pool.workerCount, 0)
+})
+
+t.test('a late ready from a closed worker is ignored', async t => {
+  const { pool, workers } = await stubPool(t, 2, false)
+  const closed = pool.close()
+  // a 'ready' delivered while close() terminates the worker
+  t.equal(workers.length, 2, 'both workers started')
+  for (const w of workers) w.emit('message', { ready: true })
+  await closed
+  t.equal(pool.readyCount, 0, 'not parked as ready')
+})
+
+t.test('close before a ready is read lets the process exit', t => {
+  // in a child, so nothing else keeps the event loop alive
+  const fixture = resolve(
+    import.meta.dirname,
+    'fixtures/close-booting-pool.ts',
+  )
+  const { status, stderr } = spawnSync(process.execPath, [fixture], {
+    encoding: 'utf8',
+    timeout: 30_000,
+    env: {
+      ...process.env,
+      NODE_OPTIONS: '--no-warnings --experimental-strip-types',
+    },
+  })
+  t.equal(status, 0, 'exits once close() settles', { stderr })
+  t.end()
 })
 
 t.test('a worker error reply rejects as that error', async t => {

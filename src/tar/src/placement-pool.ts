@@ -369,6 +369,10 @@ export class PlacementPool {
   }
 
   #onMessage(worker: Worker, reply: PlacementReply): void {
+    // a reply from a worker close() is terminating, such as a late
+    // 'ready': parking it would unref it and let the process exit
+    // before close() settles
+    if (!this.#workers.includes(worker)) return
     if ('ready' in reply) {
       // the worker has booted: it can take queued work, and warm() may
       // now have everything it was waiting for
