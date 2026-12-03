@@ -1,5 +1,5 @@
 import { XDG } from '@vltpkg/xdg'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import t from 'tap'
 import type { Test } from 'tap'
@@ -91,6 +91,35 @@ t.test('readInstallReceipt', async t => {
       file: resolve(root, 'real', receiptName),
       data: full(resolve(root, 'real/bin')),
     })
+  })
+
+  t.test('next to the file vlt links to', async t => {
+    // /usr/bin/vlt -> /usr/lib/vlt/vlt.js, receipt in /usr/lib/vlt
+    const root = t.testdir({
+      usr: {
+        bin: { vlt: t.fixture('symlink', '../lib/vlt/vlt.js') },
+        lib: { vlt: { 'vlt.js': '' } },
+      },
+      config: {},
+    })
+    const data = {
+      receiptVersion: 1,
+      method: 'apt',
+      binDir: resolve(root, 'usr/bin'),
+    }
+    const file = resolve(root, 'usr/lib/vlt', receiptName)
+    writeFileSync(file, JSON.stringify(data))
+    const found = resolve(root, 'usr/bin/vlt')
+    const configDir = resolve(root, 'config')
+    t.equal(await readInstallReceipt(found, configDir), undefined)
+    t.strictSame(
+      await readInstallReceipt(
+        found,
+        configDir,
+        resolve(root, 'usr/lib/vlt/vlt.js'),
+      ),
+      { file, data },
+    )
   })
 
   t.test('config receipt for another vlt', async t => {

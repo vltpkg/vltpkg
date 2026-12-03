@@ -115,11 +115,23 @@ type Owner =
   | {
       kind:
         | 'installer'
+        | 'apt'
+        | 'dnf'
         | 'homebrew'
         | 'standalone'
         | 'global-project'
         | 'unknown'
     }
+
+// the Debian and Fedora packages
+const systemUpgrade = {
+  apt: 'sudo apt install --only-upgrade vlt',
+  dnf: 'sudo dnf upgrade vlt',
+}
+const systemRemove = {
+  apt: 'sudo apt remove vlt',
+  dnf: 'sudo dnf remove vlt',
+}
 
 const installerLine =
   'Re-run the installer to update vlt:\n  curl -fsSL https://install.vlt.sh | bash'
@@ -195,6 +207,8 @@ const classify = async (self: Self, root: string): Promise<Owner> => {
   const g = await realpath(root).catch(() => resolve(root))
   if (isInside(g, self.target)) return { kind: 'global-project' }
   const { receipt } = self
+  const method = receipt?.data.method
+  if (method === 'apt' || method === 'dnf') return { kind: method }
   if (receipt?.data.method === 'standalone') {
     if (self.standalone)
       return { kind: 'standalone-receipt', receipt }
@@ -387,6 +401,14 @@ export const selfUpdate = async (
       ),
     }
   }
+  if (owner.kind === 'apt' || owner.kind === 'dnf') {
+    return {
+      done: refuse(
+        self,
+        `vlt at ${at} was installed by ${owner.kind}. Run \`${systemUpgrade[owner.kind]}\`.`,
+      ),
+    }
+  }
   if (owner.kind === 'standalone') {
     return { done: refuse(self, foreign) }
   }
@@ -514,6 +536,8 @@ export const refuseSelfUninstall = async (
       'vlt was installed by npm. Run `npm uninstall -g vlt` to remove it.'
     : kind === 'homebrew' ?
       'vlt was installed by Homebrew. Run `brew uninstall vlt` to remove it.'
+    : kind === 'apt' || kind === 'dnf' ?
+      `vlt was installed by ${kind}. Run \`${systemRemove[kind]}\` to remove it.`
     : `vlt at ${prettyPath(self.dir)} is not managed by vlt. Remove it the way you installed it.`,
   )
 }

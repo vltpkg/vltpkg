@@ -12,12 +12,16 @@ export const receiptName = 'install-receipt.json'
 
 /**
  * Written by the official installer, in vlt's config dir or next to
- * (or one dir above) the `vlt` it installed. vlt only updates
- * `version` and `installedAt`.
+ * (or one dir above) the `vlt` it installed, and by the Debian and
+ * Fedora packages next to the file `/usr/bin/vlt` links to. vlt only
+ * updates `version` and `installedAt`.
  */
 export type ReceiptData = {
   receiptVersion: 1
-  /** 'npm' | 'standalone', anything else is a newer installer */
+  /**
+   * 'npm' | 'standalone' from the installer, 'apt' | 'dnf' from the
+   * packages; anything else is a newer installer
+   */
   method: string
   /** absolute dir holding the entry points */
   binDir: string
@@ -59,12 +63,13 @@ const isReceipt = (d: unknown): d is ReceiptData =>
   optStr(d.installedAt)
 
 /**
- * The receipt covering the `vlt` found at `found`: valid, and its
- * `binDir` is the dir of `found`.
+ * The receipt covering the `vlt` found at `found`, which runs
+ * `target`: valid, and its `binDir` is the dir of `found`.
  */
 export const readInstallReceipt = async (
   found: string,
   configDir: string = xdg.config(),
+  target?: string,
 ): Promise<InstallReceipt | undefined> => {
   const dir = dirname(found)
   const real = await realpath(dir).catch(() => undefined)
@@ -73,6 +78,7 @@ export const readInstallReceipt = async (
     resolve(configDir, receiptName),
     resolve(dir, receiptName),
     resolve(dir, '..', receiptName),
+    ...(target ? [resolve(dirname(target), receiptName)] : []),
   ]) {
     try {
       const data: unknown = JSON.parse(await readFile(file, 'utf8'))

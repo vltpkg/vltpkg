@@ -15,7 +15,7 @@ const whichCalls: string[] = []
 let shimTarget: string | undefined
 const denied = new Set<string>()
 let receipt: InstallReceipt | undefined
-const receiptArgs: string[] = []
+const receiptArgs: unknown[][] = []
 let home = ''
 
 const { findSelf, isInPathRealpath, resolveGlobalBinDir } =
@@ -47,8 +47,8 @@ const { findSelf, isInPathRealpath, resolveGlobalBinDir } =
       }),
       'node:os': t.createMock(os, { homedir: () => home }),
       '../src/install-receipt.ts': {
-        readInstallReceipt: async (found: string) => {
-          receiptArgs.push(found)
+        readInstallReceipt: async (...args: unknown[]) => {
+          receiptArgs.push(args)
           return receipt
         },
       },
@@ -245,7 +245,11 @@ t.test('findSelf', async t => {
       data: { receiptVersion: 1, method: 'npm', binDir: r('bin') },
     }
     t.strictSame((await findSelf())?.receipt, receipt)
-    t.strictSame(receiptArgs, [r('shell/bin/vlt')], 'PATH spelling')
+    t.strictSame(
+      receiptArgs,
+      [[r('shell/bin/vlt'), undefined, real(r('pkg/vlt.js'))]],
+      'PATH spelling, and what it runs',
+    )
   })
 })
 
