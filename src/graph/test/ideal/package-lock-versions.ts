@@ -81,6 +81,7 @@ t.test('nothing to read', async t => {
   for (const [name, files] of Object.entries<Record<string, string>>({
     'no file': {},
     'invalid JSON': { 'package-lock.json': '{"packages":' },
+    'malformed entry': { 'package-lock.json': lock({ '': null }) },
     'lockfileVersion 1': {
       'package-lock.json': JSON.stringify({
         lockfileVersion: 1,
