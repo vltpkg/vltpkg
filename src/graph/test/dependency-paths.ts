@@ -10,10 +10,12 @@ import { Graph } from '../src/graph.ts'
 import type { Node } from '../src/node.ts'
 import {
   countDependencyPaths,
-  defaultMaxPaths,
   getDependencyPaths,
   getDependents,
 } from '../src/dependency-paths.ts'
+
+// getDependencyPaths' default cap on returned paths
+const defaultMaxPaths = 5
 
 const specOptions = { registry: 'https://registry.npmjs.org/' }
 
@@ -120,35 +122,6 @@ t.test('returns nothing for an importer itself', async t => {
     getDependencyPaths(graph.mainImporter).paths,
     [],
     'an importer has no route to report',
-  )
-})
-
-t.test('labels a node without a usable name by its id', async t => {
-  const graph = newGraph(t, { foo: '^1.0.0' })
-  const foo = pp(graph, graph.mainImporter, 'foo')
-  // a manifest read off the wire can carry a name that isn't a string,
-  // and Node's name getter hands that value straight back
-  const nameless = graph.addNode(
-    joinDepIDTuple(['registry', '', 'nameless@1.0.0']),
-    { name: 42 as unknown as string, version: '1.0.0' },
-  )
-  graph.addEdge(
-    'prod',
-    Spec.parse('foo@^1.0.0', specOptions),
-    nameless,
-    foo,
-  )
-
-  const { paths } = getDependencyPaths(foo)
-  t.same(
-    paths.sort(),
-    ['my-project > foo', `${nameless.id} > foo`].sort(),
-    'the id stands in for the unusable name',
-  )
-  t.equal(
-    getDependents(foo).find(d => d.name !== 'my-project')?.name,
-    nameless.id,
-    'and dependents are labeled the same way',
   )
 })
 

@@ -5,23 +5,20 @@ import type { Node } from './node.ts'
  * Default cap on how many distinct paths
  * {@link getDependencyPaths} will return.
  */
-export const defaultMaxPaths = 5
-
-const nodeLabel = (node: Node): string =>
-  typeof node.name === 'string' ? node.name : node.id
+const defaultMaxPaths = 5
 
 /**
  * Default ceiling on nodes visited per call. Only reached in graphs
  * where the walk cannot make progress -- see {@link getDependencyPaths}.
  */
-export const defaultMaxVisits = 1000
+const defaultMaxVisits = 1000
 
 /**
  * Default ceiling on nodes visited by {@link countDependencyPaths}.
  * Higher than {@link defaultMaxVisits} because counting builds no
  * strings, so the per-visit cost is a set insert and a decrement.
  */
-export const defaultMaxCountVisits = 50_000
+const defaultMaxCountVisits = 50_000
 
 export type DependencyPathsOptions = {
   /**
@@ -85,7 +82,7 @@ export const getDependencyPaths = (
   // one shared trail and ancestor set, mutated on the way down and
   // restored on the way back up: copying both per edge cost O(depth)
   // per visit, making a single branch O(depth^2)
-  const trail: string[] = [nodeLabel(node)]
+  const trail: string[] = [node.name]
   const seen = new Set<string>([node.id])
 
   const done = () => paths.length >= maxPaths || visits > maxVisits
@@ -110,7 +107,7 @@ export const getDependencyPaths = (
       const { from } = edge
       if (seen.has(from.id) || walked.has(from.id)) continue
       walked.add(from.id)
-      trail.push(nodeLabel(from))
+      trail.push(from.name)
       seen.add(from.id)
       walk(from)
       seen.delete(from.id)
@@ -189,7 +186,7 @@ export const countDependencyPaths = (
  * it declares for it.
  */
 export type Dependent = {
-  /** the dependent package's name, or its id when unnamed */
+  /** the dependent package's name */
   name: string
   /**
    * The range the dependent declares, e.g. `^1.1.7`. Undefined when
@@ -217,7 +214,7 @@ export const getDependents = (node: unknown): Dependent[] => {
   for (const edge of node.edgesIn) {
     const { semver, range } = edge.spec
     dependents.push({
-      name: nodeLabel(edge.from),
+      name: edge.from.name,
       // prefer the range as written (`^1.1.7`) over the parsed form,
       // which stringifies to its expanded comparators
       // (`>=1.1.7 <2.0.0-0`) and reads far less like the manifest
