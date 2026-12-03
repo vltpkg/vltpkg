@@ -174,12 +174,14 @@ usually higher for the same tree.
   from other configured registries) have no security data. They are
   listed as not audited, and do not fail the run.
 - The registry that bare package names resolve through (`registry`, or
-  the `default-registry-alias` one) is expected to serve the npm
-  registry's packages. When it is neither the npm registry nor the
-  `registries.npm` URL, its packages are not audited, which makes the
-  audit incomplete: the report names the registry and the command
-  exits with `1`. Set a mirror of the npm registry as `registries.npm`
-  to audit its packages.
+  the `default-registry-alias` one, in the config or as the install
+  recorded it) is expected to serve the npm registry's packages. When
+  it is neither the npm registry nor the `registries.npm` URL, its
+  packages are not audited, which makes the audit incomplete: the
+  report names the registry and the command exits with `1`. Set a
+  registry that only mirrors the public npm registry as
+  `registries.npm` to audit its packages; serve private packages from
+  their own URL with `scoped-registries`.
 - Dependencies bundled inside another package's tarball are not part
   of the graph. Packages that bundle dependencies are listed.
 

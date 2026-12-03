@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { posix, resolve } from 'node:path'
 import { baseDepID } from '@vltpkg/dep-id'
 import { error } from '@vltpkg/error-cause'
@@ -53,8 +53,9 @@ export const usage: CommandUsage = () =>
       other registries) are listed as not audited.
 
       Every finding is printed. The command exits with 1 when a finding
-      is at or above \`--audit-level\`, or when a package that should
-      have security data has none.`,
+      is at or above \`--audit-level\`, when a package that should have
+      security data has none, or when packages come from a registry
+      that bare names resolve through and that is not audited.`,
     examples: {
       '': {
         description: 'Audit all installed dependencies',
@@ -259,14 +260,40 @@ const remediationViews = new Set<unknown>([
   'inspect',
 ])
 
-/** The registry a bare package name resolves through, as Spec does. */
-const defaultRegistry = (conf: LoadedConfig): string | undefined => {
+/**
+ * The registry a bare package name resolves through, as Spec does: in
+ * the config, and as the hidden lockfile recorded it at install time,
+ * which is what the installed packages came from.
+ */
+const defaultRegistries = (conf: LoadedConfig): string[] => {
   const {
+    projectRoot,
     registry,
     registries,
     'default-registry-alias': alias,
   } = conf.options
-  return registry ?? registries[alias]
+  const found: unknown[] = [registry ?? registries[alias]]
+  try {
+    const { options } = JSON.parse(
+      readFileSync(
+        resolve(projectRoot, 'node_modules/.vlt-lock.json'),
+        'utf8',
+      ),
+    ) as { options?: Record<string, unknown> }
+    const installed = options?.registry
+    const installedAlias = options?.['default-registry-alias']
+    const installedRegistries = options?.registries as
+      Record<string, unknown> | undefined
+    found.push(
+      typeof installed === 'string' ? installed
+      : typeof installedAlias === 'string' ?
+        installedRegistries?.[installedAlias]
+      : undefined,
+    )
+  } catch {
+    // no hidden lockfile to read: the config is all there is
+  }
+  return found.filter((url): url is string => typeof url === 'string')
 }
 
 /** The importers and everything they depend on, at any depth. */
@@ -398,7 +425,7 @@ export const command: CommandFn<AuditResult> = async conf => {
     subgraph,
     flagged,
     archive: securityArchive,
-    defaultRegistry: defaultRegistry(conf),
+    defaultRegistries: defaultRegistries(conf),
     // remediation is looked up for the views that print it
     targets:
       remediationViews.has(conf.values.view) ?

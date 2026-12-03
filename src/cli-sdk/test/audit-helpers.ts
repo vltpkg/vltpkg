@@ -227,7 +227,7 @@ const audit = async (
     warn,
     lookup = {},
     subgraph,
-    defaultRegistry = specOptions.registry,
+    defaultRegistries = [specOptions.registry],
   }: {
     auditLevel?: AuditLevel
     importers?: Node[]
@@ -235,7 +235,7 @@ const audit = async (
     warn?: (message: string) => void
     lookup?: LookupScript
     subgraph?: { within: Set<Node>; importers: Set<Node> }
-    defaultRegistry?: string
+    defaultRegistries?: string[]
   } = {},
 ): Promise<AuditResult> => {
   const data = new Map<DepID, PackageReportData>()
@@ -274,7 +274,7 @@ const audit = async (
     subgraph,
     flagged: flaggedIds,
     archive,
-    defaultRegistry,
+    defaultRegistries,
     targets: await findFixTargets({
       importers,
       nodes,
@@ -1598,14 +1598,16 @@ t.test('formatAuditSummary', async t => {
     )
     placeOther(graph, 'local', { version: '1.0.0' })
     const result = await audit(graph, new Map([[aliased, []]]), {
-      defaultRegistry: 'https://user:secret@mirror.example/npm?x=1',
+      defaultRegistries: [
+        'https://user:secret@mirror.example/npm?x=1',
+      ],
     })
     t.equal(result.scannedCount, 1)
     t.equal(result.notAuditedRegistry, 'https://mirror.example/npm')
     t.equal(
       formatAuditSummary(result),
       [
-        'audit incomplete: packages from https://mirror.example/npm are not audited, set `registries.npm` to it if it mirrors the npm registry',
+        'audit incomplete: packages from https://mirror.example/npm are not audited, set `registries.npm` to it if it only mirrors the public npm registry',
         '1 package audited',
         '2 packages not audited (not from the npm registry or `registries.npm`):',
         '  local@1.0.0',
@@ -1632,7 +1634,7 @@ t.test('formatAuditSummary', async t => {
     t.equal(
       (
         await audit(alias.graph, new Map(), {
-          defaultRegistry: 'mirror.invalid',
+          defaultRegistries: ['mirror.invalid'],
         })
       ).notAuditedRegistry,
       'the default registry',

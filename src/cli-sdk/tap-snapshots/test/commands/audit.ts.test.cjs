@@ -18,7 +18,9 @@ registry. Other packages (git, tarball, \`file:\` and other registries) are list
 as not audited.
 
 Every finding is printed. The command exits with 1 when a finding is at or above
-\`--audit-level\`, or when a package that should have security data has none.
+\`--audit-level\`, when a package that should have security data has none, or when
+packages come from a registry that bare names resolve through and that is not
+audited.
 
   Examples
 

@@ -1,4 +1,9 @@
-import { mkdirSync, rmSync, symlinkSync } from 'node:fs'
+import {
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import t from 'tap'
 import { baseDepID, joinDepIDTuple, splitDepID } from '@vltpkg/dep-id'
@@ -481,6 +486,34 @@ t.test('a mirror that bare names resolve through', async t => {
     options: { registry: mirror, registries: {} },
   })
   t.equal(viaRegistry.result.notAuditedRegistry, mirror)
+
+  // the config at audit time does not name the mirror, the install did
+  const hidden = (options: unknown) =>
+    writeFileSync(
+      resolve(dir, 'node_modules/.vlt-lock.json'),
+      JSON.stringify({ options }),
+    )
+  hidden({ registry: mirror })
+  t.equal((await run({ dir })).result.notAuditedRegistry, mirror)
+  hidden({
+    'default-registry-alias': 'mirror',
+    registries: { mirror },
+  })
+  t.equal((await run({ dir })).result.notAuditedRegistry, mirror)
+  for (const options of [
+    { 'default-registry-alias': 'mirror' },
+    {},
+    undefined,
+  ]) {
+    hidden(options)
+    t.equal(
+      (await run({ dir })).result.notAuditedRegistry,
+      undefined,
+      'nothing recorded',
+    )
+  }
+  writeFileSync(resolve(dir, 'node_modules/.vlt-lock.json'), 'nope')
+  t.equal((await run({ dir })).result.notAuditedRegistry, undefined)
 })
 
 t.test('--target chooses the audited packages', async t => {

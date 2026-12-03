@@ -900,10 +900,11 @@ export type BuildAuditOptions = {
   flagged: Set<DepID>
   archive: AuditArchive
   /**
-   * The URL of the registry bare package names resolve through:
-   * `registry`, else the `default-registry-alias` one.
+   * The URLs of the registry bare package names resolve through
+   * (`registry`, else the `default-registry-alias` one): in the config
+   * and as the install recorded it.
    */
-  defaultRegistry?: string
+  defaultRegistries?: Iterable<string>
   /**
    * The checked version to recommend, by base dep id, from
    * {@link findFixTargets}. Packages without one get no remediation.
@@ -968,7 +969,7 @@ export const buildAuditResult = ({
   subgraph = {},
   flagged,
   archive,
-  defaultRegistry,
+  defaultRegistries = [],
   targets,
   warn = () => {},
 }: BuildAuditOptions): AuditResult => {
@@ -986,17 +987,14 @@ export const buildAuditResult = ({
 
   const declarations = declarationsOf(importers)
   const groups = groupsOf(nodes)
+  const defaults = new Set([...defaultRegistries].map(withSlash))
 
   for (const [id, group] of groups) {
     const [node] = group as [Node, ...Node[]]
     if (!usesNpmRegistry(node)) {
       result.notAudited.push(label(node))
       const registry = registryOf(node)
-      if (
-        registry &&
-        defaultRegistry &&
-        registry === withSlash(defaultRegistry)
-      ) {
+      if (registry && defaults.has(registry)) {
         result.notAuditedRegistry ??= displayUrl(registry)
       }
       continue
@@ -1390,7 +1388,7 @@ const incompleteLines = (result: AuditResult): string[] => [
   : []),
   ...(result.notAuditedRegistry ?
     [
-      `audit incomplete: packages from ${result.notAuditedRegistry} are not audited, set \`registries.npm\` to it if it mirrors the npm registry`,
+      `audit incomplete: packages from ${result.notAuditedRegistry} are not audited, set \`registries.npm\` to it if it only mirrors the public npm registry`,
     ]
   : []),
 ]
