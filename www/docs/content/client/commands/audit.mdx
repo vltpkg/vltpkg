@@ -19,9 +19,12 @@ possible vulnerabilities and typosquats.
 The audited graph is the one built by `vlt install`. In a project
 installed by another client, not installed at all, or changed since (a
 `package.json` dependency the graph does not have, a production or dev
-dependency missing from `node_modules`, or a `node_modules` entry that
-is not the package vlt installed), the command errors instead of
-reporting a clean result.
+dependency missing from `node_modules`, a `node_modules` entry that is
+not the package vlt installed, or a directory or link there that vlt
+did not install, such as an optional dependency it left out), the
+command errors instead of reporting a clean result. `vlt install`
+leaves entries it does not know in place: remove them, or remove
+`node_modules` and install again.
 
 The `human` and `json` views print every finding; the `markdown` view
 lists up to five per package and says how many more there are. The
@@ -96,19 +99,24 @@ Output format. Defaults to human-readable, or json if no tty.
 - `json`: the same report as an object (see below)
 - `count`: the number of packages with findings; an incomplete audit
   also prints a warning on stderr, unless `--loglevel` is `silent` or
-  `error`
+  `error`. It is the one view that does not name a `--target` query or
+  a workspace selection
 - `markdown` (or `agent`): the result, what made the audit incomplete
   and a table of the packages with findings, for a coding agent to
   read. Like every markdown view it is cut to 16,000 characters, which
-  drops the least severe rows under a `truncated:` line
+  drops the least severe rows under a `truncated:` line that points to
+  the `human` view, the one with every finding and fix
 
 ### target
 
 Audit only the packages a
 [Dependency Selector Syntax](/client/selectors) query selects. Routes
 and remediation still go through the rest of the audited graph (all of
-it, or what the selected workspaces reach). A query that selects no
-installed package prints a warning, and every view names the query.
+it, or what the selected workspaces reach). The query cannot use
+[security selectors](/client/selectors/security-insights) such as
+`:scanned` or `:malware`: what is audited must not depend on the
+security data. A query that selects no installed package is an error,
+like a mistyped workspace. Every view but `count` names the query.
 `--scope` is ignored, with a warning. Both are read from the command
 line and the environment only, not from `vlt.json`.
 
@@ -126,7 +134,10 @@ left out.
 
 Audit only the selected workspaces and the packages they depend on,
 the way `vlt query` applies them. Run from inside a workspace
-directory, the audit covers that workspace.
+directory, or with a `workspace` set in `vlt.json`, the audit covers
+that selection too. Every view but `count` names the selected
+workspaces, and a value that matches no workspace is an error, also
+next to ones that do.
 
 ## What gets reported
 
@@ -157,29 +168,43 @@ not deprecated. It is looked up in the security data too: when it has
 vulnerabilities of its own, the search goes on above them, and when it
 has any other finding or no data, there is no remediation.
 
-A direct dependency gets `fix: vlt install <name>@<version>`, one line
-per workspace that declares it (with `-w <path>`), shown as
-`fix (semver-major):` when the version is outside the caret range of
-the installed one; there is none when it is declared through an alias,
-`catalog:` or `workspace:`. When other packages depend on it too, a
-further line says whether their declared ranges allow the version. A
-transitive dependency gets that line alone: `reachable:` when every
-dependent allows the version, with the versions `vlt update <name>`
-installs for them and for the range the `fix:` line saves (usually
-newer, and checked the same way: no line when one of them is not), or
-`blocked:` with the dependents that hold it back. When a dependent
-declares no range (a git or `file:` spec, a dist-tag) and none blocks
-the version, nothing can be said for all of them: a transitive
-dependency gets no line, and a direct one no remediation at all. The
-`reachable:` line names no command when a copy of the package is only
-installed through an `npm:` alias, which `vlt update <name>` does not
-select. With `--workspace` or `--workspace-group`, it says "every
-dependent in the audited selection" and names no command, since
-`vlt update` would also reach the workspaces left out. Otherwise each
-advisory shows its own patched version.
+A direct dependency whose declared ranges already reach a checked
+version gets `fix: vlt update <name> (installs <versions>)`: what
+`vlt update` installs for every copy, each version checked the same
+way, while `package.json` keeps the ranges it declares (`*`, `latest`,
+`""` or `^4.17.1` alike). Otherwise it gets
+`fix: vlt install <name>@^<version>`, the range `vlt install` then
+saves (with `save-prefix` when it is `^`, `~`, `>=` or `=`, quoted for
+the shell when it is `>=`; nothing with `save-exact`), one line per
+workspace that declares it (with `-w <path>`); when that range
+resolves to a version that is not clean, the line names the version
+itself. Either is shown as `fix (semver-major):` when a version is
+outside the caret range of the installed one. There is none when the
+package is declared through an alias, `catalog:` or `workspace:`, or
+as both a dev and a peer dependency, and no remediation at all for a
+package whose version a graph modifier chooses. When other packages
+depend on it too, a further line says whether their declared ranges
+allow the version. A transitive dependency gets that line alone:
+`reachable:` when every dependent allows the version, with the
+versions `vlt update <name>` installs for them and for the range the
+`fix:` line saves (usually newer, and checked the same way: no line
+when one of them is not), or `blocked:` with the dependents that hold
+it back. When a dependent declares no range (a git or `file:` spec, a
+dist-tag) and none blocks the version, nothing can be said for all of
+them: a transitive dependency gets no line, and a direct one no
+remediation at all. The `reachable:` line names no command when a copy
+of the package is only installed through an `npm:` alias, which
+`vlt update <name>` does not select. With `--workspace` or
+`--workspace-group`, it says "every dependent in the audited
+selection" and names no command, since `vlt update` would also reach
+the workspaces left out. Otherwise each advisory shows its own patched
+version.
 
 Remediation is looked up, in the registry and the security data, only
-for the views that print it: `human` and `markdown`.
+for the views that print it: `human` and `markdown`. The lookups get
+30 seconds in all; one that fails or runs out of time leaves its
+package without remediation, and a warning on stderr says that a
+package may show no fix where there is one.
 
 ### How counts work
 
@@ -193,15 +218,25 @@ usually higher for the same tree.
   `registries.npm` URL (git, remote tarballs, `file:` and packages
   from other configured registries) have no security data. They are
   listed as not audited, and do not fail the run.
-- The registry that bare package names resolve through (`registry`, or
-  the `default-registry-alias` one, in the config or as the install
-  recorded it) is expected to serve the npm registry's packages. When
-  it is neither the npm registry nor the `registries.npm` URL, its
-  packages are not audited, which makes the audit incomplete: the
-  report names the registry and the command exits with `1`. Set a
-  registry that only mirrors the public npm registry as
-  `registries.npm` to audit its packages; serve private packages from
-  their own URL with `scoped-registries`.
+- The registry that bare package names resolved through when they were
+  installed (`registry`, or the `default-registry-alias` one) is
+  expected to serve the npm registry's packages. When it is neither
+  the npm registry nor the `registries.npm` URL, its packages are not
+  audited, which makes the audit incomplete: the report names the
+  registry and the command exits with `1`. This is decided from where
+  the installed packages came from, whatever the config says now, so a
+  later `vlt install` without the mirror does not hide it. A
+  dependency that names its registry (`<alias>:<name>@<range>`,
+  `registry:<url>#<name>@<range>`) or whose scope has one in
+  `scoped-registries` is listed as not audited without making the
+  audit incomplete.
+- Set a registry that only mirrors the public npm registry as
+  `registries.npm` to audit its packages. A single URL that serves
+  private packages and proxies npm has no complete audit either way:
+  as `registry` its npm packages are not audited, and as
+  `registries.npm` its private packages have no security data. Serve
+  the private packages from their own URL with `scoped-registries`,
+  and the npm ones through `registries.npm`.
 - Dependencies bundled inside another package's tarball are not part
   of the graph. Packages that bundle dependencies are listed.
 
@@ -211,7 +246,9 @@ audit incomplete: the report says so, names it, and the command exits
 with `1`.
 
 Security data is cached for three hours. Older cache entries are
-fetched again before the report is printed.
+fetched again before the report is printed. Audits run at the same
+time share the cache, each waiting for the other to finish writing it.
+When the cache file cannot be used at all, the error names it.
 
 ## JSON output
 
@@ -268,5 +305,7 @@ and `bundled` the audited packages whose bundled dependencies were not
 audited. `notAuditedRegistry`, when present, is the registry bare
 names resolve through whose packages were not audited. `incomplete` is
 `true` when a package has no security data or `notAuditedRegistry` is
-set. `auditLevel` is the level the run used, normalized: `info` is
-`low` and `moderate` is `medium`.
+set. `target` is the `--target` query, and `workspaces` the paths of
+the selected workspaces, when the audit was narrowed by them.
+`auditLevel` is the level the run used, normalized: `info` is `low`
+and `moderate` is `medium`.

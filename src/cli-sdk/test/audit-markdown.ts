@@ -183,3 +183,30 @@ t.test('every package gets a row', async t => {
   t.match(md, '|high|p52@1.0.0|')
   t.notMatch(md, 'truncated:')
 })
+
+t.test('a report too long for one document', async t => {
+  const high = Array.from({ length: 400 }, (_, i) =>
+    pkg(`package-${i}`, {
+      remediation: [`fix: vlt install p${i}@^2.0.0`],
+    }),
+  )
+  const md = auditMarkdown(
+    result({
+      summary: { critical: [], high, medium: [], low: [] },
+      total: high.length,
+    }),
+  )
+  // the json view has no fixes, so the note points elsewhere
+  t.match(
+    md,
+    /^truncated: \d+ of \d+ lines; narrow the audit with --target or -w, or use --view=human for every finding and fix\n\nresult: fail/,
+  )
+  t.notMatch(md, '--view=json')
+})
+
+t.test('a selection of workspaces', async t => {
+  t.match(
+    auditMarkdown(result({ workspaces: ['apps/a', 'apps/b'] })),
+    '\naudit level: low\nworkspaces: apps/a, apps/b\n',
+  )
+})

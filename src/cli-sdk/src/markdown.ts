@@ -260,14 +260,15 @@ export const markdownFallback =
 
 /**
  * Fit a document in {@link MAX_DOC}: whole lines from the top, a fence
- * cut through closed, and a `truncated:` line on top.
+ * cut through closed, and a `truncated:` line on top that ends with
+ * `rest`, where to find the rest.
  */
-export const capDoc = (s: string): string => {
+export const capDoc = (s: string, rest = REST): string => {
   if (s.length <= MAX_DOC) return s
   const total = countLines(s)
   // the note, its newline and the blank line after it
   const room =
-    MAX_DOC - truncated(total, total, 'lines', REST).length - 2
+    MAX_DOC - truncated(total, total, 'lines', rest).length - 2
   // the last piece is cut short, or the empty one after a full line
   const lines = s.slice(0, room + 1).split('\n')
   lines.pop()
@@ -284,7 +285,7 @@ export const capDoc = (s: string): string => {
   }
   const body = lines.slice(0, kept)
   while (!keptOpen && body.at(-1) === '') body.pop()
-  const note = truncated(body.length, total, 'lines', REST)
+  const note = truncated(body.length, total, 'lines', rest)
   if (!body.length) return note
   return [note, '', ...body, ...(keptOpen ? [keptOpen] : [])].join(
     '\n',

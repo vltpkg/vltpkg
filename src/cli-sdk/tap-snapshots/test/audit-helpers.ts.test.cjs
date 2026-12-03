@@ -29,7 +29,7 @@ critical  direct@1.0.0
               Bad thing
               affects < 1.0.1 -- patched in 1.0.1
             possible vulnerability (AI-flagged): medium
-            fix: vlt install direct@1.0.1
+            fix: vlt update direct (installs 1.5.0)
             via my-project > direct
 
 high      deep@1.0.0

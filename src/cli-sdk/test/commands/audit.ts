@@ -1,5 +1,6 @@
 import {
   mkdirSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -18,7 +19,6 @@ import type { DepID } from '@vltpkg/dep-id'
 import type {
   PackageAlert,
   PackageReportData,
-  SecurityArchiveRefreshOptions,
 } from '@vltpkg/security-archive'
 import type { Test } from 'tap'
 import type { LoadedConfig } from '../../src/config/index.ts'
@@ -45,7 +45,10 @@ const installed = (t: Test, files: Record<string, unknown> = {}) =>
 
 let graph: Graph.Graph
 const reports = new Map<DepID, PackageReportData>()
-const startCalls: SecurityArchiveRefreshOptions[] = []
+type StartOptions = Parameters<
+  typeof SecurityArchiveModule.SecurityArchive.start
+>[0]
+const startCalls: StartOptions[] = []
 const loadCalls: Graph.ActualLoadOptions[] = []
 let modifiers:
   Pick<Graph.GraphModifier, 'importerEdgeModifier'> | undefined
@@ -55,6 +58,7 @@ let startError: unknown = undefined
 let realLoad = false
 
 const archive = {
+  timedOut: false,
   get: (id: DepID) => reports.get(baseDepID(id)),
   has: (id: DepID) => reports.has(baseDepID(id)),
   set: () => {},
@@ -77,12 +81,34 @@ const Command = await t.mockImport<
   '@vltpkg/security-archive': {
     ...SecurityArchiveModule,
     SecurityArchive: {
-      async start(options: SecurityArchiveRefreshOptions) {
+      async start(options: StartOptions) {
         startCalls.push(options)
         // eslint-disable-next-line @typescript-eslint/only-throw-error -- a rejection that is not an Error is part of the test
         if (startError !== undefined) throw startError
         return archive
       },
+    },
+  },
+  // the fix lookups' own client hands its requests to the one the test
+  // gives, with the signal it was made with
+  '@vltpkg/package-info': {
+    PackageInfoClient: class {
+      #options: {
+        signal: AbortSignal
+        packageInfo: {
+          packument: (
+            spec: Spec,
+            options: { signal: AbortSignal },
+          ) => Promise<unknown>
+        }
+      }
+      constructor(options: never) {
+        this.#options = options
+      }
+      packument(spec: Spec) {
+        const { packageInfo, signal } = this.#options
+        return packageInfo.packument(spec, { signal })
+      }
     },
   },
   '../../src/output.ts': {
@@ -93,12 +119,20 @@ const Command = await t.mockImport<
 
 /**
  * Lay out the `node_modules` links of the graph's importers, as a vlt
- * install would: each one leads to the package the graph placed.
+ * install would: each one leads to the package the graph placed, and
+ * nothing else is there but dot entries.
  */
 const linkInstall = (dir: string, g: Graph.Graph) => {
   for (const importer of g.importers) {
-    for (const { name, to, type } of importer.edgesOut.values()) {
-      if (!to || type === 'peer' || type === 'peerOptional') continue
+    const modules = resolve(dir, importer.location, 'node_modules')
+    mkdirSync(modules, { recursive: true })
+    for (const entry of readdirSync(modules)) {
+      if (!entry.startsWith('.')) {
+        rmSync(resolve(modules, entry), { recursive: true })
+      }
+    }
+    for (const { name, to } of importer.edgesOut.values()) {
+      if (!to) continue
       const target = resolve(dir, to.location)
       const link = resolve(
         dir,
@@ -160,7 +194,12 @@ const run = async ({
   values?: Record<string, unknown>
   positionals?: string[]
   monorepo?: Monorepo
-  packageInfo?: { packument: (spec: Spec) => Promise<unknown> }
+  packageInfo?: {
+    packument: (
+      spec: Spec,
+      options: { signal: AbortSignal },
+    ) => Promise<unknown>
+  }
   options?: Record<string, unknown>
   link?: boolean
   explicit?: Record<string, unknown>
@@ -282,7 +321,7 @@ t.test('refuses an install another client changed', async t => {
     },
   })
   await t.resolves(run({ dir }))
-  // and an installed peer dependency is not looked for in node_modules
+  // an installed peer dependency vlt left unlinked passes
   graph.placePackage(
     graph.mainImporter,
     'peer',
@@ -290,6 +329,14 @@ t.test('refuses an install another client changed', async t => {
     { name: 'react', version: '19.0.0' },
   )
   await t.resolves(run({ dir, link: false }))
+  // but not one another client put a package of its own in place of
+  await t.resolves(run({ dir }))
+  rmSync(resolve(dir, 'node_modules/react'))
+  mkdirSync(resolve(dir, 'node_modules/react'))
+  await t.rejects(run({ dir, link: false }), {
+    message: /^node_modules\/react is not the package vlt installed/,
+  })
+  rmSync(resolve(dir, 'node_modules/react'), { recursive: true })
 
   // npm replaced what vlt linked, package.json unchanged
   declares({ ms: '^2.1.3' })
@@ -386,6 +433,189 @@ t.test('refuses a dependency missing from node_modules', async t => {
   )
 })
 
+t.test('refuses packages another client added', async t => {
+  reset()
+  const dir = installed(t)
+  const declares = (manifest: Record<string, unknown>) => {
+    graph = new Graph.Graph({
+      projectRoot: dir,
+      ...specOptions,
+      mainManifest: { ...mainManifest, ...manifest },
+    })
+    place(graph.mainImporter, 'ms', [], '^2.1.3')
+    linkInstall(dir, graph)
+  }
+  const refusal = (
+    name: string,
+    advice = 'remove it, or remove node_modules and run `vlt install`, before running `vlt audit`',
+  ) =>
+    `node_modules/${name} is not a package vlt installed\n\n  ${advice}`
+  const reinstall = 'run `vlt install` before running `vlt audit`'
+  declares({ dependencies: { ms: '^2.1.3' } })
+  // dot entries and plain files are tools' files, not packages
+  writeFileSync(
+    resolve(dir, 'node_modules/__ngcc_entry_points__.json'),
+    '{}',
+  )
+  mkdirSync(resolve(dir, 'node_modules/.bin'))
+  mkdirSync(resolve(dir, 'node_modules/.cache/tool'), {
+    recursive: true,
+  })
+  mkdirSync(resolve(dir, 'node_modules/@scope/.cache'), {
+    recursive: true,
+  })
+  t.equal((await run({ dir, link: false })).exitCode, 0)
+
+  // a bare `npm install` added real directories next to vlt's links
+  mkdirSync(resolve(dir, 'node_modules/tap'))
+  await t.rejects(run({ dir, link: false }), {
+    message: refusal('tap'),
+    cause: { code: 'EQUERY', path: dir },
+  })
+  rmSync(resolve(dir, 'node_modules/tap'), { recursive: true })
+  mkdirSync(resolve(dir, 'node_modules/@types/node'), {
+    recursive: true,
+  })
+  await t.rejects(run({ dir, link: false }), {
+    message: refusal('@types/node'),
+  })
+  rmSync(resolve(dir, 'node_modules/@types'), { recursive: true })
+
+  // `npm install -O minimist` declares it and puts it in node_modules,
+  // where vlt left nothing
+  for (const type of ['optionalDependencies', 'peerDependencies']) {
+    declares({
+      dependencies: { ms: '^2.1.3' },
+      [type]: { minimist: '0.0.8' },
+    })
+    t.equal(
+      (await run({ dir, link: false })).exitCode,
+      0,
+      `a ${type} entry vlt left out`,
+    )
+    mkdirSync(resolve(dir, 'node_modules/minimist'))
+    await t.rejects(
+      run({ dir, link: false }),
+      { message: refusal('minimist', reinstall) },
+      `a ${type} entry another client installed`,
+    )
+  }
+  // a link that leads nowhere is something in its place too
+  rmSync(resolve(dir, 'node_modules/minimist'), { recursive: true })
+  symlinkSync(
+    resolve(dir, 'nowhere'),
+    resolve(dir, 'node_modules/minimist'),
+  )
+  await t.rejects(run({ dir, link: false }), {
+    message: refusal('minimist', reinstall),
+  })
+
+  // an optional dependency declared otherwise than the graph has it
+  graph = new Graph.Graph({
+    projectRoot: dir,
+    ...specOptions,
+    mainManifest: {
+      ...mainManifest,
+      optionalDependencies: { fsevents: '^2.0.0' },
+    },
+  })
+  graph.addEdge(
+    'optional',
+    Spec.parse('fsevents', '^1.0.0', specOptions),
+    graph.mainImporter,
+  )
+  await t.rejects(run({ dir }), {
+    message: /: fsevents@\^2\.0\.0 is not installed/,
+  })
+})
+
+t.test('a dependency declared as ""', async t => {
+  reset()
+  const dir = installed(t)
+  const declares = (spec: string) => {
+    graph = new Graph.Graph({
+      projectRoot: dir,
+      ...specOptions,
+      mainManifest: { ...mainManifest, dependencies: { wrappy: '' } },
+    })
+    place(graph.mainImporter, 'wrappy', [], spec)
+  }
+  // installed as any version, the edge keeps the range it found
+  declares('^1.0.2')
+  t.equal((await run({ dir })).exitCode, 0)
+  // but no other kind of dependency stands in for it
+  declares('github:npm/wrappy')
+  await t.rejects(run({ dir }), {
+    message: /: wrappy@ is not installed/,
+  })
+})
+
+t.test('reads declarations as the install did', async t => {
+  reset()
+  const dir = installed(t)
+  // `vlt install --registries npmjs=…`: the alias is in the hidden
+  // lockfile, which the graph is loaded with, not in the config
+  const opts = {
+    ...specOptions,
+    registries: {
+      ...specOptions.registries,
+      npmjs: 'https://registry.npmjs.org/',
+    },
+  }
+  graph = new Graph.Graph({
+    projectRoot: dir,
+    ...opts,
+    mainManifest: {
+      ...mainManifest,
+      dependencies: { 'lodash-b': 'npmjs:lodash@4.17.21' },
+    },
+  })
+  const node = graph.placePackage(
+    graph.mainImporter,
+    'prod',
+    Spec.parse('lodash-b', 'npmjs:lodash@4.17.21', opts),
+    { name: 'lodash', version: '4.17.21' },
+  )!
+  reports.set(baseDepID(node.id), {
+    alerts: [],
+  } as unknown as PackageReportData)
+  const { exitCode, result } = await run({ dir })
+  t.equal(exitCode, 0)
+  t.equal(result.scannedCount, 1)
+
+  // a declaration no options can read is a refusal, not a crash
+  graph = new Graph.Graph({
+    projectRoot: dir,
+    ...specOptions,
+    mainManifest: {
+      ...mainManifest,
+      dependencies: { x: 'nope:x@1' },
+    },
+  })
+  await t.rejects(run({ dir }), {
+    message:
+      /^package\.json declares a dependency vlt cannot read: .+\n\n {2}run `vlt install` before running `vlt audit`$/,
+    cause: { code: 'EQUERY', path: dir },
+  })
+  // with no hidden lockfile, loading the graph reads it with the config
+  realLoad = true
+  t.teardown(() => {
+    realLoad = false
+  })
+  const walked = installed(t, {
+    'package.json': JSON.stringify({
+      ...mainManifest,
+      dependencies: { 'lodash-b': 'npmjs:lodash@4.17.21' },
+    }),
+  })
+  await t.rejects(run({ dir: walked, link: false }), {
+    message:
+      /^could not load the installed dependencies: .+\n\n {2}run `vlt install` before running `vlt audit`$/,
+    cause: { code: 'EQUERY', path: walked },
+  })
+  realLoad = false
+})
+
 t.test('stops when the command is cancelled', async t => {
   reset()
   const dir = installed(t)
@@ -422,6 +652,27 @@ t.test('refuses a workspace another client changed', async t => {
   await t.rejects(run({ dir, monorepo }), {
     message: /^packages\/a\/package\.json does not match/,
   })
+})
+
+t.test('a workspace with nothing installed', async t => {
+  reset()
+  // it has no node_modules at all
+  const dir = installed(t, {
+    'vlt.json': JSON.stringify({ workspaces: ['packages/*'] }),
+    packages: {
+      e: {
+        'package.json': JSON.stringify({
+          name: 'e',
+          version: '1.0.0',
+        }),
+      },
+    },
+  })
+  t.chdir(dir)
+  unload()
+  const monorepo = Monorepo.load(dir)
+  graph = newGraph(dir, monorepo)
+  t.equal((await run({ dir, monorepo, link: false })).exitCode, 0)
 })
 
 t.test('audits the installed graph', async t => {
@@ -554,10 +805,28 @@ t.test('audits the installed graph', async t => {
     }
     startError = undefined
     t.strictSame(stderr, [
-      'Warning: could not fetch security data: Failed to fetch security data',
-      'Warning: could not fetch security data: Unexpected token [8m in JSON',
-      'Warning: could not fetch security data: boom',
+      'Warning: could not get security data: Failed to fetch security data',
+      'Warning: could not get security data: Unexpected token [8m in JSON',
+      'Warning: could not get security data: boom',
     ])
+
+    // the feed did not answer in time: what it left out has no data
+    stderr.length = 0
+    archive.timedOut = true
+    t.equal((await run({ dir })).exitCode, 1)
+    t.strictSame(stderr, [
+      'Warning: the security data request timed out, set VLT_SECURITY_ARCHIVE_TIMEOUT=<ms> to wait longer',
+    ])
+    t.strictSame(
+      startCalls.at(-1),
+      {
+        nodes: startCalls.at(-1)?.nodes,
+        revalidate: 'blocking',
+        quiet: true,
+      },
+      'the audit prints its own warnings',
+    )
+    archive.timedOut = false
 
     // a warning is a diagnostic, which --loglevel can turn off
     stderr.length = 0
@@ -575,57 +844,62 @@ t.test('audits the installed graph', async t => {
   })
 })
 
-t.test('a mirror that bare names resolve through', async t => {
+t.test('a mirror that bare names resolved through', async t => {
   reset()
   const dir = installed(t)
   const mirror = 'https://mirror.example/'
-  const opts = {
-    registries: { ...specOptions.registries, mirror },
-    'default-registry-alias': 'mirror',
+  // installed with the mirror as the registry bare names resolve
+  // through, keyed by its url
+  const installedWith = (
+    options: Record<string, unknown>,
+    bareSpec = '^1.0.0',
+  ) => {
+    const opts = { ...specOptions, ...options }
+    graph = new Graph.Graph({
+      projectRoot: dir,
+      ...opts,
+      mainManifest: {
+        ...mainManifest,
+        dependencies: { lodash: bareSpec },
+      },
+    })
+    const node = graph.placePackage(
+      graph.mainImporter,
+      'prod',
+      Spec.parse('lodash', bareSpec, opts),
+      { name: 'lodash', version: '1.0.0' },
+    )!
+    return splitDepID(node.id)[1]
   }
-  graph = new Graph.Graph({ projectRoot: dir, ...opts, mainManifest })
-  graph.placePackage(
-    graph.mainImporter,
-    'prod',
-    Spec.parse('lodash', '^1.0.0', opts),
-    { name: 'lodash', version: '1.0.0' },
-  )
-  const { result, exitCode } = await run({ dir, options: opts })
+  t.equal(installedWith({ registry: mirror }), mirror)
+  // and audited with a config, and a hidden lockfile, that no longer
+  // name it: the install that wrote them kept the mirror's packages
+  const { result, exitCode } = await run({ dir })
   t.equal(exitCode, 1)
   t.equal(result.notAuditedRegistry, mirror)
-  const viaRegistry = await run({
-    dir,
-    options: { registry: mirror, registries: {} },
-  })
-  t.equal(viaRegistry.result.notAuditedRegistry, mirror)
+  t.strictSame(result.notAudited, ['lodash@1.0.0'])
 
-  // the config at audit time does not name the mirror, the install did
-  const hidden = (options: unknown) =>
-    writeFileSync(
-      resolve(dir, 'node_modules/.vlt-lock.json'),
-      JSON.stringify({ options }),
-    )
-  hidden({ registry: mirror })
+  // or by the alias the default pointed at (another range: dep ids
+  // are memoized by spec and registry url)
+  t.equal(
+    installedWith(
+      {
+        registry: undefined,
+        registries: { ...specOptions.registries, mirror },
+        'default-registry-alias': 'mirror',
+      },
+      '1.x',
+    ),
+    'mirror',
+  )
   t.equal((await run({ dir })).result.notAuditedRegistry, mirror)
-  hidden({
-    'default-registry-alias': 'mirror',
-    registries: { mirror },
-  })
-  t.equal((await run({ dir })).result.notAuditedRegistry, mirror)
-  for (const options of [
-    { 'default-registry-alias': 'mirror' },
-    {},
-    undefined,
-  ]) {
-    hidden(options)
-    t.equal(
-      (await run({ dir })).result.notAuditedRegistry,
-      undefined,
-      'nothing recorded',
-    )
-  }
-  writeFileSync(resolve(dir, 'node_modules/.vlt-lock.json'), 'nope')
-  t.equal((await run({ dir })).result.notAuditedRegistry, undefined)
+
+  // a dependency that names its registry did not take the default
+  installedWith({}, `registry:${mirror}#lodash@^1.0.0`)
+  const named = await run({ dir })
+  t.equal(named.exitCode, 0)
+  t.equal(named.result.notAuditedRegistry, undefined)
+  t.strictSame(named.result.notAudited, ['lodash@1.0.0'])
 })
 
 t.test('--target chooses the audited packages', async t => {
@@ -673,19 +947,36 @@ t.test('--target chooses the audited packages', async t => {
     'Warning: vlt audit ignores --scope, use --target to choose the audited packages',
   ])
   stderr.length = 0
-  t.strictSame(stderr, [])
-  const typo = await run({ dir, values: { target: '#lodahs' } })
-  t.equal(typo.result.scannedCount, 0)
-  t.strictSame(stderr, [
-    'Warning: --target #lodahs selects no installed package',
-  ])
-  stderr.length = 0
   await run({
     dir,
-    values: { target: '#lodahs', scope: ':prod', loglevel: 'silent' },
+    values: { target: ':prod', scope: ':prod', loglevel: 'silent' },
   })
-  t.strictSame(stderr, [], 'neither warns at --loglevel=silent')
+  t.strictSame(stderr, [], 'no warning at --loglevel=silent')
+
+  // a target that selects nothing is most likely mistyped
+  for (const target of ['#lodahs', ':root']) {
+    await t.rejects(run({ dir, values: { target } }), {
+      message: '--target selects no installed package',
+      cause: { code: 'EUSAGE', found: target },
+    })
+  }
+  // what is audited cannot depend on the security data
+  startCalls.length = 0
+  for (const target of [':scanned', ':prod:not(:malware)']) {
+    await t.rejects(run({ dir, values: { target } }), {
+      message:
+        '--target cannot use security selectors: what is audited must not depend on the security data',
+      cause: { code: 'EUSAGE', found: target },
+    })
+  }
+  t.strictSame(startCalls, [], 'refused before the feed')
+
   const devOnly = await run({ dir, values: { target: ':dev' } })
+  t.strictSame(
+    startCalls[0]?.nodes.map(n => n.name),
+    ['dev-dep'],
+    'only the targeted packages are looked up',
+  )
   t.strictSame(
     devOnly.result.summary.critical.map(p => [p.name, p.path]),
     [['dev-dep', 'my-project > dev-dep']],
@@ -695,7 +986,6 @@ t.test('--target chooses the audited packages', async t => {
 t.test('checks the fix it recommends', async t => {
   reset()
   const dir = installed(t)
-  graph = newGraph(dir)
   const cve = {
     key: 'c',
     type: 'cve',
@@ -705,18 +995,24 @@ t.test('checks the fix it recommends', async t => {
       firstPatchedVersionIdentifier: '1.0.1',
     },
   } as unknown as PackageAlert
-  const vuln = place(graph.mainImporter, 'vuln', [cve])
-  // another package depends on it too, so `vlt update` is checked
-  const holder = place(graph.mainImporter, 'holder', [])
-  graph.addEdge(
-    'prod',
-    Spec.parse('vuln', '^1.0.0', specOptions),
-    holder,
-    vuln,
-  )
+  let vuln: Graph.Node
+  // the project declares it as `declared`, and another package depends
+  // on it too, so `vlt update` is checked
+  const declares = (declared: string) => {
+    graph = newGraph(dir)
+    vuln = place(graph.mainImporter, 'vuln', [cve], declared)
+    const holder = place(graph.mainImporter, 'holder', [])
+    graph.addEdge(
+      'prod',
+      Spec.parse('vuln', '^1.0.0', specOptions),
+      holder,
+      vuln,
+    )
+  }
+  declares('1.0.0')
   // a registry package reached only through a git dependency has no
   // registry to look its versions up in
-  const [, registry] = splitDepID(vuln.id)
+  const [, registry] = splitDepID(vuln!.id)
   const odd = graph.addNode(
     joinDepIDTuple(['registry', registry, 'odd@1.0.0']),
     { name: 'odd', version: '1.0.0' },
@@ -734,9 +1030,14 @@ t.test('checks the fix it recommends', async t => {
   reports.set(target, { alerts: [] } as unknown as PackageReportData)
 
   const asked: string[] = []
+  const signals: AbortSignal[] = []
   const packageInfo = {
-    packument: async (spec: Spec) => {
+    packument: async (
+      spec: Spec,
+      { signal }: { signal: AbortSignal },
+    ) => {
       asked.push(String(spec))
+      signals.push(signal)
       return {
         name: 'vuln',
         'dist-tags': { latest: '1.0.2' },
@@ -757,41 +1058,34 @@ t.test('checks the fix it recommends', async t => {
   t.equal(startCalls.length, 1)
   t.equal(json.result.summary.high[1]?.remediation, undefined)
   startCalls.length = 0
-  const { result } = await run({
-    dir,
-    packageInfo,
-    values: { view: 'human' },
-  })
-  t.strictSame(
-    result.summary.high.map(p => [p.name, p.remediation]),
+  const human = async (options: Record<string, unknown> = {}) =>
+    (
+      await run({
+        dir,
+        packageInfo,
+        values: { view: 'human' },
+        options,
+      })
+    ).result.summary.high.map(p => [p.name, p.remediation])
+  // a pinned declaration: the fix saves a range that resolves to the
+  // checked version, as `vlt install vuln@^1.0.2` saves it
+  t.strictSame(await human(), [
+    ['odd', undefined],
     [
-      ['odd', undefined],
+      'vuln',
       [
-        'vuln',
-        [
-          'fix: vlt install vuln@1.0.2',
-          'reachable: 1.0.2 is allowed by every other dependent, `vlt update vuln` installs 1.0.2',
-        ],
+        'fix: vlt install vuln@^1.0.2',
+        'reachable: 1.0.2 is allowed by every other dependent, `vlt update vuln` installs 1.0.2',
       ],
     ],
-  )
-  t.strictSame(asked, ['vuln@^1.0.0'])
-  const exact = await run({
-    dir,
-    packageInfo,
-    values: { view: 'human' },
-    options: { 'save-exact': true },
-  })
-  t.strictSame(
-    exact.result.summary.high[1]?.remediation,
-    result.summary.high[1]?.remediation,
-    'save-exact saves the version itself',
-  )
+  ])
+  t.strictSame(asked, ['vuln@1.0.0'])
+  t.equal(signals[0]?.aborted, false, 'the lookup has a deadline')
   startCalls.splice(3)
   t.equal(
     startCalls.length,
     3,
-    'the audit, the candidate, and what vlt update installs',
+    'the audit, the candidate, and what the commands install',
   )
   for (const call of startCalls.slice(1)) {
     t.strictSame(
@@ -800,7 +1094,99 @@ t.test('checks the fix it recommends', async t => {
       'looked up in the feed',
     )
     t.equal(call.revalidate, 'blocking')
+    t.equal(call.quiet, true)
   }
+  t.strictSame(
+    (await human({ 'save-exact': true }))[1],
+    [
+      'vuln',
+      [
+        'fix: vlt install vuln@1.0.2',
+        'reachable: 1.0.2 is allowed by every other dependent, `vlt update vuln` installs 1.0.2',
+      ],
+    ],
+    'save-exact saves the version itself',
+  )
+
+  // a range that already allows a checked version: `vlt update` alone
+  // moves every copy, and the declaration keeps its range
+  for (const declared of ['^1.0.0', '*', 'latest']) {
+    declares(declared)
+    t.strictSame(
+      (await human())[0],
+      ['vuln', ['fix: vlt update vuln (installs 1.0.2)']],
+      declared,
+    )
+  }
+
+  // a lookup that fails, or gets no answer in time, means no fix, and
+  // one warning that says so
+  stderr.length = 0
+  const failing = (
+    packument: typeof packageInfo.packument,
+  ): Promise<unknown> =>
+    run({
+      dir,
+      packageInfo: { packument },
+      values: { view: 'human' },
+    })
+  await failing(async () => {
+    throw new Error('registry down')
+  })
+  const warning = (why: string) =>
+    `Warning: could not look up every fix (${why}), a package may show no fix where there is one`
+  t.strictSame(stderr, [warning('registry down')])
+  stderr.length = 0
+  const { timeout } = AbortSignal
+  AbortSignal.timeout = () => timeout.call(AbortSignal, 10)
+  // a pending request keeps the process up, the deadline's timer not
+  const pending = setTimeout(() => {}, 10_000)
+  await failing(
+    (_, { signal }) =>
+      new Promise((_, reject) => {
+        signal.addEventListener('abort', () =>
+          reject(new Error('aborted', { cause: signal.reason })),
+        )
+      }),
+  )
+  AbortSignal.timeout = timeout
+  clearTimeout(pending)
+  t.strictSame(stderr, [warning('no answer within 30 seconds')])
+
+  // the feed: failing, timing out, or asked after the deadline
+  stderr.length = 0
+  await failing(async (spec, options) => {
+    startError = 'feed down'
+    return packageInfo.packument(spec, options)
+  })
+  startError = undefined
+  await failing(async (spec, options) => {
+    archive.timedOut = true
+    return packageInfo.packument(spec, options)
+  })
+  archive.timedOut = false
+  const { now } = Date
+  await failing(async (spec, options) => {
+    Date.now = () => now() + 60_000
+    return packageInfo.packument(spec, options)
+  })
+  Date.now = now
+  t.strictSame(stderr, [
+    warning('feed down'),
+    warning('the security data request timed out'),
+    warning('no answer within 30 seconds'),
+  ])
+  stderr.length = 0
+  await run({
+    dir,
+    packageInfo: {
+      packument: async () => {
+        throw new Error('registry down')
+      },
+    },
+    values: { view: 'human', loglevel: 'error' },
+  })
+  t.strictSame(stderr, [], 'a warning --loglevel can turn off')
 })
 
 t.test('workspaces', async t => {
@@ -868,6 +1254,15 @@ t.test('workspaces', async t => {
       3,
       'the graph has every workspace',
     )
+    t.strictSame(
+      r.workspaces,
+      values.workspace || values['workspace-group'] ?
+        ['packages/a', 'packages/b', 'packages/c'].filter(w =>
+          [...selected.filter(values)].some(ws => ws.path === w),
+        )
+      : undefined,
+      'the report names the selection',
+    )
     return {
       exitCode,
       reported: Object.values(r.summary)
@@ -919,5 +1314,44 @@ t.test('workspaces', async t => {
   await t.rejects(
     run({ dir, values: { 'workspace-group': ['nope'] }, monorepo }),
     { cause: { found: ['nope'] } },
+  )
+  // a mistyped value next to a good one is not quietly dropped
+  await t.rejects(
+    run({
+      dir,
+      values: { workspace: ['packages/a', 'packages/nope'] },
+      monorepo,
+    }),
+    { cause: { code: 'EUSAGE', found: ['packages/nope'] } },
+  )
+  await t.rejects(
+    run({
+      dir,
+      values: { workspace: ['packages/a'], 'workspace-group': ['x'] },
+      monorepo,
+    }),
+    { cause: { found: ['x'] } },
+  )
+  await t.rejects(run({ dir, values: { workspace: [] }, monorepo }), {
+    message: 'No matching workspaces found',
+    cause: { found: [] },
+  })
+  await t.rejects(
+    run({ dir, values: { 'workspace-group': [] }, monorepo }),
+    { cause: { found: [] } },
+  )
+
+  const { result } = await run({
+    dir,
+    values: { workspace: ['packages/a'] },
+    monorepo,
+  })
+  t.match(
+    Command.views.human(result),
+    '\n1 package audited\nonly workspace packages/a and what it depends on',
+  )
+  t.match(
+    Command.views.markdown(result),
+    '\nworkspaces: packages/a\n',
   )
 })

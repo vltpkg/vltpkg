@@ -471,12 +471,24 @@ export type FindFixTargetsOptions = {
 export type FixTarget = {
   version: Version
   /**
-   * What `vlt update` installs, when every dependent other than the
-   * importers that declare the package allows `version` and each of
-   * these versions was checked like it: for those dependents, and for
-   * the range `vlt install` saves for the declaring importers.
+   * What the `fix:` lines install for the importers that declare the
+   * package, and save: `${savePrefix}${version}` when the version it
+   * resolves to was checked like `version`, else `version` itself.
+   */
+  range: string
+  /**
+   * What `vlt update` installs once the `fix:` lines have run, when
+   * every dependent other than the importers that declare the package
+   * allows `version` and each of these versions was checked like it:
+   * for those dependents, and for {@link FixTarget.range}.
    */
   update?: Version[]
+  /**
+   * What `vlt update` installs with no `fix:` line before it, the
+   * importers keeping the ranges they declare, when each of these
+   * versions was checked like `version`.
+   */
+  updateOnly?: Version[]
 }
 
 /** The packages among `nodes` by base dep id, importers left out. */
@@ -553,11 +565,14 @@ const allows = (range: string, version: Version): boolean => {
  * the search with no fix, so a recommended version is never one the
  * audit would flag.
  *
- * When every other dependent allows the version, the versions
- * `vlt update` would move them to are checked the same way, since they
- * are usually newer than the one recommended. With a selection of
- * workspaces there is no such check: `vlt update` would also move the
- * unselected ones.
+ * What a `fix:` line saves is `${savePrefix}${version}` when the
+ * version that range resolves to is checked the same way, else the
+ * version itself. When every other dependent allows the version, the
+ * versions `vlt update` would move them to are checked the same way,
+ * since they are usually newer than the one recommended; and when the
+ * ranges already declared resolve to checked versions, `vlt update`
+ * alone is the fix. With a selection of workspaces there is no
+ * `vlt update` check: it would also move the unselected ones.
  */
 export const findFixTargets = async ({
   importers,
@@ -568,12 +583,22 @@ export const findFixTargets = async ({
   lookup,
   savePrefix = '^',
 }: FindFixTargetsOptions): Promise<Map<DepID, FixTarget>> => {
+  // the range ends up in a command to paste into a shell: a prefix that
+  // is not a range operator, from any config, is not printed
+  const prefix = savePrefixes.has(savePrefix) ? savePrefix : '^'
   type Search = FixFloor & { id: DepID; node: Node; group: Node[] }
   const groups = groupsOf(nodes)
   let searches: Search[] = []
   for (const [id, group] of groups) {
     const [node] = group as [Node, ...Node[]]
-    if (!flagged.has(id) || !usesNpmRegistry(node)) continue
+    if (
+      !flagged.has(id) ||
+      !usesNpmRegistry(node) ||
+      // a graph modifier chooses its version: neither command moves it
+      group.some(n => [...n.edgesIn].some(e => e.spec.overridden))
+    ) {
+      continue
+    }
     const { findings, vulnerabilities } = reportedAlerts(
       archive.get(id),
     )
@@ -645,71 +670,125 @@ export const findFixTargets = async ({
 
   const targets = new Map<DepID, FixTarget>()
   const declarations = declarationsOf(importers)
-  const updates: {
+  // versions an install or `vlt update` would pick, to look up in the
+  // feed together; each plan holds the ones it needs clean
+  type Plan = {
     id: DepID
     node: Node
-    version: Version
     target: FixTarget
-  }[] = []
+    install?: { range: string; pick: Version }
+    update?: Version[]
+    updateOnly?: Version[]
+  }
+  const plans: Plan[] = []
+  const wanted = new Map<string, { node: Node; version: Version }>()
+  const want = (node: Node, version: Version) =>
+    wanted.set(`${baseDepID(node.id)}\0${version}`, { node, version })
   for (const [id, search] of found) {
     const { node, group, version, ranges } = search
-    const target: FixTarget = { version }
+    const target: FixTarget = { version, range: String(version) }
     targets.set(id, target)
+    const plan: Plan = { id, node, target }
+    plans.push(plan)
+    const versionsOf = await publishedOf(search)
+    // published, not deprecated, no older than the recommended version
+    // and outside every advisory range
+    const safe = (v: Version | undefined): v is Version =>
+      !!v &&
+      versionsOf?.get(String(v)) === false &&
+      !v.lessThan(version) &&
+      !ranges.some(range => v.satisfies(range))
+    /** what an install picks for each range, when all are safe */
+    const picks = async (
+      list: string[],
+    ): Promise<Version[] | undefined> => {
+      const resolved = await Promise.all(
+        [...new Set(list)].map(range =>
+          lookup.resolve(node, range).catch(() => undefined),
+        ),
+      )
+      const versions = new Map<string, Version | undefined>(
+        resolved.map(r => [String(r), parseVersion(r)]),
+      )
+      const all = [...versions.values()]
+      return all.every(safe) ? all : undefined
+    }
     const declaredBy = declarations.get(id) ?? []
-    const declared = otherDependents(group, declaredBy, subgraph).map(
+    const others = otherDependents(group, declaredBy, subgraph).map(
       d => d.range,
     )
+    if (declaredBy.length > 0) {
+      // the version itself, or what the range a `fix:` line saves
+      // resolves to when that is checked too
+      const range = `${prefix}${version}`
+      const [pick] = (await picks([range])) ?? []
+      if (pick?.equals(version)) target.range = range
+      else if (pick) {
+        plan.install = { range, pick }
+        want(node, pick)
+      }
+    }
+    if (subgraph.importers || !updateReaches(group)) continue
+    // `vlt update` alone: every range, as declared, resolves to a
+    // version checked like the recommended one
+    const declaredRanges = declaredBy.map(d =>
+      plainDeclaration(d, node.name) ? declaredRange(d) : '',
+    )
     if (
-      subgraph.importers ||
-      !updateReaches(group) ||
-      declared.length === 0 ||
-      !declared.every(
+      declaredRanges.length > 0 &&
+      declaredRanges.every(Boolean) &&
+      others.every(range => range !== undefined)
+    ) {
+      plan.updateOnly = await picks([...declaredRanges, ...others])
+      plan.updateOnly?.forEach(v => want(node, v))
+    }
+    // after the `fix:` lines: every other dependent allows the version
+    if (
+      others.length > 0 &&
+      others.every(
         (range): range is string =>
           range !== undefined && allows(range, version),
       )
     ) {
-      continue
-    }
-    // what the `fix:` lines save for the importers, updated alike
-    if (declaredBy.length > 0)
-      declared.push(`${savePrefix}${version}`)
-    const versionsOf = await publishedOf(search)
-    const resolved = await Promise.all(
-      [...new Set(declared)].map(range =>
-        lookup.resolve(node, range).catch(() => undefined),
-      ),
-    )
-    const picks = new Map<string, Version | undefined>(
-      resolved.map(r => [String(r), parseVersion(r)]),
-    )
-    // each must be published, not deprecated, no older than the
-    // recommended version and outside every advisory range
-    const safe = [...picks.values()].filter(
-      (v): v is Version =>
-        !!v &&
-        versionsOf?.get(String(v)) === false &&
-        !v.lessThan(version) &&
-        !ranges.some(range => v.satisfies(range)),
-    )
-    if (safe.length < picks.size) continue
-    for (const pick of safe) {
-      updates.push({ id, node, version: pick, target })
+      plan.update = await picks(others)
+      plan.update?.forEach(v => want(node, v))
     }
   }
-  const updateReports =
-    updates.length > 0 ? await reportsOf(updates) : []
-  const failed = new Set<DepID>()
-  for (const [i, { id }] of updates.entries()) {
-    const report = updateReports[i]
-    if (!report || reportedAlerts(report).findings.length > 0) {
-      failed.add(id)
+  const lookups = [...wanted.values()]
+  const reports = lookups.length > 0 ? await reportsOf(lookups) : []
+  const clean = new Set<string>()
+  for (const [i, { node, version }] of lookups.entries()) {
+    const report = reports[i]
+    if (report && reportedAlerts(report).findings.length === 0) {
+      clean.add(`${baseDepID(node.id)}\0${version}`)
     }
   }
-  for (const { id, version, target } of updates) {
-    if (failed.has(id)) continue
-    target.update = [...(target.update ?? []), version].sort((a, b) =>
-      a.compare(b),
+  const allClean = (node: Node, versions: Version[]) =>
+    versions.every(v => clean.has(`${baseDepID(node.id)}\0${v}`))
+  const sorted = (versions: Version[]) =>
+    [...new Map(versions.map(v => [String(v), v])).values()].sort(
+      (a, b) => a.compare(b),
     )
+  for (const {
+    id,
+    node,
+    target,
+    install,
+    update,
+    updateOnly,
+  } of plans) {
+    // what the declaring importers end up with after the `fix:` lines
+    let installed = declarations.has(id) ? [target.version] : []
+    if (install && allClean(node, [install.pick])) {
+      target.range = install.range
+      installed = [install.pick]
+    }
+    if (update && allClean(node, update)) {
+      target.update = sorted([...update, ...installed])
+    }
+    if (updateOnly && allClean(node, updateOnly)) {
+      target.updateOnly = sorted(updateOnly)
+    }
   }
   return targets
 }
@@ -736,41 +815,86 @@ const crossesMajor = (
 }
 
 /**
- * The `vlt install` commands that move a direct dependency to
- * `target`, one per importer that declares it, the project root first:
- * one command naming several workspaces can change the type of a
+ * The `save-prefix` values a `fix:` line uses: range operators. `""`
+ * is `save-exact`.
+ */
+const savePrefixes = new Set(['^', '~', '>=', '=', ''])
+
+/**
+ * The range package.json declares, as `vlt update` reads it: a `""`
+ * declaration is saved in the lockfile as the range the install
+ * found, but stays any version.
+ */
+const declaredRange = ({ importer, name, spec }: Declaration) => {
+  const { manifest } = importer
+  for (const section of [
+    manifest?.dependencies,
+    manifest?.devDependencies,
+    manifest?.optionalDependencies,
+    manifest?.peerDependencies,
+  ]) {
+    const declared = section?.[name]
+    if (declared !== undefined) return declared.trim()
+  }
+  return spec.bareSpec.trim()
+}
+
+/**
+ * Whether a command can safely change a declaration of `name`: a
+ * registry range or tag under the package's own name, not an alias
+ * (which would gain a second dependency), not a `catalog:` or
+ * `workspace:` spec (which it would replace), and not one declared as
+ * both a dev and a peer dependency (`vlt install` drops the peer one).
+ */
+const plainDeclaration = (
+  { importer, name: declared, spec }: Declaration,
+  name: string,
+): boolean => {
+  const { manifest } = importer
+  return (
+    declared === name &&
+    spec.type === 'registry' &&
+    !spec.subspec &&
+    !(
+      manifest?.devDependencies?.[name] !== undefined &&
+      manifest.peerDependencies?.[name] !== undefined
+    )
+  )
+}
+
+/**
+ * The `vlt install` commands that move a direct dependency to `range`,
+ * one per importer that declares it, the project root first: one
+ * command naming several workspaces can change the type of a
  * dependency they declare differently. None when one of them declares
- * it under another name (an alias would gain a second dependency) or
- * with a `catalog:` or `workspace:` spec, which the command would
- * replace.
+ * it in a way the command would get wrong ({@link plainDeclaration}).
  */
 const installFix = (
   name: string,
   declarations: Declaration[],
-  target: Version,
+  range: string,
   major: boolean,
 ): string[] | undefined => {
   if (
     !isPackageName(name) ||
-    declarations.some(
-      d => d.name !== name || d.spec.type !== 'registry',
-    )
+    !declarations.every(d => plainDeclaration(d, name))
   ) {
     return undefined
   }
   const fix = major ? 'fix (semver-major)' : 'fix'
+  // a shell reads `>` as a redirection
+  const spec =
+    /[<>]/.test(range) ? `"${name}@${range}"` : `${name}@${range}`
   let root: string | undefined
   const workspaces: string[] = []
   for (const importer of new Set(declarations.map(d => d.importer))) {
     if (importer.mainImporter) {
-      root = `${fix}: vlt install ${name}@${target}`
+      root = `${fix}: vlt install ${spec}`
       continue
     }
     const path = importer.location.replace(/^\.\//, '')
     if (!workspacePath.test(path)) return undefined
-    workspaces.push(
-      `${fix}: vlt install -w ${path} ${name}@${target}`,
-    )
+    workspaces.push(`${fix}: vlt install -w ${path} ${spec}`)
   }
   return [...(root ? [root] : []), ...workspaces.sort()]
 }
@@ -857,10 +981,20 @@ const remediationFor = (
     )
     return line ? [line] : undefined
   }
+  // every declared range already reaches a checked version: nothing
+  // to save, and every copy moves at once
+  if (command && target.updateOnly) {
+    const major = target.updateOnly.some(v =>
+      crossesMajor(node.version, v),
+    )
+    return [
+      `${major ? 'fix (semver-major)' : 'fix'}: vlt update ${node.name} (installs ${target.updateOnly.join(' and ')})`,
+    ]
+  }
   const install = installFix(
     node.name,
     declared,
-    target.version,
+    target.range,
     crossesMajor(node.version, target.version),
   )
   if (!install || dependents.length === 0) return install
@@ -913,16 +1047,22 @@ export type AuditResult = {
   /** packages that cannot be audited: not from the npm registry */
   notAudited: string[]
   /**
-   * The registry bare package names resolve through (`registry`, or the
-   * `default-registry-alias` one), when packages came from it and it is
-   * not the npm registry or `registries.npm`: a mirror the feed is not
-   * asked about, so the audit is incomplete.
+   * A registry that is not the npm registry or `registries.npm`, and
+   * that packages a bare name led to came from: what `registry` or
+   * `default-registry-alias` pointed at when they were installed. A
+   * mirror the feed is not asked about, so the audit is incomplete.
    */
   notAuditedRegistry?: string
   /** audited packages that ship bundled dependencies */
   bundled: string[]
   /** the `--target` query that chose the audited packages */
   target?: string
+  /**
+   * The selected workspaces, by path, when the audit covers only them
+   * and what they depend on (`--workspace`, `--workspace-group`, the
+   * directory it runs in, or vlt.json config)
+   */
+  workspaces?: string[]
 }
 
 /** The archive lookups the audit needs. */
@@ -950,12 +1090,6 @@ export type BuildAuditOptions = {
   flagged: Set<DepID>
   archive: AuditArchive
   /**
-   * The URLs of the registry bare package names resolve through
-   * (`registry`, else the `default-registry-alias` one): in the config
-   * and as the install recorded it.
-   */
-  defaultRegistries?: Iterable<string>
-  /**
    * The checked version to recommend, by base dep id, from
    * {@link findFixTargets}. Packages without one get no remediation.
    */
@@ -967,15 +1101,45 @@ export type BuildAuditOptions = {
 const withSlash = (url: string) =>
   url.endsWith('/') ? url : `${url}/`
 
-/** The URL of the registry a registry package came from. */
-const registryOf = (node: Node): string | undefined => {
+/**
+ * Whether a dependency spec leaves the registry to the config: a
+ * semver range or dist-tag, also through a `catalog:`, with no
+ * registry named (`<alias>:`, `registry:<url>#`) and no scoped
+ * registry for its scope.
+ */
+const leavesRegistryToConfig = (spec: Spec): boolean => {
+  for (let s: Spec | undefined = spec; s; s = s.subspec) {
+    if (s.namedRegistry || s.bareSpec.startsWith('registry:')) {
+      return false
+    }
+  }
+  return spec.final.type === 'registry' && !spec.final.scopeRegistry
+}
+
+/**
+ * Where a registry package came from, to print, when a bare name led
+ * to it: the registry `registry` or `default-registry-alias` pointed
+ * at when it was installed, whatever the config and the hidden
+ * lockfile say now. Its dep id keeps the URL, or the alias name.
+ */
+const bareNameRegistry = (group: Node[]): string | undefined => {
+  const [node] = group as [Node, ...Node[]]
   const [type, registry] = splitDepID(node.id)
-  if (type !== 'registry') return undefined
+  if (
+    type !== 'registry' ||
+    !group.some(n =>
+      [...n.edgesIn].some(e => leavesRegistryToConfig(e.spec)),
+    )
+  ) {
+    return undefined
+  }
   const url =
     /^https?:\/\//.test(registry) ? registry : (
       node.options.registries?.[registry]
     )
-  return url && withSlash(url)
+  return url ?
+      displayUrl(withSlash(url))
+    : `the ${safeText(registry, 64)} registry`
 }
 
 /** A registry URL to print: no credentials, query or fragment. */
@@ -984,7 +1148,7 @@ const displayUrl = (url: string): string => {
     const { origin, pathname } = new URL(url)
     return safeText(`${origin}${pathname}`, 256)
   } catch {
-    return 'the default registry'
+    return 'a registry with an invalid URL'
   }
 }
 
@@ -1019,7 +1183,6 @@ export const buildAuditResult = ({
   subgraph = {},
   flagged,
   archive,
-  defaultRegistries = [],
   targets,
   warn = () => {},
 }: BuildAuditOptions): AuditResult => {
@@ -1037,16 +1200,12 @@ export const buildAuditResult = ({
 
   const declarations = declarationsOf(importers)
   const groups = groupsOf(nodes)
-  const defaults = new Set([...defaultRegistries].map(withSlash))
 
   for (const [id, group] of groups) {
     const [node] = group as [Node, ...Node[]]
     if (!usesNpmRegistry(node)) {
       result.notAudited.push(label(node))
-      const registry = registryOf(node)
-      if (registry && defaults.has(registry)) {
-        result.notAuditedRegistry ??= displayUrl(registry)
-      }
+      result.notAuditedRegistry ??= bareNameRegistry(group)
       continue
     }
     const report = archive.has(id) ? archive.get(id) : undefined
@@ -1339,7 +1498,7 @@ const findingDetails = (finding: AuditFinding): string[] => {
  *             vulnerability: high  CVE-2025-5889  GHSA-v6h2-p8h4-qcjw
  *               brace-expansion Regular Expression Denial of Service
  *               affects < 1.1.12 -- patched in 1.1.12
- *             reachable: 1.1.12 is allowed by every dependent, run `vlt update brace-expansion`
+ *             reachable: 1.1.12 is allowed by every dependent, `vlt update brace-expansion` installs 1.1.12
  *             via my-project > minimatch > brace-expansion
  */
 const formatAuditRows = (
@@ -1428,7 +1587,7 @@ const incompleteLines = (result: AuditResult): string[] => [
   : []),
   ...(result.notAuditedRegistry ?
     [
-      `audit incomplete: packages from ${result.notAuditedRegistry} are not audited, set \`registries.npm\` to it if it only mirrors the public npm registry`,
+      `audit incomplete: packages from ${result.notAuditedRegistry} are not audited; set \`registries.npm\` to it if it only mirrors the public npm registry, or run \`vlt update\` to install them again from the registry configured now`,
     ]
   : []),
 ]
@@ -1483,6 +1642,11 @@ export const formatAuditSummary = (
   }
 
   lines.push(`${plural(result.scannedCount, 'package')} audited`)
+  if (result.workspaces) {
+    lines.push(
+      `only ${result.workspaces.length === 1 ? 'workspace' : 'workspaces'} ${capList(result.workspaces, 10).join(', ')} and what ${result.workspaces.length === 1 ? 'it depends' : 'they depend'} on`,
+    )
+  }
   if (result.target) {
     lines.push(`only packages selected by --target ${result.target}`)
   }

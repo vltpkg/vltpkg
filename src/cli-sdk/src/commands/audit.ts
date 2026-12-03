@@ -1,8 +1,9 @@
-import { readFileSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync, statSync } from 'node:fs'
 import { posix, resolve } from 'node:path'
 import { baseDepID } from '@vltpkg/dep-id'
 import { error } from '@vltpkg/error-cause'
 import { actual, getDependencies, GraphModifier } from '@vltpkg/graph'
+import { PackageInfoClient } from '@vltpkg/package-info'
 import { pickManifest } from '@vltpkg/pick-manifest'
 import { Query } from '@vltpkg/query'
 import { SecurityArchive } from '@vltpkg/security-archive'
@@ -94,14 +95,16 @@ export const usage: CommandUsage = () =>
         value: '<query>',
         description: `Audit only the packages this DSS query selects.
                       Routes and remediation still go through the rest
-                      of the audited graph.`,
+                      of the audited graph. The query cannot use
+                      security selectors, and must select a package.`,
       },
       view: {
         value: '[human | json | count | markdown]',
         description: `Output format. Defaults to human-readable or json if
                       no tty. Count prints the number of packages with
                       findings, and warns on stderr when the audit is
-                      incomplete.`,
+                      incomplete; it is the one view that does not name
+                      the target or the selected workspaces.`,
       },
     },
   })
@@ -120,6 +123,21 @@ const selectImporters = (
     monorepo &&
     ('workspace' in conf.values || 'workspace-group' in conf.values)
   ) {
+    // each value must select something: a mistyped one would quietly
+    // leave its workspace out of the audit
+    const { workspace = [], 'workspace-group': groups = [] } =
+      conf.values
+    for (const found of [
+      ...workspace.map(w => ({ workspace: [w] })),
+      ...groups.map(g => ({ 'workspace-group': [g] })),
+    ]) {
+      if (monorepo.filter(found).next().done) {
+        throw error('No matching workspaces found', {
+          code: 'EUSAGE',
+          found: Object.values(found)[0],
+        })
+      }
+    }
     const importers: Node[] = []
     for (const workspace of monorepo.filter(conf.values)) {
       const node = graph.nodes.get(workspace.id)
@@ -139,11 +157,44 @@ const selectImporters = (
 }
 
 /**
+ * The message of something thrown, scrubbed like feed text: it can
+ * quote what a remote answered.
+ */
+const errorText = (err: unknown): string =>
+  safeText(err instanceof Error ? err.message : err, 256)
+
+/** How long the fix lookups may take in all, in milliseconds. */
+export const fixLookupBudget = 30_000
+
+/**
  * Looks fix candidates up: their versions in the registry the package
  * was installed from, what an install resolves a range to there, and
- * their security data in the feed, as fresh as the audit's own.
+ * their security data in the feed, as fresh as the audit's own. All of
+ * it within {@link fixLookupBudget}; a lookup that fails or runs out of
+ * time means no fix for that package, and `failed` hears why.
  */
-const fixLookup = (conf: LoadedConfig): FixLookup => {
+const fixLookup = (
+  conf: LoadedConfig,
+  failed: (reason: string) => void,
+): FixLookup => {
+  const end = Date.now() + fixLookupBudget
+  const signal = AbortSignal.any([
+    conf.options.signal,
+    AbortSignal.timeout(fixLookupBudget),
+  ])
+  // a client of its own, whose registry requests the signal aborts: a
+  // packument request does not take one
+  const packageInfo = new PackageInfoClient({
+    ...conf.options,
+    signal,
+  })
+  const late = `no answer within ${fixLookupBudget / 1000} seconds`
+  const fail = (reason: string) => {
+    failed(reason)
+    return undefined
+  }
+  const failWith = (err: unknown) =>
+    fail(signal.aborted ? late : errorText(err))
   // one packument per package, whatever is asked about it
   const packuments = new Map<Node, Promise<Packument | undefined>>()
   const packumentOf = (node: Node) => {
@@ -154,7 +205,7 @@ const fixLookup = (conf: LoadedConfig): FixLookup => {
       )
       packument =
         edge ?
-          conf.options.packageInfo.packument(edge.spec)
+          packageInfo.packument(edge.spec).catch(failWith)
         : Promise.resolve(undefined)
       packuments.set(node, packument)
     }
@@ -176,13 +227,23 @@ const fixLookup = (conf: LoadedConfig): FixLookup => {
       return packument && pickManifest(packument, range)?.version
     },
     reports: async wanted => {
+      const timeout = end - Date.now()
+      if (timeout <= 0) {
+        fail(late)
+        return []
+      }
       const stubs = wanted.map(({ node, version }) =>
         createStubVersion(node, version),
       )
       const archive = await SecurityArchive.start({
         nodes: stubs,
         revalidate: 'blocking',
-      })
+        timeout,
+        quiet: true,
+      }).catch(failWith)
+      if (!archive) return []
+      if (archive.timedOut)
+        fail('the security data request timed out')
       return stubs.map(({ id }) => archive.get(id))
     },
   }
@@ -203,6 +264,55 @@ const identity = (path: string): string | undefined => {
   }
 }
 
+/** Whether anything, a dangling link included, is at `path`. */
+const exists = (path: string): boolean =>
+  !!lstatSync(path, { throwIfNoEntry: false })
+
+/**
+ * The names of the packages in a `node_modules` directory: its
+ * directories and links, and those of its `@scope` directories. Dot
+ * entries (`.bin`, `.vlt`, caches) and plain files that tools write
+ * there are left out.
+ */
+const installedNames = (dir: string): string[] => {
+  const names: string[] = []
+  const list = (path: string) => {
+    try {
+      return readdirSync(path, { withFileTypes: true }).filter(
+        e =>
+          !e.name.startsWith('.') &&
+          (e.isDirectory() || e.isSymbolicLink()),
+      )
+    } catch {
+      return []
+    }
+  }
+  for (const entry of list(dir)) {
+    if (!entry.name.startsWith('@')) {
+      names.push(entry.name)
+      continue
+    }
+    for (const { name } of list(resolve(dir, entry.name))) {
+      names.push(`${entry.name}/${name}`)
+    }
+  }
+  return names
+}
+
+/**
+ * The error for an install vlt cannot audit as it is: what is wrong,
+ * then what to do about it.
+ */
+const refusal = (
+  projectRoot: string,
+  what: string,
+  advice = 'run `vlt install` before running `vlt audit`',
+) =>
+  error(`${what}\n\n  ${advice}`, {
+    code: 'EQUERY',
+    path: projectRoot,
+  })
+
 /**
  * Throws when the install another client changed since vlt made it:
  * the hidden lockfile still describes what vlt installed, and auditing
@@ -210,10 +320,15 @@ const identity = (path: string): string | undefined => {
  *
  * Every audited importer's package.json must declare its dependencies
  * as the graph has them, each one installed (an optional or peer
- * dependency may be left out), and each of its `node_modules/<name>`
- * entries must still lead to the package the graph placed, the same
- * file (peer dependencies aside), which catches an `npm install` from
- * a lockfile that leaves package.json as it was.
+ * dependency may be left out, if nothing else is in its place), and
+ * each of its `node_modules/<name>` entries must be one the graph has
+ * an edge to, still leading to the package the graph placed, the same
+ * file (peer dependencies aside). That catches an `npm install` from a
+ * lockfile that leaves package.json as it was, and packages another
+ * client added next to vlt's.
+ *
+ * Declarations are read with the options the graph was loaded with,
+ * which hold the registries the install was given on its command line.
  */
 const assertInstalledAsDeclared = (
   conf: LoadedConfig,
@@ -221,51 +336,90 @@ const assertInstalledAsDeclared = (
   modifiers: GraphModifier | undefined,
 ): void => {
   const { projectRoot } = conf.options
-  const refuse = (what: string) =>
-    error(
-      `${what}\n\n  run \`vlt install\` before running \`vlt audit\``,
-      { code: 'EQUERY', path: projectRoot },
-    )
+  const refuse = (what: string, advice?: string) =>
+    refusal(projectRoot, what, advice)
   for (const importer of nodes) {
     if (!importer.importer) continue
-    for (const [name, { spec, type }] of getDependencies(
-      importer,
-      conf.options,
-    )) {
+    const manifest = posix.join(importer.location, 'package.json')
+    const modules = resolve(
+      projectRoot,
+      importer.location,
+      'node_modules',
+    )
+    const where = (name: string) =>
+      posix.join(
+        importer.location,
+        'node_modules',
+        safeText(name, 214),
+      )
+    let declared: ReturnType<typeof getDependencies>
+    try {
+      declared = getDependencies(importer, importer.options)
+    } catch (err) {
+      throw refuse(
+        `${manifest} declares a dependency vlt cannot read: ${errorText(err)}`,
+      )
+    }
+    for (const [name, { spec, type }] of declared) {
       // a modifier sets the spec of an edge it governs, and a `-` one
       // removes the edge
       const modifier = modifiers?.importerEdgeModifier(importer, spec)
       if (modifier?.value === '-') continue
       const edge = importer.edgesOut.get(name)
+      const mismatch = () =>
+        refuse(
+          `${manifest} does not match the installed dependencies: ${safeText(String(spec), 128)} is not installed`,
+        )
+      if (
+        edge &&
+        !modifier &&
+        edge.spec.toString() !== spec.toString() &&
+        // `""` installs as any version, saved as the range it found
+        !(
+          spec.bareSpec.trim() === '' &&
+          edge.spec.final.type === 'registry'
+        )
+      ) {
+        throw mismatch()
+      }
+      if (edge?.to) continue
       // without a hidden lockfile, a dependency missing from
       // node_modules loads as an edge that leads nowhere
-      const optional = type !== 'prod' && type !== 'dev'
+      if (type === 'prod' || type === 'dev') throw mismatch()
+      // an optional or peer dependency vlt left out: anything in its
+      // place came from another client
+      if (exists(resolve(modules, name))) {
+        throw refuse(`${where(name)} is not a package vlt installed`)
+      }
+    }
+    for (const { name, to, type } of importer.edgesOut.values()) {
+      if (!to) continue
+      const path = resolve(modules, name)
+      // a peer dependency may be left unlinked, but what is in its
+      // place must still be the package vlt placed
       if (
-        edge ?
-          (!!modifier || edge.spec.toString() === spec.toString()) &&
-          (!!edge.to || optional)
-        : optional
+        (type === 'peer' || type === 'peerOptional') &&
+        !exists(path)
       ) {
         continue
       }
-      throw refuse(
-        `${posix.join(importer.location, 'package.json')} does not match the installed dependencies: ${safeText(String(spec), 128)} is not installed`,
-      )
-    }
-    for (const { name, to, type } of importer.edgesOut.values()) {
-      if (!to || type === 'peer' || type === 'peerOptional') continue
-      const linked = identity(
-        resolve(projectRoot, importer.location, 'node_modules', name),
-      )
+      const linked = identity(path)
       if (
         linked &&
         linked === identity(resolve(projectRoot, to.location))
       ) {
         continue
       }
-      throw refuse(
-        `${posix.join(importer.location, 'node_modules', safeText(name, 214))} is not the package vlt installed`,
-      )
+      throw refuse(`${where(name)} is not the package vlt installed`)
+    }
+    // `vlt install` leaves entries it does not know where they are
+    for (const name of installedNames(modules)) {
+      if (!importer.edgesOut.get(name)?.to) {
+        throw refuse(
+          `${where(name)} is not a package vlt installed`,
+          'remove it, or remove node_modules and run `vlt install`, before running `vlt audit`',
+        )
+      }
     }
   }
 }
@@ -276,42 +430,6 @@ const remediationViews = new Set<unknown>([
   'markdown',
   'inspect',
 ])
-
-/**
- * The registry a bare package name resolves through, as Spec does: in
- * the config, and as the hidden lockfile recorded it at install time,
- * which is what the installed packages came from.
- */
-const defaultRegistries = (conf: LoadedConfig): string[] => {
-  const {
-    projectRoot,
-    registry,
-    registries,
-    'default-registry-alias': alias,
-  } = conf.options
-  const found: unknown[] = [registry ?? registries[alias]]
-  try {
-    const { options } = JSON.parse(
-      readFileSync(
-        resolve(projectRoot, 'node_modules/.vlt-lock.json'),
-        'utf8',
-      ),
-    ) as { options?: Record<string, unknown> }
-    const installed = options?.registry
-    const installedAlias = options?.['default-registry-alias']
-    const installedRegistries = options?.registries as
-      Record<string, unknown> | undefined
-    found.push(
-      typeof installed === 'string' ? installed
-      : typeof installedAlias === 'string' ?
-        installedRegistries?.[installedAlias]
-      : undefined,
-    )
-  } catch {
-    // no hidden lockfile to read: the config is all there is
-  }
-  return found.filter((url): url is string => typeof url === 'string')
-}
 
 /** The importers and everything they depend on, at any depth. */
 const reachableFrom = (importers: Node[]): Set<Node> => {
@@ -349,6 +467,12 @@ export const command: CommandFn<AuditResult> = async conf => {
       'Warning: vlt audit ignores --scope, use --target to choose the audited packages',
     )
   }
+  if (target && Query.hasSecuritySelectors(target)) {
+    throw error(
+      '--target cannot use security selectors: what is audited must not depend on the security data',
+      { code: 'EUSAGE', found: target },
+    )
+  }
   const auditLevel = asAuditLevel(conf.values['audit-level'])
   const { projectRoot, packageJson, monorepo } = conf.options
   const mainManifest = packageJson.maybeRead(projectRoot)
@@ -366,19 +490,29 @@ export const command: CommandFn<AuditResult> = async conf => {
   const selecting =
     'workspace' in conf.values || 'workspace-group' in conf.values
   const modifiers = GraphModifier.maybeLoad(conf.options)
-  const graph = actual.load({
-    ...conf.options,
-    mainManifest,
-    modifiers,
-    monorepo:
-      selecting && monorepo ?
-        Monorepo.maybeLoad(projectRoot, {
-          scurry: conf.options.scurry,
-          packageJson,
-        })
-      : monorepo,
-    loadManifests: true,
-  })
+  let graph: Graph
+  try {
+    graph = actual.load({
+      ...conf.options,
+      mainManifest,
+      modifiers,
+      monorepo:
+        selecting && monorepo ?
+          Monorepo.maybeLoad(projectRoot, {
+            scurry: conf.options.scurry,
+            packageJson,
+          })
+        : monorepo,
+      loadManifests: true,
+    })
+  } catch (err) {
+    // e.g. a dependency spec the config cannot read, with no hidden
+    // lockfile to read it as the install did
+    throw refusal(
+      projectRoot,
+      `could not load the installed dependencies: ${errorText(err)}`,
+    )
+  }
   const { importers, selected } = selectImporters(conf, graph)
   const nodes =
     selected ?
@@ -386,51 +520,66 @@ export const command: CommandFn<AuditResult> = async conf => {
     : new Set(graph.nodes.values())
   assertInstalledAsDeclared(conf, nodes, modifiers)
 
+  const edges = new Set(
+    [...graph.edges].filter(edge => nodes.has(edge.from)),
+  )
+  const { signal } = conf.options
+  // with --target only the packages it selects are audited; routes and
+  // dependents still go through everything the importers reach. The
+  // selection is made before the security data is read.
+  let audited = nodes
+  if (target) {
+    const selection = new Query({
+      nodes: new Set(nodes),
+      edges,
+      importers: new Set(importers),
+      securityArchive: undefined,
+    })
+    const targeted = new Set(
+      (await selection.search(target, { signal })).nodes.map(
+        n => n.id,
+      ),
+    )
+    audited = new Set(
+      [...nodes].filter(node => targeted.has(node.id)),
+    )
+    // most likely a mistyped query, which must not pass as clean
+    if (![...audited].some(node => !node.importer)) {
+      throw error('--target selects no installed package', {
+        code: 'EUSAGE',
+        found: target,
+      })
+    }
+  }
+
   // a gate reports on current data: expired cache entries are fetched
   // again before the report, not refreshed in the background after it
   let securityArchive: SecurityArchiveLike
   try {
-    securityArchive = await SecurityArchive.start({
-      nodes: [...nodes],
+    const archive = await SecurityArchive.start({
+      nodes: [...audited],
       revalidate: 'blocking',
+      quiet: true,
     })
+    if (archive.timedOut) {
+      warn(
+        'Warning: the security data request timed out, set VLT_SECURITY_ARCHIVE_TIMEOUT=<ms> to wait longer',
+      )
+    }
+    securityArchive = archive
   } catch (err) {
     // without security data every package is reported as having none,
-    // which makes the audit incomplete and fails it. The message can
-    // quote what the remote answered, so it is scrubbed like feed text.
-    warn(
-      `Warning: could not fetch security data: ${safeText(err instanceof Error ? err.message : err, 256)}`,
-    )
+    // which makes the audit incomplete and fails it
+    warn(`Warning: could not get security data: ${errorText(err)}`)
     securityArchive = new Map<DepID, PackageReportData>()
   }
 
   const query = new Query({
     nodes: new Set(nodes),
-    edges: new Set(
-      [...graph.edges].filter(edge => nodes.has(edge.from)),
-    ),
+    edges,
     importers: new Set(importers),
     securityArchive,
   })
-  const { signal } = conf.options
-  // with --target only the packages it selects are audited; routes and
-  // dependents still go through everything the importers reach
-  const targeted =
-    target ?
-      new Set(
-        (await query.search(target, { signal })).nodes.map(n => n.id),
-      )
-    : undefined
-  const audited =
-    targeted ?
-      new Set([...nodes].filter(node => targeted.has(node.id)))
-    : nodes
-  if (targeted && ![...audited].some(node => !node.importer)) {
-    // most likely a mistyped query: say so rather than a quiet pass
-    warn(
-      `Warning: --target ${safeText(target, 256)} selects no installed package`,
-    )
-  }
   const { nodes: matched } = await query.search(auditQuery, {
     signal,
   })
@@ -441,6 +590,8 @@ export const command: CommandFn<AuditResult> = async conf => {
     selected ?
       { within: nodes, importers: new Set(importers) }
     : undefined
+  // why the fix lookups failed, for one warning
+  const lookupFailures: string[] = []
   const result = buildAuditResult({
     auditLevel,
     importers,
@@ -448,7 +599,6 @@ export const command: CommandFn<AuditResult> = async conf => {
     subgraph,
     flagged,
     archive: securityArchive,
-    defaultRegistries: defaultRegistries(conf),
     // remediation is looked up for the views that print it
     targets:
       remediationViews.has(conf.values.view) ?
@@ -458,7 +608,9 @@ export const command: CommandFn<AuditResult> = async conf => {
           subgraph,
           flagged,
           archive: securityArchive,
-          lookup: fixLookup(conf),
+          lookup: fixLookup(conf, reason => {
+            lookupFailures.push(reason)
+          }),
           savePrefix:
             conf.options['save-exact'] ?
               ''
@@ -469,7 +621,18 @@ export const command: CommandFn<AuditResult> = async conf => {
       if (isVerbose(conf.values.loglevel)) stderr(message)
     },
   })
+  const [lookupFailure] = lookupFailures
+  if (lookupFailure !== undefined) {
+    warn(
+      `Warning: could not look up every fix (${lookupFailure}), a package may show no fix where there is one`,
+    )
+  }
   if (target) result.target = safeText(target, 256)
+  if (selected) {
+    result.workspaces = importers
+      .map(node => safeText(node.location.replace(/^\.\//, ''), 256))
+      .sort()
+  }
   if (auditFails(result)) process.exitCode = 1
   // a count says nothing about what could not be audited
   const incomplete = incompleteReason(result)

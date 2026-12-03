@@ -4,7 +4,14 @@ import {
   packageLabel,
   severityOrder,
 } from './audit-helpers.ts'
-import { doc, kv, MAX_INLINE, table, val } from './markdown.ts'
+import {
+  capDoc,
+  doc,
+  kv,
+  MAX_INLINE,
+  table,
+  val,
+} from './markdown.ts'
 import type {
   AuditFinding,
   AuditPackage,
@@ -67,13 +74,18 @@ const routeCell = (pkg: AuditPackage): string | undefined => {
   return `${pkg.path}${others}`
 }
 
+/** Where the rows a cut markdown report lost are. */
+const auditRest =
+  'narrow the audit with --target or -w, or use --view=human for every finding and fix'
+
 /**
  * The `markdown` view of `vlt audit`, for an agent to read: the verdict
  * first, with what made the audit incomplete, then one table row per
- * package with findings, most severe first. `output.ts` cuts every
- * markdown view to `MAX_DOC`, keeping whole lines from the top under a
+ * package with findings, most severe first. It is cut to `MAX_DOC`
+ * like every markdown view, keeping whole lines from the top under a
  * `truncated:` line, so a long table loses its last rows, the least
- * severe.
+ * severe; the note points to the human view, the one with every
+ * finding and fix (the json view has no fixes).
  */
 export const auditMarkdown = (
   result: AuditResult,
@@ -87,13 +99,14 @@ export const auditMarkdown = (
     result.total > 0 ?
       `${plural(result.total, 'package')} with security issues (${counts})`
     : '0 packages with security issues'
-  return doc(
+  const md = doc(
     kv([
       [
         'result',
         `${auditFails(result) ? 'fail' : 'pass'}, ${issues}`,
       ],
       ['audit level', result.auditLevel],
+      ['workspaces', result.workspaces && names(result.workspaces)],
       ['target', result.target && val(result.target)],
       ['incomplete', incompleteReason(result)],
       ['no security data', names(result.noData)],
@@ -114,4 +127,5 @@ export const auditMarkdown = (
         ]),
       ),
   )
+  return md && capDoc(md, auditRest)
 }

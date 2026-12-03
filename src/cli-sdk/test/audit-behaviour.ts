@@ -3,7 +3,7 @@
  * loader and the security archive are stubbed. Each scenario is one
  * package with the given alerts, audited at every level.
  */
-import { mkdirSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
 import { resolve } from 'node:path'
 import t from 'tap'
 import { baseDepID } from '@vltpkg/dep-id'
@@ -58,8 +58,17 @@ const Command = await t.mockImport<
   },
 })
 
-/** Lay out the `node_modules` links vlt would make for the root. */
+/**
+ * Lay out the `node_modules` links vlt would make for the root, and
+ * nothing else but dot entries.
+ */
 const linkInstall = (g: Graph.Graph) => {
+  const modules = resolve(dir, 'node_modules')
+  for (const entry of readdirSync(modules)) {
+    if (!entry.startsWith('.')) {
+      rmSync(resolve(modules, entry), { recursive: true })
+    }
+  }
   for (const { name, to } of g.mainImporter.edgesOut.values()) {
     if (!to) continue
     const target = resolve(dir, to.location)

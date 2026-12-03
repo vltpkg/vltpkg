@@ -59,14 +59,16 @@ through and that is not audited.
 
     target
       Audit only the packages this DSS query selects. Routes and remediation
-      still go through the rest of the audited graph.
+      still go through the rest of the audited graph. The query cannot use
+      security selectors, and must select a package.
 
       ​--target=<query>
 
     view
       Output format. Defaults to human-readable or json if no tty. Count prints
       the number of packages with findings, and warns on stderr when the audit
-      is incomplete.
+      is incomplete; it is the one view that does not name the target or the
+      selected workspaces.
 
       ​--view=[human | json | count | markdown]
 
