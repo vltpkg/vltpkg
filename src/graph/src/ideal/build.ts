@@ -4,6 +4,7 @@ import { load as loadActual } from '../actual/load.ts'
 import { load as loadVirtual } from '../lockfile/load.ts'
 import { buildIdealFromStartingGraph } from './build-ideal-from-starting-graph.ts'
 import { prefetchResolve } from './prefetch-resolve.ts'
+import { loadPackageLockVersions } from './package-lock-versions.ts'
 import { isPathSecurityError } from '../path-security-error.ts'
 import { gitPinned } from '../git-pin.ts'
 import type { PackageInfoClient } from '@vltpkg/package-info'
@@ -184,6 +185,7 @@ export const build = async (
       mainManifest,
       monorepo,
     })
+    graph.seedVersions = loadPackageLockVersions(options.projectRoot)
   }
 
   // frozen: git rows locked to a ref are taken as they are

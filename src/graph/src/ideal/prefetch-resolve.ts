@@ -28,8 +28,9 @@ export const prefetchResolve = (
   options: SpecOptions & { modifiers?: unknown },
 ): (() => void) => {
   // a modifier can swap any spec mid-graph, taking the server's whole
-  // closure off the client's real one; those installs resolve locally
-  if (options.modifiers) return nothing
+  // closure off the client's real one; those installs resolve locally,
+  // as do builds seeded from package-lock.json versions
+  if (options.modifiers || graph.seedVersions) return nothing
 
   const registry = options.registry
   if (!registry) return nothing

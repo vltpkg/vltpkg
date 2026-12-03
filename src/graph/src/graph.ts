@@ -153,6 +153,13 @@ export class Graph implements GraphLike {
   repin?: Map<DepID, Manifest>
 
   /**
+   * Versions package-lock.json locked, by `name@spec`, for a build with
+   * no vlt-lock.json: a registry spec fetches its seeded version when
+   * its range allows it.
+   */
+  seedVersions?: Map<string, string>
+
+  /**
    * The root of the project this graph represents
    */
   projectRoot: string
