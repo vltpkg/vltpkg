@@ -67,6 +67,15 @@ Requires `packageInfo` and `remover` in addition to standard options.
 
 Loads the lockfile file found at `projectRoot` and returns the graph.
 
+### `lockfile.loadStandalone(data, options): Graph`
+
+Loads a graph from lockfile data alone, e.g. the lockfile of another
+revision of the project. Importers are the ids the lockfile names
+(`lockfileImporterIDs(data)`, with paths from `importerPath(id)`),
+spec options come from its own `options` block, and importer manifests
+only from the optional `importerManifest(path)` callback. Errors name
+the optional `side` label.
+
 ### `lockfile.save(options): void`
 
 Saves the graph to `vlt-lock.json`.

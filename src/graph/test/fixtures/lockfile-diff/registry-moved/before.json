@@ -1,0 +1,12 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~ansi-styles@4.3.0": [4,"ansi-styles","sha512-Ks2iWE9HsTYJ1OOF+mZhIsvQgnE/c6qTmGCVEhbms+p3bcDqKA6QH8W7x29aO29LN6yRPhygKerYlvz5XwtsXg=="],
+    "~npm~chalk@4.1.2": [4,"chalk","sha512-h93UASIeCWTn7ymEiL1nAjMwVLecDSwL7ggIiIo5DsSAr8nbkQ0Fm0UCbRHrvHNkUasH5M/GvTZRs3EsV/g0GQ=="]
+  },
+  "edges": {
+    "file~_d chalk": "prod 4.1.2 ~npm~chalk@4.1.2",
+    "~npm~chalk@4.1.2 ansi-styles": "prod ^4.1.0 ~npm~ansi-styles@4.3.0"
+  }
+}
