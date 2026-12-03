@@ -232,15 +232,17 @@ const assertInstalledAsDeclared = (
       importer,
       conf.options,
     )) {
-      // a modifier sets the spec of an edge it governs
-      if (modifiers?.targetsImporterEdge(importer, spec)) continue
+      // a modifier sets the spec of an edge it governs, and a `-` one
+      // removes the edge
+      const modifier = modifiers?.importerEdgeModifier(importer, spec)
+      if (modifier?.value === '-') continue
       const edge = importer.edgesOut.get(name)
       // without a hidden lockfile, a dependency missing from
       // node_modules loads as an edge that leads nowhere
       const optional = type !== 'prod' && type !== 'dev'
       if (
         edge ?
-          edge.spec.toString() === spec.toString() &&
+          (!!modifier || edge.spec.toString() === spec.toString()) &&
           (!!edge.to || optional)
         : optional
       ) {

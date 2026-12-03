@@ -48,7 +48,7 @@ const reports = new Map<DepID, PackageReportData>()
 const startCalls: SecurityArchiveRefreshOptions[] = []
 const loadCalls: Graph.ActualLoadOptions[] = []
 let modifiers:
-  Pick<Graph.GraphModifier, 'targetsImporterEdge'> | undefined
+  Pick<Graph.GraphModifier, 'importerEdgeModifier'> | undefined
 const stderr: string[] = []
 let startError: unknown = undefined
 // load the graph from the project directory, as the command does
@@ -307,8 +307,33 @@ t.test('refuses an install another client changed', async t => {
   })
 
   // a modifier sets the spec of an edge it governs
+  const governs = (value: string) => ({
+    importerEdgeModifier: () => ({ value }) as Graph.ModifierEntry,
+  })
   declares({ ms: '^2.1.4' })
-  modifiers = { targetsImporterEdge: () => true }
+  modifiers = governs('^2.1.4')
+  await t.resolves(run({ dir }))
+  // but a dependency it governs must still be installed
+  graph = new Graph.Graph({
+    projectRoot: dir,
+    ...specOptions,
+    mainManifest: { ...mainManifest, dependencies: { ms: '^2.1.4' } },
+  })
+  graph.placePackage(
+    graph.mainImporter,
+    'prod',
+    Spec.parse('ms', '^2.1.4', specOptions),
+  )
+  await t.rejects(run({ dir }), {
+    message: /ms@\^2\.1\.4 is not installed/,
+  })
+  graph.edges.clear()
+  graph.mainImporter.edgesOut.clear()
+  await t.rejects(run({ dir }), {
+    message: /ms@\^2\.1\.4 is not installed/,
+  })
+  // unless a `-` modifier removes it
+  modifiers = governs('-')
   await t.resolves(run({ dir }))
   modifiers = undefined
 })

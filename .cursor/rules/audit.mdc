@@ -20,8 +20,9 @@ dependents stay inside them) → refuse an install another client
 changed (`assertInstalledAsDeclared`: an importer's package.json
 declares a dependency the graph lacks, a prod or dev one whose edge
 leads nowhere, which is how `actual.load` records a dependency missing
-from node_modules, or a `node_modules/<name>` entry is not the same
-file, by device and inode, as the node the graph placed) →
+from node_modules (a modifier exempts the spec, never the install; a
+`-` one the whole declaration), or a `node_modules/<name>` entry is not
+the same file, by device and inode, as the node the graph placed) →
 `SecurityArchive.start` with `revalidate: 'blocking'` →
 `--target` query, if any (`conf.explicit` only, like `vlt update`; warn
 when it selects nothing; every view names it; `--scope` is ignored with
