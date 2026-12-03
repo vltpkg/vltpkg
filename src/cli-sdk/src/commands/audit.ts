@@ -165,10 +165,8 @@ const fixLookup = (conf: LoadedConfig): FixLookup => {
     },
     resolve: async (node, range) => {
       const packument = await packumentOf(node)
-      return (
-        packument &&
-        pickManifest(packument, range, conf.options)?.version
-      )
+      // as an install picks: no config options reach pickManifest there
+      return packument && pickManifest(packument, range)?.version
     },
     reports: async wanted => {
       const stubs = wanted.map(({ node, version }) =>
@@ -436,6 +434,10 @@ export const command: CommandFn<AuditResult> = async conf => {
           flagged,
           archive: securityArchive,
           lookup: fixLookup(conf),
+          savePrefix:
+            conf.options['save-exact'] ?
+              ''
+            : conf.options['save-prefix'],
         })
       : undefined,
     warn: message => {

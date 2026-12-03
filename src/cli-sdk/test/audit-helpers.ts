@@ -228,6 +228,7 @@ const audit = async (
     lookup = {},
     subgraph,
     defaultRegistries = [specOptions.registry],
+    savePrefix,
   }: {
     auditLevel?: AuditLevel
     importers?: Node[]
@@ -236,6 +237,7 @@ const audit = async (
     lookup?: LookupScript
     subgraph?: { within: Set<Node>; importers: Set<Node> }
     defaultRegistries?: string[]
+    savePrefix?: string
   } = {},
 ): Promise<AuditResult> => {
   const data = new Map<DepID, PackageReportData>()
@@ -282,6 +284,7 @@ const audit = async (
       flagged: flaggedIds,
       archive,
       lookup: scriptedLookup(lookup),
+      savePrefix,
     }),
     warn,
   })
@@ -1215,6 +1218,39 @@ t.test('remediation', async t => {
       undefined,
       'nothing when a dependent declares no range',
     )
+    t.strictSame(
+      await held('~1.0.0'),
+      [
+        'fix: vlt install pkg@1.0.1',
+        'reachable: 1.0.1 is allowed by every other dependent, `vlt update pkg` installs 1.0.2 and 1.5.0',
+      ],
+      'and the range the fix saves, updated alike',
+    )
+    const exact = newGraph()
+    const node = place(exact, exact.mainImporter, 'pkg', '1.0.0')
+    const parent = place(exact, exact.mainImporter, 'parent', '1.0.0')
+    exact.addEdge(
+      'prod',
+      Spec.parse('pkg', '~1.0.0', specOptions),
+      parent,
+      node,
+    )
+    t.strictSame(
+      onlyPackage(
+        await audit(
+          exact,
+          new Map([[node, [cve('CVE-2026-0001')]]]),
+          {
+            savePrefix: '',
+          },
+        ),
+      ).remediation,
+      [
+        'fix: vlt install pkg@1.0.1',
+        'reachable: 1.0.1 is allowed by every other dependent, `vlt update pkg` installs 1.0.1 and 1.0.2',
+      ],
+      'save-exact',
+    )
   })
 
   t.test('transitive', async t => {
@@ -1407,7 +1443,7 @@ t.test('remediation', async t => {
       },
     )
     t.strictSame(onlyPackage(result).remediation, [
-      'reachable: 1.0.1 is allowed by every dependent, `vlt update dep` installs 1.5.0',
+      'reachable: 1.0.1 is allowed by every dependent',
     ])
     t.equal(onlyPackage(result).path, 'my-project > inside > dep')
   })

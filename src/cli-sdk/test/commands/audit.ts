@@ -635,6 +635,18 @@ t.test('checks the fix it recommends', async t => {
     ],
   )
   t.strictSame(asked, ['vuln@^1.0.0'])
+  const exact = await run({
+    dir,
+    packageInfo,
+    values: { view: 'human' },
+    options: { 'save-exact': true },
+  })
+  t.strictSame(
+    exact.result.summary.high[1]?.remediation,
+    result.summary.high[1]?.remediation,
+    'save-exact saves the version itself',
+  )
+  startCalls.splice(3)
   t.equal(
     startCalls.length,
     3,

@@ -154,9 +154,12 @@ the installed one; there is none when it is declared through an alias,
 further line says whether their declared ranges allow the version. A
 transitive dependency gets that line alone: `reachable:` when every
 dependent allows the version, with the versions `vlt update <name>`
-installs (usually newer, and checked the same way: no line when one of
-them is not), or `blocked:` with the dependents that hold it back.
-Otherwise each advisory shows its own patched version.
+installs for them and for the range the `fix:` line saves (usually
+newer, and checked the same way: no line when one of them is not), or
+`blocked:` with the dependents that hold it back. With `--workspace`
+or `--workspace-group`, the `reachable:` line names no command, since
+`vlt update` would also reach the workspaces left out. Otherwise each
+advisory shows its own patched version.
 
 Remediation is looked up, in the registry and the security data, only
 for the views that print it: `human` and `markdown`.

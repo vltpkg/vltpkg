@@ -457,15 +457,21 @@ export type FindFixTargetsOptions = {
   flagged: Set<DepID>
   archive: AuditArchive
   lookup: FixLookup
+  /**
+   * What `vlt install` saves before a version (`save-prefix`, or
+   * nothing with `save-exact`). Defaults to `^`.
+   */
+  savePrefix?: string
 }
 
 /** A checked version to recommend for a flagged package. */
 export type FixTarget = {
   version: Version
   /**
-   * What `vlt update` installs for the dependents other than the
-   * importers that declare the package, when every one of them allows
-   * `version` and each of these versions was checked like it.
+   * What `vlt update` installs, when every dependent other than the
+   * importers that declare the package allows `version` and each of
+   * these versions was checked like it: for those dependents, and for
+   * the range `vlt install` saves for the declaring importers.
    */
   update?: Version[]
 }
@@ -538,7 +544,9 @@ const allows = (range: string, version: Version): boolean => {
  *
  * When every other dependent allows the version, the versions
  * `vlt update` would move them to are checked the same way, since they
- * are usually newer than the one recommended.
+ * are usually newer than the one recommended. With a selection of
+ * workspaces there is no such check: `vlt update` would also move the
+ * unselected ones.
  */
 export const findFixTargets = async ({
   importers,
@@ -547,6 +555,7 @@ export const findFixTargets = async ({
   flagged,
   archive,
   lookup,
+  savePrefix = '^',
 }: FindFixTargetsOptions): Promise<Map<DepID, FixTarget>> => {
   type Search = FixFloor & { id: DepID; node: Node; group: Node[] }
   const groups = groupsOf(nodes)
@@ -635,12 +644,12 @@ export const findFixTargets = async ({
     const { node, group, version, ranges } = search
     const target: FixTarget = { version }
     targets.set(id, target)
-    const declared = otherDependents(
-      group,
-      declarations.get(id) ?? [],
-      subgraph,
-    ).map(d => d.range)
+    const declaredBy = declarations.get(id) ?? []
+    const declared = otherDependents(group, declaredBy, subgraph).map(
+      d => d.range,
+    )
     if (
+      subgraph.importers ||
       declared.length === 0 ||
       !declared.every(
         (range): range is string =>
@@ -649,6 +658,9 @@ export const findFixTargets = async ({
     ) {
       continue
     }
+    // what the `fix:` lines save for the importers, updated alike
+    if (declaredBy.length > 0)
+      declared.push(`${savePrefix}${version}`)
     const versionsOf = await publishedOf(search)
     const resolved = await Promise.all(
       [...new Set(declared)].map(range =>
@@ -763,6 +775,7 @@ const dependentsFix = (
   dependents: Dependent[],
   { version, update }: FixTarget,
   every: string,
+  selected: boolean,
 ): string | undefined => {
   const ranged = new Map<string, string>()
   for (const { name: dependent, range } of dependents) {
@@ -778,7 +791,9 @@ const dependentsFix = (
   if (blocked.length > 0) {
     return `blocked: ${version} is not allowed by ${capList(blocked, 5).join(', ')}`
   }
-  if (!isPackageName(name)) {
+  // no command to print: an invalid name, or a selection of workspaces
+  // that `vlt update` would reach past
+  if (!isPackageName(name) || selected) {
     return `reachable: ${version} is allowed by ${every}`
   }
   return update ?
@@ -807,6 +822,7 @@ const remediationFor = (
       dependents,
       target,
       'every dependent',
+      !!subgraph.importers,
     )
     return line ? [line] : undefined
   }
@@ -822,6 +838,7 @@ const remediationFor = (
     dependents,
     target,
     'every other dependent',
+    !!subgraph.importers,
   )
   return line ? [...install, line] : undefined
 }
