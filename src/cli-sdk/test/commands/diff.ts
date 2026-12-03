@@ -116,23 +116,38 @@ t.test('views', async t => {
 t.test('--scope and --target', async t => {
   const { mod } = await load(t)
   project(t)
-  for (const key of ['scope', 'target']) {
-    await t.rejects(
-      mod.command(cli(t, ['lockfile', same, same, `--${key}=#foo`])),
-      {
-        message:
-          '`vlt diff lockfile` does not take --scope or --target',
-        cause: { code: 'EUSAGE', found: `--${key}` },
-      },
-    )
-  }
+  const conf = cli(t, ['lockfile', before, after, '--target=#ms'])
+  const r = await mod.command(conf)
+  t.strictSame(
+    r.diff.packages.map(p => p.name),
+    ['ms'],
+  )
+  t.match(r.diff.filter, { target: '#ms', kept: 1, of: 2, head: 1 })
+  t.match(
+    mod.views.human(r, {}, conf),
+    '\nIn full\n',
+    'the view has the graphs',
+  )
+
+  await t.rejects(
+    mod.command(cli(t, ['lockfile', before, after, '--scope=#nope'])),
+    {
+      message: '--scope matches no package in either lockfile: #nope',
+      cause: { code: 'EUSAGE', found: '--scope' },
+    },
+  )
+  await t.rejects(
+    mod.command(cli(t, ['lockfile', before, after, '--target='])),
+    { cause: { code: 'EUSAGE', found: '--target' } },
+  )
+
   // from a config file, they are not read
-  const r = await mod.command(
-    cli(t, ['lockfile', same, same], {
-      values: { scope: '#foo', target: '#foo' },
+  const whole = await mod.command(
+    cli(t, ['lockfile', before, after], {
+      values: { scope: '#ms', target: '#ms' },
     }),
   )
-  t.equal(r.diff.differs, false)
+  t.equal(whole.diff.filter, undefined)
 })
 
 t.test('the result and its views', async t => {
@@ -194,6 +209,28 @@ t.test('--exit-code', async t => {
 
   await mod.command(cli(t, ['lockfile', same, same, '--exit-code']))
   t.equal(process.exitCode, 0, 'same')
+
+  // under a filter, only what matched on head fails
+  await mod.command(
+    cli(t, [
+      'lockfile',
+      before,
+      after,
+      '--exit-code',
+      '--target=#ms',
+    ]),
+  )
+  t.equal(process.exitCode, 1, 'a head match')
+  await mod.command(
+    cli(t, [
+      'lockfile',
+      before,
+      after,
+      '--exit-code',
+      '--target=#ms:semver(2.1.2)',
+    ]),
+  )
+  t.equal(process.exitCode, 0, 'a base match')
 
   process.exitCode = 3
   await mod.command(cli(t, ['lockfile', before, after]))
@@ -360,6 +397,62 @@ t.test('--view=tui prints the text off a terminal', async t => {
   const human = vlt(['diff', 'lockfile', '--view=human'])
   t.match(human.stdout, '\nchanged 2 packages\n')
   t.strictSame(vlt(['diff', 'lockfile', '--view=tui']), human)
+})
+
+t.test('filters', async t => {
+  const { vlt } = repo(t)
+  const run = (...args: string[]) =>
+    vlt(['diff', 'lockfile', ...args])
+
+  const text = run('--view=human', '--target=#ms')
+  t.equal(text.status, 0)
+  t.match(
+    text.stdout,
+    /^vlt-lock\.json {2}\S+ → working tree {2}\(--target=#ms: 1 of 2 changed packages\)\nfiltered: changed 1 package {2}\(unfiltered: changed 2 packages\)\n/,
+  )
+  t.match(text.stdout, '\nIn full\n    ms  2.1.2 → 2.1.3 (patch)\n')
+
+  t.equal(
+    run('--target=#ms', '--exit-code').status,
+    1,
+    'a head match',
+  )
+  const json = (...args: string[]) => {
+    const { status, stdout } = run(
+      '--view=json',
+      '--exit-code',
+      ...args,
+    )
+    return { status, diff: JSON.parse(stdout) as unknown }
+  }
+  t.match(
+    json('--target=#ms:semver(2.1.2)'),
+    {
+      status: 0,
+      diff: {
+        differs: true,
+        filter: { head: 0 },
+        packages: [{ name: 'ms', matched: 'base' }],
+      },
+    },
+    'what the diff removes does not fail',
+  )
+  t.match(
+    json('--target=#lodash'),
+    { status: 0, diff: { differs: true, packages: [] } },
+    'no match',
+  )
+
+  for (const arg of [
+    '--scope=',
+    '--scope=#lodash',
+    '--target=:is(:nope)',
+    '--target=:scripts',
+    '--target=:malware',
+  ]) {
+    t.equal(run(arg, '--exit-code').status, 2, arg)
+    t.equal(run(arg).status, 1, arg)
+  }
 })
 
 t.test('options only read from the command line', async t => {

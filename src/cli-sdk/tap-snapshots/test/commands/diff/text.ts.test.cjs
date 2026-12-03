@@ -401,6 +401,48 @@ Check first
     head lockfile: zustand@4.5.5 is stored under the name "zustand-x"
 `
 
+exports[`test/commands/diff/text.ts > TAP > under a filter > line 1 names the filter 1`] = `
+vlt-lock.json  ./before.json → ./after.json  (--scope=:workspace#docs: 1 of 32 changed packages)
+vlt-lock.json  ./before.json → ./after.json  (--target=#yargs: 1 of 32 changed packages)
+vlt-lock.json  ./before.json → ./after.json  (--scope=:root --target=:prod: 1 of 32 changed packages)
+vlt-lock.json  ./before.json → ./after.json  (--target=#\\u{202e}yargs: 1 of 32 changed packages)
+`
+
+exports[`test/commands/diff/text.ts > TAP > under a filter > lines 2 and 3, nothing kept 1`] = `
+filtered: nothing the diff changed matches  (unfiltered: added 6 packages, removed 4 packages, and changed 13 packages)
+80 → 82 lockfile entries, 2 workspaces
+`
+
+exports[`test/commands/diff/text.ts > TAP > under a filter > lines 2 and 3, something kept 1`] = `
+filtered: changed 1 package  (unfiltered: added 6 packages, removed 4 packages, and changed 13 packages)
+80 → 82 lockfile entries, 2 workspaces
+`
+
+exports[`test/commands/diff/text.ts > TAP > under a filter > one package kept prints in full 1`] = `
+vlt-lock.json  ./before.json → ./after.json  (--target=#yargs: 1 of 32 changed packages)
+filtered: changed 1 package  (unfiltered: added 6 packages, removed 4 packages, and changed 13 packages)
+80 → 82 lockfile entries, 2 workspaces
+
+Transitive
+    yargs 17.7.3 → 18.1.0  major  via @astrojs/check  www/docs
+
+In full
+    yargs  17.7.3 → 18.1.0 (major)
+      17.7.3 was on base, reached by
+        www/docs: @astrojs/check@^0.9.6 → 0.9.9 > yargs@^17.7.2 → 17.7.3
+      18.1.0 is on head, reached by
+        www/docs: @astrojs/check@^0.9.6 → 0.9.10 > yargs@^18.0.0 → 18.1.0
+      dependencies, 17.7.3 → 18.1.0
+        cliui (prod)  spec ^8.0.1 → ^9.0.1
+        - require-directory 2.1.1 (prod ^2.1.1)
+        string-width (prod)  spec ^4.2.3 → ^8.2.1
+        yargs-parser (prod)  spec ^21.1.1 → ^22.0.0
+      artifact of 18.1.0
+        from https://registry.npmjs.org/
+        format .tgz
+        integrity sha512-2rAgRKu54VsHkqI0/tYkmluGXHD4KW7yZoycuqDQ15QOTnc2VVfy0nN/1eMhnQLO00A+dwtK20xuCnc1YGeUyg==
+`
+
 exports[`test/commands/diff/text.ts > TAP > versions new on head that need a look > must match snapshot 1`] = `
 vlt-lock.json  ./before.json → ./after.json
 added 7 packages
