@@ -26,11 +26,24 @@ import { isRunResult } from '@vltpkg/run'
 import { Monorepo } from '@vltpkg/workspaces'
 import { ansiToAnsi } from 'ansi-to-pre'
 import type { LoadedConfig } from './config/index.ts'
+import {
+  capDoc,
+  clean,
+  compare,
+  doc,
+  fence,
+  MAX_INLINE,
+  MAX_TEXT,
+  projectLabel,
+  truncated,
+  val,
+} from './markdown.ts'
 import { stderr, stdout, styleTextStdout } from './output.ts'
+import { reportedOutput } from './print-err.ts'
 import type { Views } from './view.ts'
 import type { SpawnResultStdioStrings } from '@vltpkg/promise-spawn'
 import assert from 'node:assert'
-import { resolve } from 'node:path'
+import { basename, isAbsolute, resolve } from 'node:path'
 import { createHostContextsMap } from './query-host-contexts.ts'
 import { sortScopeLocations } from './sort-scope-locations.ts'
 
@@ -94,9 +107,25 @@ export const views = {
     isRunResult(result) && isSingleSuccess(result) ?
       undefined
     : result,
+  // nothing for one target, whose child owns stdio; the scripts when
+  // no script was given; else the report of the tasks
+  markdown: result => {
+    if (isRunResult(result)) return undefined
+    const { script, project } = contexts.get(result) ?? {}
+    if (
+      script === undefined &&
+      (isScriptSet(result) || isMultiScriptSet(result))
+    ) {
+      return scriptList(result, project)
+    }
+    return taskReport(
+      Object.entries(result as MultiRunResult),
+      script,
+    )
+  },
 } as const satisfies Views<ExecResult>
 
-type ViewValues = 'human' | 'json' | 'inspect' | 'silent'
+type ViewValues = 'human' | 'json' | 'inspect' | 'silent' | 'markdown'
 
 export class ExecCommand<B extends RunnerBG, F extends RunnerFG> {
   bg: B
@@ -117,6 +146,7 @@ export class ExecCommand<B extends RunnerBG, F extends RunnerFG> {
     ['json', 'json'],
     ['inspect', 'inspect'],
     ['silent', 'silent'],
+    ['markdown', 'markdown'],
   ])
 
   constructor(conf: LoadedConfig, bg: B, fg: F) {
@@ -202,7 +232,11 @@ export class ExecCommand<B extends RunnerBG, F extends RunnerFG> {
 
     if (this.#targetCount() === 1) {
       const arg = this.fgArg()
-      if (!arg) return this.noArgsSingle()
+      if (!arg) {
+        return this.#withContext(this.noArgsSingle(), {
+          dir: this.getCwd(),
+        })
+      }
       const result = await this.fg(arg)
       if (isRunResult(result)) {
         setExitCode(result)
@@ -224,7 +258,9 @@ export class ExecCommand<B extends RunnerBG, F extends RunnerFG> {
     }
 
     if (!this.hasArg0()) {
-      return this.noArgsMulti()
+      return this.#withContext(this.noArgsMulti(), {
+        dir: this.projectRoot,
+      })
     }
 
     const targets = this.getTargets()
@@ -235,6 +271,8 @@ export class ExecCommand<B extends RunnerBG, F extends RunnerFG> {
     let failed = false as boolean
     let taskCount = 0
     let failedCount = 0
+    // the tasks that ended, for the markdown view's report
+    const tasks = new Map<string, RunResult>()
     const runInDir = async (
       cwd: string,
       label: string,
@@ -246,6 +284,12 @@ export class ExecCommand<B extends RunnerBG, F extends RunnerFG> {
         const elapsed = performance.now() - start
         if (isErrorWithCause(er) && isRunResult(er.cause)) {
           this.printResult(label, er.cause, elapsed)
+          tasks.set(label, er.cause)
+          // reported once, before the first failure ends the run
+          if (this.view === 'markdown' && !failed) {
+            stdout(capDoc(taskReport([...tasks], this.arg0)))
+            reportedOutput.add(er.cause)
+          }
         }
         failed = true
         throw er
@@ -256,6 +300,7 @@ export class ExecCommand<B extends RunnerBG, F extends RunnerFG> {
       // be filtered out later.
       if (!result.command) return null
       taskCount++
+      tasks.set(label, result)
       if (!isSingleSuccess(result)) failedCount++
       if (!failed) this.printResult(label, result, elapsed)
       return result
@@ -291,7 +336,27 @@ export class ExecCommand<B extends RunnerBG, F extends RunnerFG> {
     for (const [path, result] of resultMap) {
       results[path] = result
     }
-    return results
+    return this.#withContext(results, { script: this.arg0 })
+  }
+
+  // the markdown view also names the script that ran, or the package
+  // in `dir` whose scripts are listed
+  #withContext<R extends object>(
+    result: R,
+    { script, dir }: { script?: string; dir?: string },
+  ): R {
+    if (this.view === 'markdown') {
+      contexts.set(result, {
+        script,
+        project:
+          dir &&
+          projectLabel(
+            this.conf.options.packageJson.maybeRead(dir),
+            dir,
+          ),
+      })
+    }
+    return result
   }
 
   printResult(path: string, result: RunResult, elapsed: number) {
@@ -373,6 +438,8 @@ export class ExecCommand<B extends RunnerBG, F extends RunnerFG> {
       packageJson: this.conf.options.packageJson,
       'script-shell':
         this.arg0 ? this.conf.get('script-shell') : false,
+      // the markdown view does not force colours on the child
+      ...(this.view === 'markdown' ? { color: false } : {}),
     }
   }
 
@@ -429,4 +496,148 @@ export class ExecCommand<B extends RunnerBG, F extends RunnerFG> {
     }
     return targets
   }
+}
+
+/** set by ExecCommand on the result it returns, for the markdown view */
+const contexts = new WeakMap<
+  object,
+  { script?: string; project?: string }
+>()
+
+/** a failed run's report fits this, so it and the error stay small */
+const MAX_REPORT = 8_000
+/** the least output shown of a failed task */
+const MIN_OUTPUT = 400
+/** the titles and fences around a failed task's output */
+const OUTPUT_FRAME = 200
+
+const count = (n: number, unit: string): string =>
+  `${n} ${unit}${n === 1 ? '' : 's'}`
+
+/** `vlt run` with no script: the scripts of one or several packages */
+const scriptList = (
+  result: ScriptSet | MultiScriptSet,
+  project?: string,
+): string | undefined => {
+  // names and commands are manifest text: the rows go in a fence
+  const rows = (scripts: ScriptSet, indent = '') =>
+    Object.entries(scripts).map(
+      ([name, command]) =>
+        `${indent}${clean(name, { max: MAX_INLINE })}: ${clean(command, { max: MAX_TEXT })}`,
+    )
+  let head: string
+  let lines: string[]
+  if (isScriptSet(result)) {
+    lines = rows(result)
+    head = count(lines.length, 'script')
+  } else {
+    const packages = Object.entries(result).sort(([a], [b]) =>
+      compare(a, b),
+    )
+    lines = packages.flatMap(([path, scripts]) => [
+      `${clean(path, { max: MAX_INLINE })}:`,
+      ...rows(scripts, '  '),
+    ])
+    head = `${count(lines.length - packages.length, 'script')} in ${count(packages.length, 'package')}`
+  }
+  return doc(
+    project ? `${project}: ${head}` : head,
+    fence(lines.join('\n'), 'text'),
+  )
+}
+
+/**
+ * A run across several targets: a summary line, one row per task, then
+ * the end of each failed task's output, fitted to {@link MAX_REPORT}.
+ */
+const taskReport = (
+  tasks: [path: string, result: RunResult][],
+  script?: string,
+): string => {
+  const sorted = tasks.sort(([a], [b]) => compare(a, b))
+  const failed = sorted.filter(
+    ([, result]) => !isSingleSuccess(result),
+  )
+  const name =
+    script === undefined ? ''
+    : isAbsolute(script) ? `${val(basename(script))}: `
+    : `${val(script)}: `
+  const head = `${name}${count(sorted.length, 'task')}, ${failed.length} failed`
+  // paths are project text: the rows go in a fence
+  const rows = fence(
+    sorted
+      .map(
+        ([path, result]) =>
+          `${clean(path, { max: MAX_INLINE })}: ${isSingleSuccess(result) ? 'ok' : `failed (${exit(result)})`}`,
+      )
+      .join('\n'),
+    'text',
+  )
+  const cut = (shown: number) =>
+    truncated(
+      shown,
+      failed.length,
+      "failed tasks' output",
+      '--view=json prints the whole result',
+    )
+  // the room left once the head, a cut note and the rows are printed
+  let room =
+    MAX_REPORT -
+    head.length -
+    cut(failed.length).length -
+    rows.length -
+    4
+  const outputs: string[] = []
+  for (const [path, result] of failed) {
+    const left = failed.length - outputs.length
+    const max = Math.min(
+      MAX_TEXT,
+      Math.max(MIN_OUTPUT, Math.floor(room / left) - OUTPUT_FRAME),
+    )
+    const output = taskOutput(path, result, max)
+    if (output.length + 2 > room) break
+    room -= output.length + 2
+    outputs.push(output)
+  }
+  return [
+    outputs.length < failed.length ?
+      `${head}\n${cut(outputs.length)}`
+    : head,
+    rows,
+    ...outputs,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+const exit = (result: RunResult): string =>
+  result.signal ? `signal ${result.signal}` : `exit ${result.status}`
+
+/**
+ * The end of what a failed task printed, `max` characters for both
+ * streams: half each, or what the other one does not use. When its
+ * `post` script failed, that script's output.
+ */
+const taskOutput = (
+  path: string,
+  result: RunResult,
+  max: number,
+): string => {
+  const step =
+    result.post && !isSingleSuccess(result.post) ?
+      result.post
+    : result
+  const out = clean(step.stdout, { multiline: true }).trim()
+  const err = clean(step.stderr, { multiline: true }).trim()
+  const half = Math.floor(max / 2)
+  const block = (stream: string, text: string, max: number) => {
+    const tail = fence(text, 'text', { max, tail: true })
+    return tail && `${val(path)} ${stream}:\n${tail}`
+  }
+  return [
+    block('stdout', out, Math.max(half, max - err.length)),
+    block('stderr', err, Math.max(half, max - out.length)),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 }
