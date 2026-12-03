@@ -9,12 +9,14 @@ import {
   asAuditLevel,
   auditFails,
   auditJSON,
+  incompleteReason,
   auditQuery,
   buildAuditResult,
   findFixTargets,
   formatAuditSummary,
 } from '../audit-helpers.ts'
 import { commandUsage } from '../config/usage.ts'
+import { auditMarkdown } from '../audit-markdown.ts'
 import { assertVltInstalled } from '../is-vlt-installed.ts'
 import { stderr } from '../output.ts'
 import { safeText } from '../safe-text.ts'
@@ -38,7 +40,7 @@ export const usage: CommandUsage = () =>
     command: 'audit',
     usage: [
       '',
-      '[--audit-level=<level>] [--view=<human | json | count>]',
+      '[--audit-level=<level>] [--view=<human | json | count | markdown>]',
     ],
     description: `Check installed dependencies for malware, known
       vulnerabilities, possible vulnerabilities and typosquats.
@@ -74,9 +76,11 @@ export const usage: CommandUsage = () =>
                       exits with 0.`,
       },
       view: {
-        value: '[human | json | count]',
-        description:
-          'Output format. Defaults to human-readable or json if no tty. Count prints the number of packages with findings.',
+        value: '[human | json | count | markdown]',
+        description: `Output format. Defaults to human-readable or json if
+                      no tty. Count prints the number of packages with
+                      findings, and warns on stderr when the audit is
+                      incomplete.`,
       },
     },
   })
@@ -296,6 +300,11 @@ export const command: CommandFn<AuditResult> = async conf => {
     },
   })
   if (auditFails(result)) process.exitCode = 1
+  // a count says nothing about what could not be audited
+  const incomplete = incompleteReason(result)
+  if (incomplete && conf.values.view === 'count') {
+    stderr(`Warning: audit incomplete: ${incomplete}`)
+  }
   return result
 }
 
@@ -303,5 +312,6 @@ export const views = {
   human: (result, { colors } = {}) =>
     formatAuditSummary(result, { colors }),
   json: auditJSON,
+  markdown: auditMarkdown,
   count: result => result.total,
 } as const satisfies Views<AuditResult>

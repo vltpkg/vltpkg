@@ -284,6 +284,19 @@ t.test('audits the installed graph', async t => {
     new Set(startCalls[0]?.nodes),
     new Set(graph.nodes.values()),
   )
+  t.strictSame(stderr, [], 'the json view says it itself')
+  await run({ dir, values: { view: 'count' } })
+  t.strictSame(
+    stderr,
+    ['Warning: audit incomplete: no security data for 1 package'],
+    'a count warns on stderr',
+  )
+  t.match(
+    Command.views.markdown(incomplete.result),
+    'incomplete: no security data for 1 package',
+  )
+  stderr.length = 0
+  startCalls.length = 0
 
   reports.set(baseDepID(unknown.id), {
     alerts: [],

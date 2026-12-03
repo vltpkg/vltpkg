@@ -918,6 +918,16 @@ export const nothingAudited = (result: AuditResult): boolean =>
 export const auditIncomplete = (result: AuditResult): boolean =>
   result.noData.length > 0 || nothingAudited(result)
 
+/** Why the audit is incomplete, when it is. */
+export const incompleteReason = (
+  result: AuditResult,
+): string | undefined =>
+  result.noData.length > 0 ?
+    `no security data for ${plural(result.noData.length, 'package')}`
+  : nothingAudited(result) ?
+    'no package comes from the npm registry or `registries.npm`'
+  : undefined
+
 /**
  * Whether the audit fails: a finding at or above the audit level, or
  * an incomplete audit. `none` never fails.
@@ -933,33 +943,36 @@ export const auditFails = (result: AuditResult): boolean => {
 
 /**
  * The JSON view: the result without what only the human view shows
- * (remediation text, bundled dependencies, AI-flagged labels). Once
- * released this shape is API, so it only carries what was agreed on.
+ * (remediation text, AI-flagged labels), with whether the audit is
+ * {@link auditIncomplete} up front. Once released this shape is API,
+ * so it only carries what was agreed on.
  */
-export const auditJSON = ({
-  bundled: _,
-  ...result
-}: AuditResult) => ({
-  ...result,
-  summary: Object.fromEntries(
-    severityOrder.map(severity => [
-      severity,
-      result.summary[severity].map(
-        ({ remediation: _, findings, ...pkg }) => ({
-          ...pkg,
-          findings: findings.map(
-            ({ aiFlagged: _, ...finding }) => finding,
-          ),
-        }),
-      ),
-    ]),
-  ) as Record<
-    SeverityLevel,
-    (Omit<AuditPackage, 'remediation' | 'findings'> & {
-      findings: Omit<AuditFinding, 'aiFlagged'>[]
-    })[]
-  >,
-})
+export const auditJSON = (result: AuditResult) => {
+  const { auditLevel, summary, ...rest } = result
+  return {
+    auditLevel,
+    incomplete: auditIncomplete(result),
+    summary: Object.fromEntries(
+      severityOrder.map(severity => [
+        severity,
+        summary[severity].map(
+          ({ remediation: _, findings, ...pkg }) => ({
+            ...pkg,
+            findings: findings.map(
+              ({ aiFlagged: _, ...finding }) => finding,
+            ),
+          }),
+        ),
+      ]),
+    ) as Record<
+      SeverityLevel,
+      (Omit<AuditPackage, 'remediation' | 'findings'> & {
+        findings: Omit<AuditFinding, 'aiFlagged'>[]
+      })[]
+    >,
+    ...rest,
+  }
+}
 
 const severityFormat: Record<
   SeverityLevel,
@@ -1179,7 +1192,7 @@ const listLines = (heading: string, items: string[]): string[] => [
 
 const incompleteLines = (result: AuditResult): string[] =>
   listLines(
-    `audit incomplete: no security data for ${plural(result.noData.length, 'package')}:`,
+    `audit incomplete: ${incompleteReason(result)}:`,
     result.noData,
   )
 
@@ -1226,9 +1239,7 @@ export const formatAuditSummary = (
   } else if (incomplete) {
     lines.push(...incompleteLines(result))
   } else if (nothingAudited(result)) {
-    lines.push(
-      'audit incomplete: no package comes from the npm registry or `registries.npm`',
-    )
+    lines.push(`audit incomplete: ${incompleteReason(result)}`)
   } else {
     lines.push('0 packages with security issues')
   }

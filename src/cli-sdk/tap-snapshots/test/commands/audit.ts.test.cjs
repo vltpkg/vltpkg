@@ -8,7 +8,7 @@
 exports[`test/commands/audit.ts > TAP > usage > must match snapshot 1`] = `
 Usage:
   vlt audit
-  vlt audit [--audit-level=<level>] [--view=<human | json | count>]
+  vlt audit [--audit-level=<level>] [--view=<human | json | count | markdown>]
 
 Check installed dependencies for malware, known vulnerabilities, possible
 vulnerabilities and typosquats.
@@ -49,8 +49,9 @@ Every finding is printed. The command exits with 1 when a finding is at or above
 
     view
       Output format. Defaults to human-readable or json if no tty. Count prints
-      the number of packages with findings.
+      the number of packages with findings, and warns on stderr when the audit
+      is incomplete.
 
-      ​--view=[human | json | count]
+      ​--view=[human | json | count | markdown]
 
 `

@@ -73,12 +73,16 @@ data uses. `none` always exits with `0`.
 Output format. Defaults to human-readable, or json if no tty.
 
 ```
---view=[human | json | count]
+--view=[human | json | count | markdown]
 ```
 
 - `human`: the findings, a summary, and what was and was not audited
 - `json`: the same report as an object (see below)
-- `count`: the number of packages with findings
+- `count`: the number of packages with findings; an incomplete audit
+  also prints a warning on stderr
+- `markdown` (or `agent`): the result, what made the audit incomplete
+  and a table of the packages with findings, for a coding agent to
+  read
 
 ### workspace, workspace-group
 
@@ -156,6 +160,7 @@ fetched again before the report is printed.
 ```json
 {
   "auditLevel": "low",
+  "incomplete": false,
   "summary": {
     "critical": [],
     "high": [
@@ -188,7 +193,8 @@ fetched again before the report is printed.
   "indirectCount": 0,
   "scannedCount": 1,
   "noData": [],
-  "notAudited": []
+  "notAudited": [],
+  "bundled": []
 }
 ```
 
@@ -198,4 +204,8 @@ A finding's `kind` is `malware`, `vulnerability`,
 present when known: `cve`, `ghsa`, `url`, `title`, `cvss`, `cwes`,
 `affects`, `patched`, `exploited` and `alternatePackage`. `noData` and
 `notAudited` list `name@version` of the packages without security data
-and of those that cannot be audited.
+and of those that cannot be audited, and `bundled` the audited
+packages whose bundled dependencies were not audited. `incomplete` is
+`true` when a package has no security data or nothing could be
+audited. `auditLevel` is the level the run used, normalized: `info` is
+`low` and `moderate` is `medium`.

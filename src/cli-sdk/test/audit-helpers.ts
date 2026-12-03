@@ -12,6 +12,7 @@ import {
   buildAuditResult,
   findFixTargets,
   formatAuditSummary,
+  incompleteReason,
   maxFindingsPerPackage,
   maxFixRounds,
 } from '../src/audit-helpers.ts'
@@ -1292,6 +1293,7 @@ t.test('auditJSON', async t => {
   ) as Record<string, unknown>
   t.strictSame(json, {
     auditLevel: 'low',
+    incomplete: false,
     summary: {
       critical: [],
       high: [
@@ -1324,7 +1326,18 @@ t.test('auditJSON', async t => {
     scannedCount: 1,
     noData: [],
     notAudited: [],
+    bundled: ['pkg@1.0.0'],
   })
+  t.equal(
+    auditJSON({ ...result, noData: ['x@1.0.0'] }).incomplete,
+    true,
+  )
+  t.equal(
+    auditJSON({ ...result, scannedCount: 0, notAudited: ['x@1.0.0'] })
+      .incomplete,
+    true,
+    'nothing audited',
+  )
 })
 
 t.test('formatAuditSummary', async t => {
@@ -1391,6 +1404,15 @@ t.test('formatAuditSummary', async t => {
     )
     t.equal(auditFails(result), true)
     t.equal(auditFails({ ...result, auditLevel: 'none' }), false)
+    t.equal(
+      incompleteReason(result),
+      'no package comes from the npm registry or `registries.npm`',
+    )
+    t.equal(
+      incompleteReason({ ...result, scannedCount: 1 }),
+      undefined,
+      'complete',
+    )
     const empty = newGraph()
     t.equal(
       auditFails(await audit(empty, new Map())),
