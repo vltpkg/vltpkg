@@ -27,25 +27,7 @@ export type SeverityKinds =
   | 'low'
   | undefined
 
-export type SeverityAlertTypes =
-  | 'criticalCVE'
-  | 'cve'
-  | 'potentialVulnerability'
-  | 'mildCVE'
-  | undefined
-
 export type SeverityComparator = '>' | '<' | '>=' | '<=' | undefined
-
-const kindsMap = new Map<SeverityKinds, SeverityAlertTypes>([
-  ['critical', 'criticalCVE'],
-  ['high', 'cve'],
-  ['medium', 'potentialVulnerability'],
-  ['low', 'mildCVE'],
-  ['0', 'criticalCVE'],
-  ['1', 'cve'],
-  ['2', 'potentialVulnerability'],
-  ['3', 'mildCVE'],
-])
 
 // Map numerical values to their respective kinds for comparison operations
 const kindLevelMap = new Map<SeverityKinds, number>([
@@ -59,7 +41,7 @@ const kindLevelMap = new Map<SeverityKinds, number>([
   ['3', 3],
 ])
 
-const kinds = new Set(kindsMap.keys())
+const kinds = new Set(kindLevelMap.keys())
 
 export const isSeverityKind = (
   value?: string,

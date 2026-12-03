@@ -37,6 +37,15 @@ const typeImpliedLevels = new Map<string, AlertLevel>([
   ['gptAnomaly', 3],
 ])
 
+/**
+ * The alert types `:malware` and `insights.malware` match: Socket's
+ * confirmed malware, and the AI-flagged kind.
+ */
+export const malwareAlertTypes: ReadonlySet<string> = new Set([
+  'malware',
+  'gptMalware',
+])
+
 /** CVE-bearing alert types, i.e. the feed's Vulnerability category. */
 const cveAlertTypes = new Set([
   'cve',

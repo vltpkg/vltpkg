@@ -15,7 +15,11 @@ import { id } from './id.ts'
 import { pseudo, pseudoSelectorNames } from './pseudo.ts'
 import { queryError, selectorText } from './error.ts'
 import { ignoreInvalid } from './pseudo/helpers.ts'
-import { severityLevel, vulnLevel } from './alert-level.ts'
+import {
+  malwareAlertTypes,
+  severityLevel,
+  vulnLevel,
+} from './alert-level.ts'
 import type { AlertLevel } from './alert-level.ts'
 import type { EdgeLike, NodeLike } from '@vltpkg/types'
 import type {
@@ -69,8 +73,6 @@ const unsupportedName = (state: ParserState) => {
       : undefined,
   })
 }
-
-const malwareAlertTypes = new Set(['malware', 'gptMalware'])
 
 const levelNames = ['critical', 'high', 'medium', 'low'] as const
 
