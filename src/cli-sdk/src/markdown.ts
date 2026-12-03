@@ -1,5 +1,6 @@
 import { basename } from 'node:path'
 import { inspect } from 'node:util'
+import type { ViewFn } from './view.ts'
 
 // Building blocks of the markdown view: bounded, plain Markdown with no
 // colour, no control characters but `\n`, and no terminal dependence.
@@ -210,6 +211,54 @@ export const doc = (
 }
 
 /**
+ * The generic renderer: any value as the `json` view prints it (so
+ * `toJSON` runs), in plain Markdown.
+ *
+ * - a scalar or a one-line string prints as is; a string of several
+ *   lines is fenced and cut to {@link MAX_TEXT}
+ * - a record is `key: value` lines, nested values indented two spaces,
+ *   and containers {@link MAX_DEPTH} keys deep as compact JSON
+ * - an array of scalars is one value per line, an array of flat records
+ *   with the same keys a table, any other array a `- ` list
+ * - a key or a value that reads as a line this view writes itself
+ *   (`next:`, `truncated:`) is in a code span
+ *
+ * Nothing is masked by key name: a command that returns secrets has its
+ * own markdown view.
+ */
+export const mdValue = (v: unknown): string | undefined => {
+  const j = asJson(v)
+  if (j === undefined) return undefined
+  if (typeof j === 'string') {
+    const s = clean(j, { multiline: true }).trim()
+    if (s.includes('\n')) return text(s)
+    return OWN_LINE.test(s) ? code(s) : s
+  }
+  if (isScalar(j)) return String(j)
+  const short = empty(j)
+  if (short) return short
+  const cuts: Cuts = { count: 0 }
+  const body = block(j, 0, cuts).join('\n')
+  if (!cuts.count) return body
+  const values = `text value${cuts.count === 1 ? '' : 's'}`
+  return doc(
+    `truncated: ${cuts.count} ${values} cut to ${MAX_TEXT} chars; --view=json prints the whole result`,
+    body,
+  )
+}
+
+/**
+ * The markdown view of a command without one of its own: what its
+ * `json` view returns, or the result itself, through {@link mdValue}.
+ */
+export const markdownFallback =
+  <T>(json?: ViewFn<T>): ViewFn<T> =>
+  (result, options, conf) => {
+    const out = json ? json(result, options, conf) : result
+    return out instanceof Promise ? out.then(mdValue) : mdValue(out)
+  }
+
+/**
  * Fit a document in {@link MAX_DOC}: whole lines from the top, a fence
  * cut through closed, and a `truncated:` line on top.
  */
@@ -344,4 +393,141 @@ const fenceAfter = (
     mark.length >= open.length &&
     !rest.trim()
   return closes ? undefined : open
+}
+
+/** records and arrays this many keys deep print as compact JSON */
+const MAX_DEPTH = 4
+
+type Scalar = null | string | number | boolean
+type Json = Scalar | Json[] | { [key: string]: Json }
+type Container = Json[] | { [key: string]: Json }
+/** counts the text values that were cut */
+type Cuts = { count: number }
+
+const isScalar = (v: Json): v is Scalar =>
+  v === null || typeof v !== 'object'
+
+/** the value as the json view prints it */
+const asJson = (v: unknown): Json | undefined => {
+  // undefined for a function or a symbol
+  const s = JSON.stringify(v) as string | undefined
+  return s === undefined ? undefined : (JSON.parse(s) as Json)
+}
+
+const empty = (v: Container): string | undefined =>
+  Array.isArray(v) ?
+    v.length ?
+      undefined
+    : '[]'
+  : Object.keys(v).length ? undefined
+  : '{}'
+
+/** a string scalar inside a record or an array, on one line */
+const scalar = (v: Scalar): string =>
+  typeof v === 'string' ? val(v, Infinity) : String(v)
+
+/** text that reads as a key on a line of its own */
+const KEY_LIKE = /:(?: |$)/
+
+const label = (k: string): string => {
+  const c = clean(k)
+  return KEY_LIKE.test(c) ? code(c) : val(c, Infinity)
+}
+
+const indent = (lines: string[]): string[] =>
+  lines.map(l => (l ? `  ${l}` : l))
+
+/** the table of an array of flat records that all have the same keys */
+const flatTable = (v: Json[]): string[] | undefined => {
+  const [first] = v
+  if (!first || isScalar(first) || Array.isArray(first)) return
+  const keys = Object.keys(first)
+  if (!keys.length) return
+  const rows: string[][] = []
+  for (const x of v) {
+    if (isScalar(x) || Array.isArray(x)) return
+    if (Object.keys(x).length !== keys.length) return
+    const row: string[] = []
+    for (const k of keys) {
+      const c = x[k]
+      if (c === undefined || !isScalar(c) || isText(c)) return
+      row.push(cell(c))
+    }
+    rows.push(row)
+  }
+  return table(keys, rows).split('\n')
+}
+
+/** a table cell: `null` and `""` stay visible */
+const cell = (v: Scalar): string =>
+  v === null ? 'null'
+  : v === '' ? '""'
+  : String(v)
+
+/** a string of several lines: a fenced block, cut to MAX_TEXT */
+const textBlock = (v: string, cuts: Cuts): string[] => {
+  const cut = fence(v, 'text', { max: MAX_TEXT })
+  if (cut !== fence(v, 'text')) cuts.count++
+  return cut.split('\n')
+}
+
+const isText = (v: Json): v is string =>
+  typeof v === 'string' &&
+  /\n./.test(clean(v, { multiline: true }).trim())
+
+/** a scalar that prints on one line */
+const isLine = (v: Json): v is Scalar => isScalar(v) && !isText(v)
+
+/** a scalar on a line of its own, in an array */
+const item = (v: Scalar): string =>
+  typeof v === 'string' && KEY_LIKE.test(clean(v)) ?
+    code(v)
+  : scalar(v)
+
+/** the lines of a non-empty record or array */
+const block = (v: Container, depth: number, cuts: Cuts): string[] => {
+  if (!Array.isArray(v)) {
+    return Object.entries(v).flatMap(([k, x]) =>
+      entry(label(k), x, depth + 1, cuts),
+    )
+  }
+  if (v.every(isLine)) return v.map(item)
+  const rows = flatTable(v)
+  if (rows) return rows
+  // the items of an array are as deep as the array: depth counts keys
+  return v.flatMap(x => {
+    const [first = '', ...rest] = nested(
+      x,
+      Array.isArray(x) ? depth + 1 : depth,
+      cuts,
+    )
+    return isText(x) ?
+        ['-', ...indent([first, ...rest])]
+      : [`- ${first}`, ...indent(rest)]
+  })
+}
+
+/** `key: value`, the value at `depth` */
+const entry = (
+  key: string,
+  v: Json,
+  depth: number,
+  cuts: Cuts,
+): string[] => {
+  if (isText(v)) return [`${key}:`, ...indent(textBlock(v, cuts))]
+  if (isScalar(v)) return [`${key}: ${scalar(v)}`]
+  const short =
+    empty(v) ?? (depth >= MAX_DEPTH ? code(JSON.stringify(v)) : '')
+  return short ?
+      [`${key}: ${short}`]
+    : [`${key}:`, ...indent(block(v, depth, cuts))]
+}
+
+/** an array item at `depth` */
+const nested = (v: Json, depth: number, cuts: Cuts): string[] => {
+  if (isText(v)) return textBlock(v, cuts)
+  if (isScalar(v)) return [item(v)]
+  const short =
+    empty(v) ?? (depth >= MAX_DEPTH ? code(JSON.stringify(v)) : '')
+  return short ? [short] : block(v, depth, cuts)
 }

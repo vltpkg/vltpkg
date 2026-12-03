@@ -20,6 +20,16 @@ import type { LoadedConfig } from '../config/index.ts'
 import type { CommandUsageDefinition } from '../config/usage.ts'
 import { commandUsage } from '../config/usage.ts'
 import type { CommandFn, CommandUsage } from '../index.ts'
+import {
+  MAX_DOC,
+  clean as cleanText,
+  compare,
+  doc,
+  fence,
+  mdValue,
+  truncated,
+  val,
+} from '../markdown.ts'
 import { stderr, stdout } from '../output.ts'
 import type { ViewOptions, Views } from '../view.ts'
 import { ViewClass } from '../view.ts'
@@ -52,9 +62,11 @@ export class CacheView extends ViewClass {
   }
 }
 
-export const views: Views<CacheResult> = {
+export const views = {
   human: CacheView,
-}
+  markdown: (result, _, conf) =>
+    cacheMarkdown(result, conf.positionals),
+} as const satisfies Views<CacheResult>
 
 /** `prune-store`: days a copied entry stays, by default */
 const pruneDays = 30
@@ -228,12 +240,22 @@ const info = async (
   conf: LoadedConfig,
   keys: string[],
   view?: CacheView,
-): Promise<void> => {
+): Promise<void | CacheMap> => {
   const [key] = keys
   if (keys.length !== 1 || !key) {
     throw error('Must provide exactly one cache key', {
       code: 'EUSAGE',
     })
+  }
+  // the markdown view prints the entry and the size of its body
+  if (conf.values.view === 'markdown') {
+    let bodyBytes = 0
+    const map = await fetchKeys(conf, [key], entry => {
+      bodyBytes = entry.buffer().byteLength
+      return true
+    })
+    const found = map[key]
+    return found ? { [key]: { ...found, bodyBytes } } : {}
   }
   await fetchKeys(
     conf,
@@ -556,4 +578,60 @@ const add = async (
   }
 
   await Promise.all(promises)
+}
+
+/** room for the keys in a document, below its first lines */
+const MAX_KEYS_CHARS = MAX_DOC - 500
+
+const isStoreResult = (r: CacheMap | StoreResult): r is StoreResult =>
+  typeof r.checked === 'number'
+
+/**
+ * The markdown view. Entries asked for by key print in full, a listing
+ * (`ls`, and what `clean` and the `delete` commands removed) is a count
+ * and the keys, as many as fit, and store checks print as they are.
+ */
+const cacheMarkdown = (
+  result: CacheResult,
+  [sub, ...args]: string[],
+): string | undefined => {
+  if (!result) return
+  if (isStoreResult(result)) return mdValue(result)
+  const keys = Object.keys(result).sort(compare)
+  const count = `${keys.length} cache entr${keys.length === 1 ? 'y' : 'ies'}`
+  if (sub === 'info' || (sub === 'ls' && args.length)) {
+    const missing = args.filter(key => !(key in result))
+    return doc(
+      [
+        count,
+        missing.length > 0 &&
+          `not found: ${missing.map(key => val(key)).join(', ')}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      keys.length > 0 && mdValue(result),
+    )
+  }
+  const shown: string[] = []
+  let chars = 0
+  for (const key of keys) {
+    const line = cleanText(key)
+    chars += line.length + 1
+    if (chars > MAX_KEYS_CHARS) break
+    shown.push(line)
+  }
+  const rest =
+    sub === 'ls' ?
+      '`vlt cache ls --view=human` prints every key'
+    : 'the others were removed too'
+  return doc(
+    [
+      sub === 'ls' ? count : `removed ${count}`,
+      shown.length < keys.length &&
+        truncated(shown.length, keys.length, 'keys', rest),
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    fence(shown.join('\n'), 'text'),
+  )
 }

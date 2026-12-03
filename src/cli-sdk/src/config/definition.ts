@@ -781,6 +781,10 @@ export const definition = j
                     - count: Output the number of dependency relationships in
                       the result set.
                     - silent: Suppress all output to stdout.
+                    - markdown: Compact, bounded plain Markdown for AI
+                      coding agents to read. Supported by every command;
+                      use \`json\` when the output has to be parsed.
+                    - agent: Alias for \`markdown\`.
 
                     If the requested view format is not supported for the
                     current command, or if no option is provided, then it
@@ -795,6 +799,8 @@ export const definition = j
         'count',
         'inspect',
         'silent',
+        'markdown',
+        'agent',
       ] as const,
     },
   })

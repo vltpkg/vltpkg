@@ -9,6 +9,7 @@ import {
   setToken,
 } from '@vltpkg/registry-client'
 import { commandUsage } from '../config/usage.ts'
+import { mdValue } from '../markdown.ts'
 import { readPassword } from '../read-password.ts'
 import {
   isBuiltinMirror,
@@ -150,6 +151,21 @@ export const views = {
   json: (r: TokenListResult | void) => {
     if (!r) return
     return r
+  },
+  // the json rows, token values masked as in the human view
+  markdown: (r: TokenListResult | void) => {
+    if (!r) return
+    return mdValue({
+      ...r,
+      registries: r.registries.map(reg => ({
+        ...reg,
+        localToken: reg.localToken && maskToken(reg.localToken),
+        tokens: reg.tokens.map(t => ({
+          ...t,
+          token: t.token && maskToken(t.token),
+        })),
+      })),
+    })
   },
 } as const satisfies Views<TokenListResult | void>
 

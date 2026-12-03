@@ -2492,3 +2492,48 @@ t.test('--global', async t => {
     })
   })
 })
+
+t.test('the agent view is the markdown view', async t => {
+  const fixtures = t.testdir({
+    none: { 'vlt.json': '{}', '.git': {} },
+    file: {
+      'vlt.json': JSON.stringify({ config: { view: 'agent' } }),
+      '.git': {},
+    },
+    cmd: {
+      'vlt.json': JSON.stringify({
+        config: { command: { ls: { view: 'agent' } } },
+      }),
+      '.git': {},
+    },
+  })
+  const load = async (
+    fixture: string,
+    argv: string[],
+    env?: string,
+  ) => {
+    clearEnv()
+    if (env !== undefined) process.env.VLT_VIEW = env
+    const dir = resolve(fixtures, fixture)
+    t.chdir(dir)
+    unload()
+    const { Config } = await t.mockImport<
+      typeof import('../../src/config/index.ts')
+    >('../../src/config/index.ts')
+    return Config.load(dir, ['ls', ...argv], true)
+  }
+
+  for (const [name, fixture, argv, env, explicit] of [
+    ['cli', 'none', ['--view=agent'], undefined, 'markdown'],
+    ['env', 'none', [], 'agent', 'markdown'],
+    ['vlt.json', 'file', [], undefined, undefined],
+    ['command block', 'cmd', [], undefined, undefined],
+    ['markdown', 'none', ['--view=markdown'], undefined, 'markdown'],
+  ] as const) {
+    const conf = await load(fixture, [...argv], env)
+    t.equal(conf.get('view'), 'markdown', name)
+    t.equal(conf.values.view, 'markdown', `${name}: values`)
+    t.equal(conf.explicit.view, explicit, `${name}: explicit`)
+    t.equal(process.env.VLT_VIEW, 'markdown', `${name}: children`)
+  }
+})

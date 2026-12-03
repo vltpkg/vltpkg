@@ -11,6 +11,12 @@ import { globalCommands } from './global-project.ts'
 import { sweepPendingRemove } from './global-state.ts'
 import type { LoadedConfig } from './config/index.ts'
 import type { Command } from './index.ts'
+import {
+  capDoc,
+  clean,
+  markdownFallback,
+  mdValue,
+} from './markdown.ts'
 import { printErr, formatOptions } from './print-err.ts'
 import {
   hasConfiguredRegistry,
@@ -127,6 +133,8 @@ export const getView = async <T>(
   conf: LoadedConfig,
   views?: Views<T>,
 ): Promise<View<T>> => {
+  if (conf.values.view === 'markdown') return markdownView(views)
+
   const viewFn = selectView(conf.values.view, views)
 
   // if the user specified a view that doesn't exist, then set it back to the
@@ -150,6 +158,30 @@ export const getView = async <T>(
     return loadLazyView(resolved)
   }
   return resolved
+}
+
+/**
+ * The markdown view: the command's own, else the generic rendering of
+ * what its `json` view returns, or of the result. A single function is
+ * rendered like a `json` view; a class runs as it is.
+ */
+const markdownView = async <T>(
+  views?: Views<T>,
+): Promise<View<T>> => {
+  if (!views) return identity
+  const one = isLazyView<T>(views) ? await loadLazyView(views) : views
+  if (typeof one === 'function') {
+    return isViewClass(one) ? one : markdownFallback(one)
+  }
+  const { markdown, json } = one
+  if (markdown) {
+    return isLazyView<T>(markdown) ? loadLazyView(markdown) : markdown
+  }
+  const jsonView =
+    isLazyView<T>(json) ? await loadLazyView(json) : json
+  return markdownFallback(
+    jsonView && !isViewClass(jsonView) ? jsonView : undefined,
+  )
 }
 
 export type OnDone<T> = (result: T) => Promise<unknown>
@@ -301,7 +333,13 @@ export const outputCommand = async <T>(
       telemetryEnabled,
     )
 
-    if (output !== undefined && conf.values.view !== 'silent') {
+    if (conf.values.view === 'markdown') {
+      const md = typeof output === 'string' ? output : mdValue(output)
+      if (md) stdout(capDoc(clean(md, { multiline: true })))
+    } else if (
+      output !== undefined &&
+      conf.values.view !== 'silent'
+    ) {
       stdout(
         conf.values.view === 'json' ?
           JSON.stringify(output, null, 2)

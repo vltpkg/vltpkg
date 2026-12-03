@@ -550,6 +550,11 @@ export class Config {
       envValues['store-linker'] = linker
     }
 
+    // `agent` is an alias of the `markdown` view: views only see
+    // `markdown`, and scripts and nested vlt inherit it
+    if (p.values.view === 'agent') p.values.view = 'markdown'
+    if (envValues.view === 'agent') envValues.view = 'markdown'
+
     // what was set on the cli or env for this run. record fields hold
     // only those pairs, env then cli, so later ones win per key.
     const values = p.values as RecordPairs
