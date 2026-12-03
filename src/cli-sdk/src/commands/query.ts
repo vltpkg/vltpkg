@@ -37,9 +37,9 @@ export const usage: CommandUsage = () =>
     command: 'query',
     usage: [
       '',
-      '<query> --view=<human | json | mermaid | svg | png | count>',
+      '<query> --view=<human | json | mermaid | svg | png | count | markdown>',
       '<query> --expect-results=<comparison string>',
-      '--target=<query> --view=<human | json | mermaid | svg | png | count>',
+      '--target=<query> --view=<human | json | mermaid | svg | png | count | markdown>',
     ],
     description: `List installed dependencies matching the provided query.
 
@@ -108,7 +108,8 @@ export const usage: CommandUsage = () =>
           'Query selector to filter packages using DSS syntax.',
       },
       view: {
-        value: '[human | json | mermaid | svg | png | count]',
+        value:
+          '[human | json | mermaid | svg | png | count | markdown]',
         description:
           'Output format. Defaults to human-readable or json if no tty. Use svg or png to render the dependency graph as an image and open it. Count outputs the number of dependency relationships in the result.',
       },

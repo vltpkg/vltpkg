@@ -28,8 +28,10 @@ import {
 import type { LazyView, View, ViewOptions, Views } from './view.ts'
 import { isLazyView, isViewClass, loadLazyView } from './view.ts'
 import {
+  commandMarkdownHelp,
   generateDefaultHelp,
   generateFullHelp,
+  generateMarkdownHelp,
 } from './custom-help.ts'
 import {
   flush as flushTelemetry,
@@ -243,16 +245,21 @@ export const outputCommand = async <T>(
     conf.values.color ?? supportsColor(process.stderr)
 
   if (conf.values.help) {
+    // the markdown view prints the same help as `vlt help` does
+    const markdown = conf.values.view === 'markdown'
     // Show custom help for main vlt command
     /* c8 ignore start */
     if (conf.command === 'help' && conf.positionals.length === 0) {
+      if (markdown) return stdout(generateMarkdownHelp())
       if (conf.get('all')) {
         return stdout(generateFullHelp(stdoutColor))
       }
       return stdout(generateDefaultHelp(stdoutColor))
     }
     /* c8 ignore stop */
-    return stdout(usage().usage())
+    return stdout(
+      markdown ? capDoc(commandMarkdownHelp(usage)) : usage().usage(),
+    )
   }
 
   /* c8 ignore start */

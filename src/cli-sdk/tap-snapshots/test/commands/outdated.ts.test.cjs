@@ -405,7 +405,7 @@ Usage:
 vlt outdated
 vlt outdated [package-names...]
 vlt outdated [--target=<query>] [--workspace=<path>]
-vlt outdated [--view=human | json | count]
+vlt outdated [--view=human | json | count | markdown]
 \`\`\`
 
 List dependencies that have newer versions available, and what is keeping them from being upgraded.
@@ -500,7 +500,7 @@ Limit the report to the dependencies of the workspaces in the given group(s).
 Output format. Defaults to human-readable or json if no tty. Count outputs the number of outdated dependencies.
 
 \`\`\`
---view=[human | json | count]
+--view=[human | json | count | markdown]
 \`\`\`
 
 `
