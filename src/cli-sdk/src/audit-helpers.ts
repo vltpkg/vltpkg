@@ -525,6 +525,14 @@ const otherDependents = (
     .filter(d => !declaring.has(d.node))
 }
 
+/**
+ * Whether `vlt update <name>` re-resolves every copy in `group`. It
+ * selects the copies that an edge of that name leads to (`#<name>`),
+ * so it misses one that only aliases lead to.
+ */
+const updateReaches = (group: Node[]): boolean =>
+  group.every(n => [...n.edgesIn].some(e => e.name === n.name))
+
 /** Whether `version` satisfies a declared range. */
 const allows = (range: string, version: Version): boolean => {
   const parsed = parseRange(range)
@@ -653,6 +661,7 @@ export const findFixTargets = async ({
     )
     if (
       subgraph.importers ||
+      !updateReaches(group) ||
       declared.length === 0 ||
       !declared.every(
         (range): range is string =>
@@ -767,38 +776,49 @@ const installFix = (
 }
 
 /**
- * What the dependents of a package say about `target`: `vlt update`
- * reaches it when every one of them allows it and what that installs
- * was checked, else which of them must change. Undefined when there
- * are none, when one declares no range, or when what `vlt update`
- * installs was not checked: then nothing can be said for all of them.
+ * What the dependents of a package say about `target`: which of them
+ * must change, else that every one of them allows it, `every` naming
+ * them. With `command`, the line names what `vlt update` installs, and
+ * is left out when that was not checked. Undefined when there are no
+ * dependents, or when one declares no range and none blocks it: then
+ * nothing can be said for all of them.
  */
 const dependentsFix = (
   name: string,
   dependents: Dependent[],
   { version, update }: FixTarget,
   every: string,
-  selected: boolean,
+  command: boolean,
 ): string | undefined => {
-  const ranged = new Map<string, string>()
+  // keyed by what is declared, not by its printed form, which is cut
+  // to length: two ranges that print alike must both be checked
+  const ranged = new Map<string, { entry: string; range: string }>()
+  let unknown = false
   for (const { name: dependent, range } of dependents) {
-    if (range === undefined) return undefined
-    const entry = `${safeText(dependent, 128)} (${safeText(range, 64)})`
-    if (!ranged.has(entry)) ranged.set(entry, range)
+    if (range === undefined) {
+      unknown = true
+      continue
+    }
+    const key = JSON.stringify([dependent, range])
+    if (!ranged.has(key)) {
+      const entry = `${safeText(dependent, 128)} (${safeText(range, 64)})`
+      ranged.set(key, { entry, range })
+    }
   }
-  if (ranged.size === 0) return undefined
-  const blocked = [...ranged]
-    .filter(([, range]) => !allows(range, version))
-    .map(([entry]) => entry)
-    .sort()
+  const blocked = [
+    ...new Set(
+      [...ranged.values()]
+        .filter(({ range }) => !allows(range, version))
+        .map(({ entry }) => entry),
+    ),
+  ].sort()
   if (blocked.length > 0) {
     return `blocked: ${version} is not allowed by ${capList(blocked, 5).join(', ')}`
   }
-  // no command to print: an invalid name, or a selection of workspaces
-  // that `vlt update` would reach past
-  if (!isPackageName(name) || selected) {
-    return `reachable: ${version} is allowed by ${every}`
-  }
+  // a dependent with no range (a git or file spec, say) may not allow
+  // the version either
+  if (unknown || ranged.size === 0) return undefined
+  if (!command) return `reachable: ${version} is allowed by ${every}`
   return update ?
       `reachable: ${version} is allowed by ${every}, \`vlt update ${name}\` installs ${update.join(' and ')}`
     : undefined
@@ -819,13 +839,21 @@ const remediationFor = (
 ): string[] | undefined => {
   const [node] = group as [Node, ...Node[]]
   const dependents = otherDependents(group, declared, subgraph)
+  // with a selection of workspaces, the dependents it holds are all
+  // that was checked, and `vlt update` would reach past them
+  const selection =
+    subgraph.importers ? ' in the audited selection' : ''
+  const command =
+    !subgraph.importers &&
+    isPackageName(node.name) &&
+    updateReaches(group)
   if (declared.length === 0) {
     const line = dependentsFix(
       node.name,
       dependents,
       target,
-      'every dependent',
-      !!subgraph.importers,
+      `every dependent${selection}`,
+      command,
     )
     return line ? [line] : undefined
   }
@@ -840,8 +868,8 @@ const remediationFor = (
     node.name,
     dependents,
     target,
-    'every other dependent',
-    !!subgraph.importers,
+    `every other dependent${selection}`,
+    command,
   )
   return line ? [...install, line] : undefined
 }

@@ -1320,6 +1320,66 @@ t.test('remediation', async t => {
       undefined,
       'no line when one dependent declares no range',
     )
+    t.strictSame(
+      await transitive(['^1.0.0', 'npm:dep@latest', '1.0.0']),
+      ['blocked: 1.0.1 is not allowed by parent2 (1.0.0)'],
+      'a dependent with no range does not hide one that blocks',
+    )
+
+    // two dependents of one name, whose ranges print alike once cut
+    // to length: the one that blocks still counts
+    const prefix = '>=0.0.0 <0.0.1 || '.repeat(4)
+    t.strictSame(
+      await fix(graph => {
+        const one = place(
+          graph,
+          graph.mainImporter,
+          'parent',
+          '1.0.0',
+        )
+        const two = place(
+          graph,
+          graph.mainImporter,
+          'parent',
+          '2.0.0',
+          {
+            as: 'parent-two',
+            spec: 'npm:parent@2.0.0',
+          },
+        )
+        const node = place(graph, one, 'dep', '1.0.0', {
+          spec: `${prefix}^1.0.0`,
+        })
+        graph.addEdge(
+          'prod',
+          Spec.parse('dep', `${prefix}1.0.0`, specOptions),
+          two,
+          node,
+        )
+        return { node, alerts: [cve('CVE-2026-0001')] }
+      }),
+      [
+        `blocked: 1.0.1 is not allowed by parent (${prefix.slice(0, 64)}…)`,
+      ],
+    )
+
+    t.strictSame(
+      await fix(graph => {
+        const parent = place(
+          graph,
+          graph.mainImporter,
+          'parent',
+          '1.0.0',
+        )
+        const node = place(graph, parent, 'dep', '1.0.0', {
+          as: 'old-dep',
+          spec: 'npm:dep@^1.0.0',
+        })
+        return { node, alerts: [cve('CVE-2026-0001')] }
+      }),
+      ['reachable: 1.0.1 is allowed by every dependent'],
+      'no `vlt update dep` for a copy that only an alias leads to',
+    )
   })
 
   t.test('a long name is kept whole', async t => {
@@ -1471,7 +1531,7 @@ t.test('remediation', async t => {
       },
     )
     t.strictSame(onlyPackage(result).remediation, [
-      'reachable: 1.0.1 is allowed by every dependent',
+      'reachable: 1.0.1 is allowed by every dependent in the audited selection',
     ])
     t.equal(onlyPackage(result).path, 'my-project > inside > dep')
   })
