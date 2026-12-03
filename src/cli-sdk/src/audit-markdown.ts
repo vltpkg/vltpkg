@@ -102,6 +102,7 @@ export const auditMarkdown = (
         `${auditFails(result) ? 'fail' : 'pass'}, ${issues}`,
       ],
       ['audit level', result.auditLevel],
+      ['target', result.target && val(result.target)],
       ['incomplete', incompleteReason(result)],
       ['no security data', names(result.noData)],
       ['audited', plural(result.scannedCount, 'package')],

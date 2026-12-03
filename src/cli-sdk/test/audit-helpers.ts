@@ -1566,6 +1566,21 @@ t.test('formatAuditSummary', async t => {
     )
   })
 
+  t.test('a --target query', async t => {
+    const graph = newGraph()
+    const pkg = place(graph, graph.mainImporter, 'pkg', '1.0.0')
+    const result = await audit(graph, new Map([[pkg, []]]))
+    result.target = ':prod'
+    t.equal(
+      formatAuditSummary(result),
+      [
+        '0 packages with security issues',
+        '1 package audited',
+        'only packages selected by --target :prod',
+      ].join('\n'),
+    )
+  })
+
   t.test('clean, with what was not audited', async t => {
     const graph = newGraph()
     const nodes = Array.from({ length: 12 }, (_, i) =>

@@ -128,6 +128,13 @@ t.test('findings, incomplete first', async t => {
   t.match(md, 'and 2 more\n', 'findings cut too')
 })
 
+t.test('a --target query', async t => {
+  t.match(
+    auditMarkdown(result({ target: ':prod' })),
+    '\naudit level: low\ntarget: :prod\n',
+  )
+})
+
 t.test('one of each', async t => {
   t.match(
     auditMarkdown(

@@ -890,6 +890,8 @@ export type AuditResult = {
   notAuditedRegistry?: string
   /** audited packages that ship bundled dependencies */
   bundled: string[]
+  /** the `--target` query that chose the audited packages */
+  target?: string
 }
 
 /** The archive lookups the audit needs. */
@@ -1457,6 +1459,9 @@ export const formatAuditSummary = (
   }
 
   lines.push(`${plural(result.scannedCount, 'package')} audited`)
+  if (result.target) {
+    lines.push(`only packages selected by --target ${result.target}`)
+  }
   if (incomplete.length > 0 && result.total > 0) {
     lines.push(...incomplete)
   }

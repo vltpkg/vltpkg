@@ -115,6 +115,7 @@ const atEveryLevel = async (t: Test) => {
       positionals: [],
       values,
       get: (key: string) => values[key],
+      explicit: values,
     } as unknown as LoadedConfig)
     runs.push({ result, exitCode: process.exitCode })
     process.exitCode = 0

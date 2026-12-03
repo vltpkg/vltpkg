@@ -152,6 +152,7 @@ const run = async ({
   packageInfo,
   options = {},
   link = true,
+  explicit,
 }: {
   dir: string
   values?: Record<string, unknown>
@@ -160,6 +161,7 @@ const run = async ({
   packageInfo?: { packument: (spec: Spec) => Promise<unknown> }
   options?: Record<string, unknown>
   link?: boolean
+  explicit?: Record<string, unknown>
 }) => {
   if (link) linkInstall(dir, graph)
   const v: Record<string, unknown> = { view: 'json', ...values }
@@ -177,6 +179,8 @@ const run = async ({
     positionals,
     values: v,
     get: (key: string) => v[key],
+    // what came from the command line or the environment
+    explicit: explicit ?? v,
   } as unknown as LoadedConfig
   process.exitCode = 0
   const result = await Command.command(conf)
@@ -206,10 +210,6 @@ t.test('usage errors', async t => {
       cause: { code: 'EUSAGE', found: positional },
     })
   }
-  await t.rejects(run({ dir, values: { scope: ':prod' } }), {
-    message: /does not take --scope/,
-    cause: { code: 'EUSAGE', found: ':prod' },
-  })
   const empty = t.testdir({ node_modules: { '.vlt': {} } })
   await t.rejects(run({ dir: empty }), {
     message: `No package.json found in ${empty}`,
@@ -538,6 +538,29 @@ t.test('--target chooses the audited packages', async t => {
   t.equal(prod.exitCode, 0, 'the dev dependency is left out')
   t.equal(prod.result.scannedCount, 1)
   t.equal(prod.result.total, 0)
+  t.equal(prod.result.target, ':prod', 'the report names the query')
+  t.match(
+    Command.views.human(prod.result),
+    'only packages selected by --target :prod',
+  )
+  t.match(Command.views.markdown(prod.result), '\ntarget: :prod\n')
+
+  // only the command line and the environment choose packages
+  const configured = await run({
+    dir,
+    values: { target: ':prod' },
+    explicit: {},
+  })
+  t.equal(configured.result.scannedCount, 2)
+  t.equal(configured.result.target, undefined)
+
+  // a parent vlt process passes --scope on: ignored, with a warning
+  const scoped = await run({ dir, values: { scope: ':prod' } })
+  t.equal(scoped.result.scannedCount, 2)
+  t.strictSame(stderr, [
+    'Warning: vlt audit ignores --scope, use --target to choose the audited packages',
+  ])
+  stderr.length = 0
   t.strictSame(stderr, [])
   const typo = await run({ dir, values: { target: '#lodahs' } })
   t.equal(typo.result.scannedCount, 0)

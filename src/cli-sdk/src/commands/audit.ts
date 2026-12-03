@@ -323,11 +323,13 @@ export const command: CommandFn<AuditResult> = async conf => {
       found: conf.positionals[0],
     })
   }
-  const scope = conf.get('scope')
+  // cli and env only, as `vlt update` reads them: a `target` or
+  // `scope` in vlt.json config is not meant for the audit. A parent vlt
+  // process passes its own on, so --scope is ignored, not refused.
+  const { scope, target } = conf.explicit
   if (scope) {
-    throw error(
-      '`vlt audit` does not take --scope: use --target to choose the audited packages',
-      { code: 'EUSAGE', found: scope },
+    stderr(
+      'Warning: vlt audit ignores --scope, use --target to choose the audited packages',
     )
   }
   const auditLevel = asAuditLevel(conf.values['audit-level'])
@@ -396,7 +398,6 @@ export const command: CommandFn<AuditResult> = async conf => {
   const signal = new AbortController().signal
   // with --target only the packages it selects are audited; routes and
   // dependents still go through everything the importers reach
-  const target = conf.get('target')
   const targeted =
     target ?
       new Set(
@@ -451,6 +452,7 @@ export const command: CommandFn<AuditResult> = async conf => {
       if (isVerbose(conf.values.loglevel)) stderr(message)
     },
   })
+  if (target) result.target = safeText(target, 256)
   if (auditFails(result)) process.exitCode = 1
   // a count says nothing about what could not be audited
   const incomplete = incompleteReason(result)

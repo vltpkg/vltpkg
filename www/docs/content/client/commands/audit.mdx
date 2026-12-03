@@ -8,7 +8,7 @@ Usage:
 
 <Code
   code="$ vlt audit
-$ vlt audit [--audit-level=<level>] [--view=human | json | count]"
+$ vlt audit [--audit-level=<level>] [--target=<query>] [--view=human | json | count | markdown]"
   title="Terminal"
   lang="bash"
 />
@@ -99,7 +99,9 @@ Audit only the packages a
 [Dependency Selector Syntax](/client/selectors) query selects. Routes
 and remediation still go through the rest of the audited graph (all of
 it, or what the selected workspaces reach). A query that selects no
-installed package prints a warning. `--scope` is not supported.
+installed package prints a warning, and every view names the query.
+`--scope` is ignored, with a warning. Both are read from the command
+line and the environment only, not from `vlt.json`.
 
 `:prod` selects every package that something depends on as a
 production dependency. It is not npm's `--omit=dev`: what a dev
