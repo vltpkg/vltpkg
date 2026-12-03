@@ -379,10 +379,12 @@ exports[`test/commands/list.ts > TAP > list > should list pkgs in json format 2`
 
 exports[`test/commands/list.ts > TAP > list > should list pkgs in markdown format 1`] = `
 my-project@1.0.0: 2 packages, 2 edges
+direct dependencies; \`vlt query '*'\` lists all
 
 \`\`\`text
-@foo/bazz@1.0.0 <- my-project (^1.0.0), +1 other dependent
-bar@1.0.0 <- my-project (^1.0.0)
+my-project
+  @foo/bazz@1.0.0 (^1.0.0)
+  bar@1.0.0 (^1.0.0)
 \`\`\`
 `
 
@@ -522,10 +524,12 @@ exports[`test/commands/list.ts > TAP > list > workspaces > should list workspace
 
 exports[`test/commands/list.ts > TAP > list > workspaces > should list workspaces in markdown format 1`] = `
 my-project@1.0.0: 2 workspaces, 2 edges
+direct dependencies; \`vlt query '*'\` lists all
 
 \`\`\`text
-a@1.0.0 [workspace packages/a] <- my-project (workspace)
-b@1.0.0 [workspace packages/b] <- my-project (workspace)
+my-project
+  a@1.0.0 [workspace packages/a] (workspace)
+  b@1.0.0 [workspace packages/b] (workspace)
 \`\`\`
 `
 

@@ -92,35 +92,37 @@ graph.placePackage(
   },
 )
 
-const mockList = async (
+const graphMocks = (
   t: Test,
   { graph: g = graph, ...mocks }: Record<string, any> = {},
-) =>
+) => ({
+  '@vltpkg/graph': t.createMock(Graph, {
+    actual: {
+      load: () => g,
+    },
+    install: () => {},
+    uninstall: () => {},
+    reify: {},
+    ideal: {},
+    asDependency: () => {},
+  }),
+  '@vltpkg/security-archive': {
+    SecurityArchive: {
+      async start() {
+        return {
+          ok: false,
+          get: () => undefined,
+        }
+      },
+    },
+  },
+  ...mocks,
+})
+
+const mockList = async (t: Test, mocks?: Record<string, any>) =>
   t.mockImport<typeof import('../../src/commands/list.ts')>(
     '../../src/commands/list.ts',
-    {
-      '@vltpkg/graph': t.createMock(Graph, {
-        actual: {
-          load: () => g,
-        },
-        install: () => {},
-        uninstall: () => {},
-        reify: {},
-        ideal: {},
-        asDependency: () => {},
-      }),
-      '@vltpkg/security-archive': {
-        SecurityArchive: {
-          async start() {
-            return {
-              ok: false,
-              get: () => undefined,
-            }
-          },
-        },
-      },
-      ...mocks,
-    },
+    graphMocks(t, mocks),
   )
 
 const Command = await mockList(t)
@@ -178,6 +180,7 @@ const runMarkdown = async (
 ) => {
   const vals: Record<string, unknown> = { view: 'json', ...values }
   const config = {
+    command: 'list',
     options,
     positionals,
     values: vals,
@@ -256,10 +259,32 @@ t.test('list', async t => {
     'should list pkgs count',
   )
 
-  t.matchSnapshot(
-    (await runMarkdown(t, { options })).out,
-    'should list pkgs in markdown format',
+  const plain = (await runMarkdown(t, { options })).out
+  t.matchSnapshot(plain, 'should list pkgs in markdown format')
+
+  // the command the second line names runs
+  const suggested = /`vlt query '([^']+)'`/.exec(
+    plain.split('\n')[1] ?? '',
+  )?.[1]
+  t.equal(suggested, '*')
+  const Query = await t.mockImport<
+    typeof import('../../src/commands/query.ts')
+  >('../../src/commands/query.ts', graphMocks(t))
+  await t.resolves(
+    Query.command({
+      positionals: [suggested],
+      options,
+      values: {},
+      get: () => undefined,
+    } as unknown as LoadedConfig),
+    `vlt query '${suggested}' runs`,
   )
+
+  for (const values of [{ target: '*' }, { scope: ':root' }]) {
+    const { out } = await runMarkdown(t, { options, values })
+    t.notMatch(out, 'direct dependencies', 'not a forward listing')
+    t.match(out, ' <- ', 'rows')
+  }
 
   await t.rejects(
     Command.command({
@@ -942,11 +967,12 @@ t.test('markdown counts match the count and json views', async t => {
     C.views.count(res),
     'the edge count is the count view',
   )
+  // the dependencies, indented under the project and the workspace
   const rows = out
     .slice(out.indexOf('```text\n') + 8, out.lastIndexOf('\n```'))
     .split('\n')
-    .filter(line => !line.startsWith(' '))
-    .map(line => line.split(' ')[0])
+    .filter(line => line.startsWith('  '))
+    .map(line => line.trim().split(' ')[0])
   const json = C.views
     .json(res)
     .flatMap(item =>
@@ -956,6 +982,20 @@ t.test('markdown counts match the count and json views', async t => {
     new Set(rows),
     new Set(json),
     'the packages are the json view packages',
+  )
+
+  const { out: ws } = await runMarkdown(
+    t,
+    {
+      options: { ...sharedOptions, projectRoot: dir, monorepo },
+      values: { workspace: ['w'] },
+    },
+    C,
+  )
+  t.match(
+    ws,
+    '\nw@1.0.0 at packages/w\n  ms@2.1.3 (^2.0.0)\n',
+    'the selected workspace is the group',
   )
 })
 
