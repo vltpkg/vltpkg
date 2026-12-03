@@ -40,7 +40,7 @@ export const usage: CommandUsage = () =>
     command: 'audit',
     usage: [
       '',
-      '[--audit-level=<level>] [--view=<human | json | count | markdown>]',
+      '[--audit-level=<level>] [--target=<query>] [--view=<view>]',
     ],
     description: `Check installed dependencies for malware, known
       vulnerabilities, possible vulnerabilities and typosquats.
@@ -65,6 +65,10 @@ export const usage: CommandUsage = () =>
       '-w packages/app': {
         description: 'Audit one workspace and what it depends on',
       },
+      [`--target=':prod'`]: {
+        description:
+          'Audit only what something depends on as a production dependency',
+      },
     },
     options: {
       'audit-level': {
@@ -74,6 +78,12 @@ export const usage: CommandUsage = () =>
                       the report. \`medium\` is the same as \`moderate\`,
                       \`info\` the same as \`low\`, and \`none\` always
                       exits with 0.`,
+      },
+      target: {
+        value: '<query>',
+        description: `Audit only the packages this DSS query selects.
+                      Routes and remediation still go through the rest
+                      of the audited graph.`,
       },
       view: {
         value: '[human | json | count | markdown]',
@@ -210,6 +220,13 @@ export const command: CommandFn<AuditResult> = async conf => {
       found: conf.positionals[0],
     })
   }
+  const scope = conf.get('scope')
+  if (scope) {
+    throw error(
+      '`vlt audit` does not take --scope: use --target to choose the audited packages',
+      { code: 'EUSAGE', found: scope },
+    )
+  }
   const auditLevel = asAuditLevel(conf.values['audit-level'])
   const { projectRoot, packageJson, monorepo } = conf.options
   const mainManifest = packageJson.maybeRead(projectRoot)
@@ -273,15 +290,35 @@ export const command: CommandFn<AuditResult> = async conf => {
     importers: new Set(importers),
     securityArchive,
   })
+  const signal = new AbortController().signal
+  // with --target only the packages it selects are audited; routes and
+  // dependents still go through everything the importers reach
+  const target = conf.get('target')
+  const targeted =
+    target ?
+      new Set(
+        (await query.search(target, { signal })).nodes.map(n => n.id),
+      )
+    : undefined
+  const audited =
+    targeted ?
+      new Set([...nodes].filter(node => targeted.has(node.id)))
+    : nodes
+  if (targeted && ![...audited].some(node => !node.importer)) {
+    // most likely a mistyped query: say so rather than a quiet pass
+    stderr(
+      `Warning: --target ${safeText(target, 256)} selects no installed package`,
+    )
+  }
   const { nodes: matched } = await query.search(auditQuery, {
-    signal: new AbortController().signal,
+    signal,
   })
   const flagged = new Set(matched.map(node => baseDepID(node.id)))
 
   const result = buildAuditResult({
     auditLevel,
     importers,
-    nodes,
+    nodes: audited,
     // routes and dependents of a selection stay inside it
     subgraph:
       selected ?
@@ -290,7 +327,7 @@ export const command: CommandFn<AuditResult> = async conf => {
     flagged,
     archive: securityArchive,
     targets: await findFixTargets({
-      nodes,
+      nodes: audited,
       flagged,
       archive: securityArchive,
       lookup: fixLookup(conf),

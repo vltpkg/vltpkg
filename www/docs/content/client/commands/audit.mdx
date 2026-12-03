@@ -52,6 +52,14 @@ Audit one workspace and what it depends on
   lang="bash"
 />
 
+Audit only what something depends on as a production dependency
+
+<Code
+  code="$ vlt audit --target=':prod'"
+  title="Terminal"
+  lang="bash"
+/>
+
 ## Options
 
 ### audit-level
@@ -83,6 +91,24 @@ Output format. Defaults to human-readable, or json if no tty.
 - `markdown` (or `agent`): the result, what made the audit incomplete
   and a table of the packages with findings, for a coding agent to
   read
+
+### target
+
+Audit only the packages a
+[Dependency Selector Syntax](/client/selectors) query selects. Routes
+and remediation still go through the rest of the audited graph (all of
+it, or what the selected workspaces reach). A query that selects no
+installed package prints a warning. `--scope` is not supported.
+
+`:prod` selects every package that something depends on as a
+production dependency. It is not npm's `--omit=dev`: what a dev
+dependency depends on stays in, and packages reached only through
+optional or peer dependencies, such as platform-specific binaries, are
+left out.
+
+```
+--target=<query>
+```
 
 ### workspace, workspace-group
 

@@ -168,6 +168,10 @@ t.test('usage errors', async t => {
       cause: { code: 'EUSAGE', found: positional },
     })
   }
+  await t.rejects(run({ dir, values: { scope: ':prod' } }), {
+    message: /does not take --scope/,
+    cause: { code: 'EUSAGE', found: ':prod' },
+  })
   const empty = t.testdir({ node_modules: { '.vlt': {} } })
   await t.rejects(run({ dir: empty }), {
     message: `No package.json found in ${empty}`,
@@ -396,6 +400,41 @@ t.test('audits the installed graph', async t => {
       'Warning: could not fetch security data: boom',
     ])
   })
+})
+
+t.test('--target chooses the audited packages', async t => {
+  reset()
+  const dir = installed(t)
+  graph = newGraph(dir)
+  place(graph.mainImporter, 'prod-dep', [])
+  const dev = graph.placePackage(
+    graph.mainImporter,
+    'dev',
+    Spec.parse('dev-dep', '^1.0.0', specOptions),
+    { name: 'dev-dep', version: '1.0.0' },
+  )!
+  reports.set(baseDepID(dev.id), {
+    alerts: [{ key: 'm', type: 'malware', severity: 'critical' }],
+  } as unknown as PackageReportData)
+
+  const all = await run({ dir })
+  t.equal(all.exitCode, 1)
+  t.equal(all.result.scannedCount, 2)
+  const prod = await run({ dir, values: { target: ':prod' } })
+  t.equal(prod.exitCode, 0, 'the dev dependency is left out')
+  t.equal(prod.result.scannedCount, 1)
+  t.equal(prod.result.total, 0)
+  t.strictSame(stderr, [])
+  const typo = await run({ dir, values: { target: '#lodahs' } })
+  t.equal(typo.result.scannedCount, 0)
+  t.strictSame(stderr, [
+    'Warning: --target #lodahs selects no installed package',
+  ])
+  const devOnly = await run({ dir, values: { target: ':dev' } })
+  t.strictSame(
+    devOnly.result.summary.critical.map(p => [p.name, p.path]),
+    [['dev-dep', 'my-project > dev-dep']],
+  )
 })
 
 t.test('checks the fix it recommends', async t => {

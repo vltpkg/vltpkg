@@ -8,7 +8,7 @@
 exports[`test/commands/audit.ts > TAP > usage > must match snapshot 1`] = `
 Usage:
   vlt audit
-  vlt audit [--audit-level=<level>] [--view=<human | json | count | markdown>]
+  vlt audit [--audit-level=<level>] [--target=<query>] [--view=<view>]
 
 Check installed dependencies for malware, known vulnerabilities, possible
 vulnerabilities and typosquats.
@@ -38,6 +38,10 @@ Every finding is printed. The command exits with 1 when a finding is at or above
 
     ​vlt audit -w packages/app
 
+    Audit only what something depends on as a production dependency
+
+    ​vlt audit --target=':prod'
+
   Options
 
     audit-level
@@ -46,6 +50,12 @@ Every finding is printed. The command exits with 1 when a finding is at or above
       the same as \`low\`, and \`none\` always exits with 0.
 
       ​--audit-level=[info | low | moderate | high | critical | none]
+
+    target
+      Audit only the packages this DSS query selects. Routes and remediation
+      still go through the rest of the audited graph.
+
+      ​--target=<query>
 
     view
       Output format. Defaults to human-readable or json if no tty. Count prints
