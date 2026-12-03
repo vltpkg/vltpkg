@@ -111,6 +111,7 @@ const atEveryLevel = async (t: Test) => {
         scurry: new PathScurry(dir),
         ...specOptions,
         'default-registry-alias': 'npm',
+        signal: new AbortController().signal,
       },
       positionals: [],
       values,

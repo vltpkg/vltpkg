@@ -320,6 +320,11 @@ const reachableFrom = (importers: Node[]): Set<Node> => {
 }
 
 export const command: CommandFn<AuditResult> = async conf => {
+  // warnings are diagnostics: `--loglevel=silent` or `error` drops them
+  const { loglevel } = conf.values
+  const warn = (message: string) => {
+    if (loglevel !== 'silent' && loglevel !== 'error') stderr(message)
+  }
   if (conf.positionals.length > 0) {
     throw error('Unexpected argument', {
       code: 'EUSAGE',
@@ -331,7 +336,7 @@ export const command: CommandFn<AuditResult> = async conf => {
   // process passes its own on, so --scope is ignored, not refused.
   const { scope, target } = conf.explicit
   if (scope) {
-    stderr(
+    warn(
       'Warning: vlt audit ignores --scope, use --target to choose the audited packages',
     )
   }
@@ -384,7 +389,7 @@ export const command: CommandFn<AuditResult> = async conf => {
     // without security data every package is reported as having none,
     // which makes the audit incomplete and fails it. The message can
     // quote what the remote answered, so it is scrubbed like feed text.
-    stderr(
+    warn(
       `Warning: could not fetch security data: ${safeText(err instanceof Error ? err.message : err, 256)}`,
     )
     securityArchive = new Map<DepID, PackageReportData>()
@@ -398,7 +403,7 @@ export const command: CommandFn<AuditResult> = async conf => {
     importers: new Set(importers),
     securityArchive,
   })
-  const signal = new AbortController().signal
+  const { signal } = conf.options
   // with --target only the packages it selects are audited; routes and
   // dependents still go through everything the importers reach
   const targeted =
@@ -413,7 +418,7 @@ export const command: CommandFn<AuditResult> = async conf => {
     : nodes
   if (targeted && ![...audited].some(node => !node.importer)) {
     // most likely a mistyped query: say so rather than a quiet pass
-    stderr(
+    warn(
       `Warning: --target ${safeText(target, 256)} selects no installed package`,
     )
   }
@@ -460,7 +465,7 @@ export const command: CommandFn<AuditResult> = async conf => {
   // a count says nothing about what could not be audited
   const incomplete = incompleteReason(result)
   if (incomplete && conf.values.view === 'count') {
-    stderr(`Warning: audit incomplete: ${incomplete}`)
+    warn(`Warning: audit incomplete: ${incomplete}`)
   }
   return result
 }

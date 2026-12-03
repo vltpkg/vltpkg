@@ -176,6 +176,7 @@ const run = async ({
       packageInfo,
       registries: specOptions.registries,
       'default-registry-alias': 'npm',
+      signal: new AbortController().signal,
       ...options,
     },
     positionals,
@@ -360,6 +361,21 @@ t.test('refuses a dependency missing from node_modules', async t => {
   )
 })
 
+t.test('stops when the command is cancelled', async t => {
+  reset()
+  const dir = installed(t)
+  graph = newGraph(dir)
+  place(graph.mainImporter, 'ms', [])
+  const controller = new AbortController()
+  controller.abort(new Error('cancelled'))
+  await t.rejects(
+    run({ dir, options: { signal: controller.signal } }),
+    {
+      message: 'cancelled',
+    },
+  )
+})
+
 t.test('refuses a workspace another client changed', async t => {
   reset()
   const dir = installed(t, {
@@ -406,6 +422,13 @@ t.test('audits the installed graph', async t => {
     ['Warning: audit incomplete: no security data for 1 package'],
     'a count warns on stderr',
   )
+  stderr.length = 0
+  const quiet = await run({
+    dir,
+    values: { view: 'count', loglevel: 'silent' },
+  })
+  t.equal(quiet.exitCode, 1)
+  t.strictSame(stderr, [], 'unless --loglevel turns warnings off')
   t.match(
     Command.views.markdown(incomplete.result),
     'incomplete: no security data for 1 package',
@@ -510,6 +533,20 @@ t.test('audits the installed graph', async t => {
       'Warning: could not fetch security data: Unexpected token [8m in JSON',
       'Warning: could not fetch security data: boom',
     ])
+
+    // a warning is a diagnostic, which --loglevel can turn off
+    stderr.length = 0
+    startError = new Error('Failed to fetch security data')
+    for (const loglevel of ['silent', 'error']) {
+      const { exitCode } = await run({ dir, values: { loglevel } })
+      t.equal(
+        exitCode,
+        1,
+        `still incomplete at --loglevel=${loglevel}`,
+      )
+    }
+    startError = undefined
+    t.strictSame(stderr, [], 'and nothing printed')
   })
 })
 
@@ -617,6 +654,12 @@ t.test('--target chooses the audited packages', async t => {
   t.strictSame(stderr, [
     'Warning: --target #lodahs selects no installed package',
   ])
+  stderr.length = 0
+  await run({
+    dir,
+    values: { target: '#lodahs', scope: ':prod', loglevel: 'silent' },
+  })
+  t.strictSame(stderr, [], 'neither warns at --loglevel=silent')
   const devOnly = await run({ dir, values: { target: ':dev' } })
   t.strictSame(
     devOnly.result.summary.critical.map(p => [p.name, p.path]),
