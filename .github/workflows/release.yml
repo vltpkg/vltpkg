@@ -506,6 +506,7 @@ jobs:
           ./infra/linux-packages/rpm/repo.sh repo/rpm packages/*.rpm
           # the public keys users trust: both while the key is rotated
           gpg --batch --yes --armor --export > repo/vlt.asc
+          ./infra/linux-packages/index.sh repo
 
       - name: Upload Repository
         if: env.DRY_RUN != 'true'
