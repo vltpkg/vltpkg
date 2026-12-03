@@ -60,6 +60,11 @@ t.test('returns a single direct path', async t => {
   const foo = pp(graph, graph.mainImporter, 'foo')
 
   t.strictSame(getDependencyPaths(foo).paths, ['my-project > foo'])
+  t.strictSame(
+    getDependencyPaths(foo, { maxPaths: 1 }),
+    { paths: ['my-project > foo'], truncated: false },
+    'the only route fills the cap without truncating anything',
+  )
 })
 
 t.test('returns a nested path in root-to-node order', async t => {
@@ -161,6 +166,17 @@ t.test('caps the number of paths returned', async t => {
     'honors an explicit cap',
   )
   t.strictSame(
+    getDependencyPaths(shared, { maxPaths: defaultMaxPaths + 3 }),
+    {
+      paths: Array.from(
+        { length: defaultMaxPaths + 3 },
+        (_, i) => `my-project > dep-${i} > shared`,
+      ),
+      truncated: false,
+    },
+    'a cap that every route fits under truncates nothing',
+  )
+  t.strictSame(
     getDependencyPaths(shared, { maxPaths: 0 }).paths,
     [],
     'a cap below one collects nothing',
@@ -206,7 +222,7 @@ t.test('stops when the visit budget runs out', async t => {
   t.strictSame(
     spent.paths,
     [],
-    'the walk gives up before reaching an importer',
+    'the walk gives up before completing a route',
   )
   t.equal(
     spent.truncated,
@@ -245,6 +261,13 @@ t.test('terminates on a dependency cycle', async t => {
     Spec.parse('foo@^1.0.0', specOptions),
     { name: 'foo', version: '1.0.0' },
   )
+
+  // the walk down to a package below the cycle goes through it once
+  const baz = pp(graph, bar, 'baz')
+  t.strictSame(getDependencyPaths(baz), {
+    paths: ['my-project > foo > bar > baz'],
+    truncated: false,
+  })
 
   const { paths } = getDependencyPaths(bar)
   t.ok(paths.length > 0, 'still reports a route out of the cycle')
@@ -287,6 +310,111 @@ t.test('lists the most direct route first', async t => {
     'my-project > express > body-parser > qs',
   ])
 })
+
+t.test('lists shorter routes first, whatever the cap', async t => {
+  // the root reaches s through b > c, through a, and directly, and
+  // declares them in that order, so a walk in declaration order meets
+  // the longest route first
+  const graph = newGraph(t, { b: '^1.0.0', a: '^1.0.0', s: '^1.0.0' })
+  const b = pp(graph, graph.mainImporter, 'b')
+  const a = pp(graph, graph.mainImporter, 'a')
+  const c = pp(graph, b, 'c')
+  const s = pp(graph, c, 's')
+  graph.addEdge('prod', Spec.parse('s@^1.0.0', specOptions), a, s)
+  graph.addEdge(
+    'prod',
+    Spec.parse('s@^1.0.0', specOptions),
+    graph.mainImporter,
+    s,
+  )
+  // a dependency that is not installed leads nowhere
+  graph.placePackage(
+    graph.mainImporter,
+    'optional',
+    Spec.parse('gone@^1.0.0', specOptions),
+  )
+  t.strictSame(getDependencyPaths(s, { maxPaths: 1 }), {
+    paths: ['my-project > s'],
+    truncated: true,
+  })
+  t.strictSame(getDependencyPaths(s, { maxPaths: 2 }), {
+    paths: ['my-project > s', 'my-project > a > s'],
+    truncated: true,
+  })
+  t.strictSame(getDependencyPaths(s), {
+    paths: [
+      'my-project > s',
+      'my-project > a > s',
+      'my-project > b > c > s',
+    ],
+    truncated: false,
+  })
+})
+
+t.test(
+  'tells apart routes through two copies of a package',
+  async t => {
+    const graph = newGraph(t, {})
+    const node = (name: string, version: string, extra?: string) =>
+      graph.addNode(
+        joinDepIDTuple(
+          extra ?
+            ['registry', '', `${name}@${version}`, extra]
+          : ['registry', '', `${name}@${version}`],
+        ),
+        { name, version },
+      )
+    const edge = (
+      from: Node,
+      name: string,
+      bareSpec: string,
+      to: Node,
+    ) =>
+      graph.addEdge(
+        'prod',
+        Spec.parse(name, bareSpec, specOptions),
+        from,
+        to,
+      )
+    const root = graph.mainImporter
+
+    // the root installs foo@1 and, through an alias, foo@2, and both
+    // depend on target; a second alias to foo@1 is the same route
+    const foo1 = node('foo', '1.0.0')
+    const foo2 = node('foo', '2.0.0')
+    const target = node('target', '1.0.0')
+    edge(root, 'foo', '^1.0.0', foo1)
+    edge(root, 'foo-two', 'npm:foo@^2.0.0', foo2)
+    edge(root, 'foo-one', 'npm:foo@^1.0.0', foo1)
+    edge(foo1, 'target', '^1.0.0', target)
+    edge(foo2, 'target', '^1.0.0', target)
+    t.strictSame(getDependencyPaths(target), {
+      paths: [
+        'my-project > foo@1.0.0 > target@1.0.0',
+        'my-project > foo@2.0.0 > target@1.0.0',
+      ],
+      truncated: false,
+    })
+    t.strictSame(countDependencyPaths(target), {
+      count: 2,
+      truncated: false,
+    })
+
+    // one version installed twice, for different peers: only the ids
+    // tell the copies apart
+    const bar = node('bar', '1.0.0', 'peer-a')
+    const barToo = node('bar', '1.0.0', 'peer-b')
+    const leaf = node('leaf', '1.0.0')
+    edge(root, 'bar', '^1.0.0', bar)
+    edge(root, 'bar-too', 'npm:bar@^1.0.0', barToo)
+    edge(bar, 'leaf', '^1.0.0', leaf)
+    edge(barToo, 'leaf', '^1.0.0', leaf)
+    t.strictSame(getDependencyPaths(leaf).paths, [
+      `${root.id} > ${bar.id} > ${leaf.id}`,
+      `${root.id} > ${barToo.id} > ${leaf.id}`,
+    ])
+  },
+)
 
 t.test('finds a route through a wide graph', async t => {
   // every node of a layer depends on every node of the layer below:
@@ -339,10 +467,10 @@ t.test('finds a route through a wide graph', async t => {
 })
 
 t.test(
-  'falls back to a deep walk when the budget runs out',
+  'keeps the routes found before the budget runs out',
   async t => {
-    // x is reached through a and through b > c; a breadth-first walk
-    // with three visits has seen x, a and b, and no importer yet
+    // x is reached through a and through c > b; three steps walk the
+    // shorter route down, and the longer one is left
     const graph = newGraph(t, { a: '^1.0.0', c: '^1.0.0' })
     const a = pp(graph, graph.mainImporter, 'a')
     const c = pp(graph, graph.mainImporter, 'c')

@@ -9,8 +9,9 @@ import type { Node } from './node.ts'
 const defaultMaxPaths = 5
 
 /**
- * Default ceiling on nodes visited per call. Only reached in graphs
- * where the walk cannot make progress -- see {@link getDependencyPaths}.
+ * Default ceiling on the steps {@link getDependencyPaths} takes down
+ * routes per call. Only reached in graphs with far more routes than
+ * are worth listing.
  */
 const defaultMaxVisits = 1000
 
@@ -44,8 +45,8 @@ export type DependencyPathsOptions = SubgraphOptions & {
    */
   maxPaths?: number
   /**
-   * Stop after visiting this many nodes, whether or not any path was
-   * found. Defaults to 1000.
+   * Stop after this many steps down routes, whether or not any path
+   * was found. Defaults to 1000.
    */
   maxVisits?: number
 }
@@ -80,52 +81,94 @@ export type DependencyPaths = {
   /** Distinct routes, most direct first, at most `maxPaths` of them. */
   paths: string[]
   /**
-   * True when the walk stopped before exhausting the graph, so there
-   * are routes not listed in `paths`. Callers reporting a count must
-   * say so -- "reached by 5 paths" for a package actually reached by
-   * forty understates the problem.
+   * True when there are routes not listed in `paths`, or may be: more
+   * than `maxPaths` of them, or the walk ran out of `maxVisits` first.
+   * Callers reporting a count must say so -- "reached by 5 paths" for
+   * a package actually reached by forty understates the problem.
    */
   truncated: boolean
 }
 
 /**
- * The shortest route from a route-starting importer down to `node`, by
- * a breadth-first walk up that visits each node once, so it is bounded
- * by the size of the graph whatever its shape. `spent` says the walk
- * ran out of `maxVisits` first.
+ * The nodes that lead up from `node` to the start of a route, each
+ * mapped to its distance from `node`, and the route starts among them
+ * with theirs.
+ * A breadth-first walk up that visits each node once, so it is bounded
+ * by the size of the graph whatever its shape.
  */
-const shortestRoute = (
+const ancestorsOf = (
   node: Node,
   subgraph: SubgraphOptions,
-  maxVisits: number,
-): { route?: string; spent: boolean } => {
-  // each reached node, mapped to the node below it on its route
-  const below = new Map<Node, Node | undefined>([[node, undefined]])
+): { distance: Map<Node, number>; tops: [Node, number][] } => {
+  const distance = new Map<Node, number>([[node, 0]])
   const reached = new Set<string>([node.id])
-  let visits = 0
+  const tops: [Node, number][] = []
   // the array iterator reads the length on every step, so nodes pushed
   // during the loop are visited in turn
-  const queue = [node]
-  for (const current of queue) {
-    if (++visits > maxVisits) return { spent: true }
+  const queue: [Node, number][] = [[node, 0]]
+  for (const [current, d] of queue) {
     const { top, parents } = parentsOf(current, subgraph, id =>
       reached.has(id),
     )
     if (top) {
-      if (current === node) return { spent: false }
-      const names: string[] = []
-      for (let n: Node | undefined = current; n; n = below.get(n)) {
-        names.push(n.name)
-      }
-      return { route: names.join(' > '), spent: false }
+      if (current !== node) tops.push([current, d])
+      continue
     }
     for (const parent of parents) {
       reached.add(parent.id)
-      below.set(parent, current)
-      queue.push(parent)
+      distance.set(parent, d + 1)
+      queue.push([parent, d + 1])
     }
   }
-  return { spent: false }
+  return { distance, tops }
+}
+
+/** A route being walked down from its start, one node per step. */
+type Step = { node: Node; length: number; prev?: Step }
+
+const onRoute = (step: Step, node: Node): boolean => {
+  for (let s: Step | undefined = step; s; s = s.prev) {
+    if (s.node === node) return true
+  }
+  return false
+}
+
+const routeOf = (step: Step): Node[] => {
+  const route: Node[] = []
+  for (let s: Step | undefined = step; s; s = s.prev) {
+    route.unshift(s.node)
+  }
+  return route
+}
+
+const withVersion = (node: Node) =>
+  node.importer ?
+    node.name
+  : [node.name, node.version].filter(Boolean).join('@')
+
+/**
+ * Each route rendered as `'importer > ... > node'`. Two distinct
+ * routes read the same when they go through two copies of a package
+ * (two versions of it, or one installed twice for different peers):
+ * those are told apart by version, and failing that by node id.
+ */
+const renderRoutes = (routes: Node[][]): string[] => {
+  const rendered = routes.map(route => ({
+    route,
+    text: route.map(n => n.name).join(' > '),
+  }))
+  for (const label of [withVersion, (n: Node) => n.id]) {
+    const counts = new Map<string, number>()
+    for (const { text } of rendered) {
+      counts.set(text, (counts.get(text) ?? 0) + 1)
+    }
+    for (const r of rendered) {
+      if (counts.get(r.text) !== 1) {
+        r.text = r.route.map(label).join(' > ')
+      }
+    }
+  }
+  return rendered.map(r => r.text)
 }
 
 /**
@@ -137,21 +180,22 @@ const shortestRoute = (
  * single route understates the problem. Acting on one printed parent
  * can leave the package installed via all the others.
  *
- * The first route is a shortest one, found by a breadth-first walk
- * that visits each node once. Further routes come from a depth-first
- * walk over distinct routes, shortest first among those it found.
+ * A breadth-first walk up from `node` finds where routes can start and
+ * how far each node on the way is from `node`. Routes are then walked
+ * down from their starts, always continuing the one that can end
+ * shortest, so they come out shortest first and only the steps that
+ * lead to `node` are taken. Routes are told apart by the nodes they go
+ * through, so two edges from one dependent to `node` (an alias and the
+ * plain name) make one route, as {@link countDependencyPaths} counts
+ * them.
  *
  * Returns no paths for anything that isn't a {@link Node}, and for a
  * node that is itself an importer (it has no route to report).
  *
- * Two independent bounds, because `maxPaths` alone does not bound the
- * work. Cycles terminate via the per-branch ancestor set, but a
- * strongly connected cluster with no route up to any importer -- which
- * a lockfile-loaded graph can contain -- dead-ends on that check
- * without ever recording a path, so the `maxPaths` early return never
- * fires while the walk enumerates every simple path inside the
- * cluster. `maxVisits` is what actually caps that case, for each of
- * the two walks.
+ * `maxVisits` caps the steps of the walk down. A cycle ends a route on
+ * the per-route check that no node repeats, but a densely connected
+ * graph can hold far more routes than are worth listing, and the steps
+ * that dead-end on that check still count.
  */
 export const getDependencyPaths = (
   node: unknown,
@@ -164,58 +208,66 @@ export const getDependencyPaths = (
   if (!isNode(node) || maxPaths < 1) {
     return { paths: [], truncated: false }
   }
+  const { distance, tops } = ancestorsOf(node, subgraph)
+  const starts = new Set(tops.map(([top]) => top))
 
-  const shortest = shortestRoute(node, subgraph, maxVisits)
-  // a walk that ran its course without a route proves there is none
-  if (!shortest.route && !shortest.spent) {
-    return { paths: [], truncated: false }
+  // steps by the length of the shortest route they can be part of;
+  // that never drops from one step to the next, so `low` only rises
+  const queue: Step[][] = []
+  let low = Infinity
+  const push = (step: Step, d: number) => {
+    const at = step.length + d
+    const bucket = (queue[at] ??= [])
+    bucket.push(step)
+    low = Math.min(low, at)
   }
-  if (shortest.route && maxPaths === 1) {
-    return { paths: [shortest.route], truncated: true }
+  // pushed in reverse, as each list is taken from its end
+  for (const [top, d] of [...tops].reverse()) {
+    push({ node: top, length: 0 }, d)
   }
 
-  const found: string[] = []
+  const routes: Node[][] = []
   let visits = 0
-
-  // one shared trail and ancestor set, mutated on the way down and
-  // restored on the way back up: copying both per edge cost O(depth)
-  // per visit, making a single branch O(depth^2)
-  const trail: string[] = [node.name]
-  const seen = new Set<string>([node.id])
-
-  const done = () => found.length >= maxPaths || visits > maxVisits
-
-  const walk = (current: Node): void => {
-    if (done() || ++visits > maxVisits) return
-    const { top, parents } = parentsOf(current, subgraph, id =>
-      seen.has(id),
-    )
-    if (top) {
-      if (trail.length > 1) {
-        // trail is leaf-to-root while walking, so reverse to render
-        found.push([...trail].reverse().join(' > '))
-      }
-      return
+  let spent = false
+  while (low < queue.length && routes.length <= maxPaths) {
+    const step = queue[low]?.pop()
+    if (!step) {
+      low++
+      continue
     }
-    for (const from of parents) {
-      trail.push(from.name)
-      seen.add(from.id)
-      walk(from)
-      seen.delete(from.id)
-      trail.pop()
-      if (done()) return
+    if (++visits > maxVisits) {
+      spent = true
+      break
+    }
+    if (step.node === node) {
+      routes.push(routeOf(step))
+      continue
+    }
+    // each child once: two edges (an alias and the plain name) can
+    // lead to the same node
+    const next = new Map<Node, number>()
+    for (const { to } of step.node.edgesOut.values()) {
+      // a dangling edge leads nowhere
+      if (!to) continue
+      const d = distance.get(to)
+      if (
+        d === undefined ||
+        starts.has(to) ||
+        next.has(to) ||
+        onRoute(step, to)
+      ) {
+        continue
+      }
+      next.set(to, d)
+    }
+    for (const [to, d] of [...next].reverse()) {
+      push({ node: to, length: step.length + 1, prev: step }, d)
     }
   }
-
-  walk(node)
-  const depth = (path: string) => path.split(' > ').length
-  const paths = [
-    ...new Set([
-      ...(shortest.route ? [shortest.route] : []),
-      ...found.sort((a, b) => depth(a) - depth(b)),
-    ]),
-  ].slice(0, maxPaths)
-  return { paths, truncated: done() || paths.length >= maxPaths }
+  return {
+    paths: renderRoutes(routes.slice(0, maxPaths)),
+    truncated: spent || routes.length > maxPaths,
+  }
 }
 
 export type DependencyPathCount = {
