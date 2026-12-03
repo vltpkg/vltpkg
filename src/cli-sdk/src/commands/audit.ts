@@ -15,7 +15,12 @@ import { commandUsage } from '../config/usage.ts'
 import { assertVltInstalled } from '../is-vlt-installed.ts'
 import { stderr } from '../output.ts'
 import { isVerbose } from '../verbose-log.ts'
+import type { DepID } from '@vltpkg/dep-id'
 import type { Graph, Node } from '@vltpkg/graph'
+import type {
+  PackageReportData,
+  SecurityArchiveLike,
+} from '@vltpkg/security-archive'
 import type { AuditResult } from '../audit-helpers.ts'
 import type { LoadedConfig } from '../config/index.ts'
 import type { CommandFn, CommandUsage } from '../index.ts'
@@ -60,8 +65,8 @@ export const usage: CommandUsage = () =>
         description: `The lowest severity that makes the command exit
                       with 1. Defaults to \`low\`. It does not filter
                       the report. \`medium\` is the same as \`moderate\`,
-                      \`info\` the same as \`low\`, and \`none\` never
-                      fails on findings.`,
+                      \`info\` the same as \`low\`, and \`none\` always
+                      exits with 0.`,
       },
       view: {
         value: '[human | json | count]',
@@ -151,10 +156,20 @@ export const command: CommandFn<AuditResult> = async conf => {
 
   // a gate reports on current data: expired cache entries are fetched
   // again before the report, not refreshed in the background after it
-  const securityArchive = await SecurityArchive.start({
-    nodes: [...nodes],
-    revalidate: 'blocking',
-  })
+  let securityArchive: SecurityArchiveLike
+  try {
+    securityArchive = await SecurityArchive.start({
+      nodes: [...nodes],
+      revalidate: 'blocking',
+    })
+  } catch (err) {
+    // without security data every package is reported as having none,
+    // which makes the audit incomplete and fails it
+    stderr(
+      `Warning: could not fetch security data: ${err instanceof Error ? err.message : String(err)}`,
+    )
+    securityArchive = new Map<DepID, PackageReportData>()
+  }
 
   const query = new Query({
     nodes: new Set(nodes),

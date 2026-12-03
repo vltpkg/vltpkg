@@ -22,8 +22,8 @@ errors instead of reporting a clean result.
 
 Every finding is printed. The command exits with `1` when a finding is
 at or above `--audit-level`, or when a package that should have
-security data has none, so it can gate CI directly. Otherwise it exits
-with `0`.
+security data has none (unless the level is `none`), so it can gate CI
+directly. Otherwise it exits with `0`.
 
 ## Examples
 
@@ -65,8 +65,7 @@ Defaults to `low`.
 As with `npm audit`, the level does not filter the report: every
 finding is printed at every level. `medium` is accepted as the same as
 `moderate`, and `info` behaves as `low`, the lowest grade the security
-data uses. `none` never fails on findings, but a package without
-security data still fails the run.
+data uses. `none` always exits with `0`.
 
 ### view
 

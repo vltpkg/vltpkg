@@ -40,6 +40,7 @@ let graph: Graph.Graph
 const reports = new Map<DepID, PackageReportData>()
 const startCalls: SecurityArchiveRefreshOptions[] = []
 const stderr: string[] = []
+let startError: unknown = undefined
 
 const archive = {
   get: (id: DepID) => reports.get(baseDepID(id)),
@@ -60,6 +61,8 @@ const Command = await t.mockImport<
     SecurityArchive: {
       async start(options: SecurityArchiveRefreshOptions) {
         startCalls.push(options)
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- a rejection that is not an Error is part of the test
+        if (startError !== undefined) throw startError
         return archive
       },
     },
@@ -271,6 +274,25 @@ t.test('audits the installed graph', async t => {
     await run({ dir, values: { loglevel: 'verbose' } })
     t.strictSame(stderr, [
       'clean@1.0.0: unrecognized severity "severe" on a cve alert, using high',
+    ])
+  })
+
+  t.test('security data that cannot be fetched', async t => {
+    stderr.length = 0
+    for (const failure of [
+      new Error('Failed to fetch security data'),
+      'boom',
+    ]) {
+      startError = failure
+      const { result, exitCode } = await run({ dir })
+      t.equal(exitCode, 1, 'the audit is incomplete')
+      t.strictSame(result.noData, ['clean@1.0.0', 'unknown@1.0.0'])
+      t.equal(result.scannedCount, 0)
+    }
+    startError = undefined
+    t.strictSame(stderr, [
+      'Warning: could not fetch security data: Failed to fetch security data',
+      'Warning: could not fetch security data: boom',
     ])
   })
 })

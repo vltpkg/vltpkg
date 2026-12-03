@@ -43,7 +43,7 @@ Every finding is printed. The command exits with 1 when a finding is at or above
     audit-level
       The lowest severity that makes the command exit with 1. Defaults to \`low\`.
       It does not filter the report. \`medium\` is the same as \`moderate\`, \`info\`
-      the same as \`low\`, and \`none\` never fails on findings.
+      the same as \`low\`, and \`none\` always exits with 0.
 
       ​--audit-level=[info | low | moderate | high | critical | none]
 

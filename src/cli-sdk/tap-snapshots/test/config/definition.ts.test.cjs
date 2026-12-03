@@ -126,7 +126,7 @@ Object {
     "type": "string",
   },
   "audit-level": Object {
-    "description": "The lowest severity of finding that makes \`vlt audit\` exit with 1. It does not filter the report. \`medium\` is the same as \`moderate\`, \`info\` the same as \`low\`, and \`none\` never fails on findings. Defaults to \`low\`.",
+    "description": "The lowest severity of finding that makes \`vlt audit\` exit with 1. It does not filter the report. \`medium\` is the same as \`moderate\`, \`info\` the same as \`low\`, and \`none\` always exits with 0. Defaults to \`low\`.",
     "hint": "level",
     "type": "string",
     "validOptions": Array [
