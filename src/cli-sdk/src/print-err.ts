@@ -107,7 +107,8 @@ export const printErr = (
   }
 
   const err = parseError(e)
-  const knownError = printCode(err, usage, stderr, format)
+  const knownError = printCode(err, format)
+  if (knownError) printKnown(knownError, usage, stderr)
   const limit = mirrorLimitAdvice(e)
   if (limit) stderr(`⚠️ ${limit}`)
   const fileWritten =
@@ -142,23 +143,70 @@ export const printErr = (
   }
 }
 
-const printCode = (
-  err: ParsedError | null,
+type Field = [label: string, value: string]
+
+/** a failed child process: its lines, its output, how it exited */
+type ChildError = {
+  fields: Field[]
+  output?: { stderr: string; stdout: string }
+  exit: Field[]
+}
+
+/** what printCode found in an error it knows, printed by printKnown */
+type KnownError = {
+  /** print the command's usage before the title */
+  usage?: boolean
+  title: Field
+  /** printed indented under the title */
+  fields: Field[]
+  child?: ChildError
+  bug?: boolean
+  file?: boolean
+}
+
+const fieldLine = ([label, value]: Field) => `${label}: ${value}`
+
+const printKnown = (
+  known: KnownError,
   usage: CommandUsage,
   stderr: (...a: string[]) => void,
+) => {
+  if (known.usage) stderr(usage().usage())
+  stderr(fieldLine(known.title))
+  for (const field of known.fields) stderr(indent(fieldLine(field)))
+  if (!known.child) return
+  const { fields, output, exit } = known.child
+  for (const field of fields) stderr(fieldLine(field))
+  if (output) {
+    stderr('')
+    if (output.stderr) stderr(output.stderr)
+    if (output.stdout) stderr(output.stdout)
+    stderr('')
+  }
+  for (const field of exit) stderr(fieldLine(field))
+}
+
+const printCode = (
+  err: ParsedError | null,
   format: Formatter,
-): void | { bug?: boolean; file?: boolean } => {
+): KnownError | undefined => {
   if (!err) return
 
+  const fields: Field[] = []
   switch (err.cause?.code) {
     case 'GRAPHRUN_TRAVERSAL': {
       if (!isGraphRunError<Node>(err)) break
       const { node, path, cause } = err.cause
-      stderr(
-        `Graph traversal failure at: ${splitDepID(node.id).join(' ')}`,
-      )
       if (Array.isArray(path) && path.length) {
-        stderr(indent(`Path: ${path.map(n => n.id).join(',')}`))
+        fields.push(['Path', path.map(n => n.id).join(',')])
+      }
+      const known: KnownError = {
+        title: [
+          'Graph traversal failure at',
+          splitDepID(node.id).join(' '),
+        ],
+        fields,
+        file: true,
       }
       if (
         isErrorWithCause(cause) &&
@@ -179,141 +227,148 @@ const printCode = (
           status,
           signal,
         } = cause.cause
-        stderr(`Command: ${command}`)
+        const child: ChildError = {
+          fields: [['Command', `${command}`]],
+          exit: [],
+        }
         if (args && Array.isArray(args) && args.length) {
-          stderr(
-            `Args: ${args.map(a => JSON.stringify(a)).join(', ')}`,
-          )
+          child.fields.push([
+            'Args',
+            args.map(a => JSON.stringify(a)).join(', '),
+          ])
         }
-        stderr(`Cwd: ${cwd}`)
-
+        child.fields.push(['Cwd', `${cwd}`])
         if (cmdStderr || cmdStdout) {
-          stderr('')
-          if (isNonEmptyString(cmdStderr)) {
-            stderr(cmdStderr)
+          child.output = {
+            stderr: isNonEmptyString(cmdStderr) ? cmdStderr : '',
+            stdout: isNonEmptyString(cmdStdout) ? cmdStdout : '',
           }
-          if (isNonEmptyString(cmdStdout)) {
-            stderr(cmdStdout)
-          }
-          stderr('')
         }
-
-        if (signal !== null) stderr(`Signal: ${format(signal)}`)
-        if (status !== null) stderr(`Status: ${format(status)}`)
+        if (signal !== null) {
+          child.exit.push(['Signal', format(signal)])
+        }
+        if (status !== null) {
+          child.exit.push(['Status', format(status)])
+        }
+        known.child = child
       }
-      return { file: true }
+      return known
     }
 
     case 'EUSAGE': {
       const { found, validOptions } = err.cause
-      stderr(usage().usage())
-      stderr(`Usage Error: ${err.message}`)
       if (found) {
-        stderr(indent(`Found: ${format(found)}`))
+        fields.push(['Found', format(found)])
       }
       if (validOptions) {
-        stderr(
-          indent(
-            `Valid options: ${formatArray(validOptions, format)}`,
-          ),
-        )
+        fields.push([
+          'Valid options',
+          formatArray(validOptions, format),
+        ])
       }
-      return {}
+      return {
+        usage: true,
+        title: ['Usage Error', err.message],
+        fields,
+      }
     }
 
     case 'ERESOLVE': {
       const { url, from, response, spec } = err.cause
-      stderr(`Resolve Error: ${err.message}`)
       if (url) {
-        stderr(indent(`While fetching: ${formatURL(url, format)}`))
+        fields.push(['While fetching', formatURL(url, format)])
       }
       if (spec) {
-        stderr(indent(`To satisfy: ${formatToString(spec, format)}`))
+        fields.push(['To satisfy', formatToString(spec, format)])
       }
       if (from) {
-        stderr(indent(`From: ${format(from)}`))
+        fields.push(['From', format(from)])
       }
       // the full response is in the error log; here only the status
       const status = (
         response as { statusCode?: unknown } | undefined
       )?.statusCode
       if (status) {
-        stderr(indent(`Status: ${format(status)}`))
+        fields.push(['Status', format(status)])
       }
-      return { file: true }
+      return {
+        title: ['Resolve Error', err.message],
+        fields,
+        file: true,
+      }
     }
 
     case 'ENEEDAUTH': {
       const { url, method, status } = err.cause
-      stderr(`Authentication Error: ${err.message}`)
       if (url) {
-        stderr(indent(`URL: ${formatURL(url, format)}`))
+        fields.push(['URL', formatURL(url, format)])
       }
       if (method) {
-        stderr(indent(`Method: ${format(method)}`))
+        fields.push(['Method', format(method)])
       }
       // a 401 and a 403 mean very different things to a user
       if (status) {
-        stderr(indent(`Status: ${format(status)}`))
+        fields.push(['Status', format(status)])
       }
-      return {}
+      return { title: ['Authentication Error', err.message], fields }
     }
 
     case 'EREQUEST': {
       const { url, method, status } = err.cause
       const { code, syscall } = err.cause.cause ?? {}
-      stderr(`Request Error: ${err.message}`)
       if (code) {
-        stderr(indent(`Code: ${format(code)}`))
+        fields.push(['Code', format(code)])
       }
       if (syscall) {
-        stderr(indent(`Syscall: ${format(syscall)}`))
+        fields.push(['Syscall', format(syscall)])
       }
       if (url) {
-        stderr(indent(`URL: ${formatURL(url, format)}`))
+        fields.push(['URL', formatURL(url, format)])
       }
       if (method) {
-        stderr(indent(`Method: ${format(method)}`))
+        fields.push(['Method', format(method)])
       }
       // set whenever the registry actually answered; its absence is
       // what distinguishes a transport failure from a response.
       if (status) {
-        stderr(indent(`Status: ${format(status)}`))
+        fields.push(['Status', format(status)])
       }
-      return { file: true }
+      return {
+        title: ['Request Error', err.message],
+        fields,
+        file: true,
+      }
     }
 
     case 'EQUERY': {
       const { found, wanted, validOptions } = err.cause
-      stderr(`Query Error: ${err.message}`)
       if (found) {
-        stderr(indent(`Found: ${format(found)}`))
+        fields.push(['Found', format(found)])
       }
       if (wanted) {
-        stderr(indent(`Did you mean: ${format(wanted)}`))
+        fields.push(['Did you mean', format(wanted)])
       }
       if (validOptions) {
-        stderr(indent(`Valid Options: ${format(validOptions)}`))
+        fields.push(['Valid Options', format(validOptions)])
       }
-      return {}
+      return { title: ['Query Error', err.message], fields }
     }
 
     case 'ECONFIG': {
       const { found, wanted, validOptions, from } = err.cause
-      stderr(`Config Error: ${err.message}`)
       if (from) {
-        stderr(indent(`From: ${format(from)}`))
+        fields.push(['From', format(from)])
       }
       if (found) {
-        stderr(indent(`Found: ${format(found)}`))
+        fields.push(['Found', format(found)])
       }
       if (wanted) {
-        stderr(indent(`Wanted: ${format(wanted)}`))
+        fields.push(['Wanted', format(wanted)])
       }
       if (validOptions) {
-        stderr(indent(`Valid Options: ${format(validOptions)}`))
+        fields.push(['Valid Options', format(validOptions)])
       }
-      return {}
+      return { title: ['Config Error', err.message], fields }
     }
   }
 }
