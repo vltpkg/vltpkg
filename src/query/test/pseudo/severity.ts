@@ -483,4 +483,20 @@ t.test('grades from the alert severity field', async t => {
       )
     },
   )
+
+  await t.test('an empty level selects nothing', async t => {
+    const alerts = {
+      'e@1.0.0': [
+        { type: 'networkAccess', category: 'supplyChainRisk' },
+      ],
+      'f@1.0.0': [{ type: 'criticalCVE', severity: 'critical' }],
+    }
+    for (const query of [':severity("")', ':severity(">")']) {
+      t.strictSame(
+        names(await severity(getState(query, alerts))),
+        [],
+        query,
+      )
+    }
+  })
 })

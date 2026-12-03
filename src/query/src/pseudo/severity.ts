@@ -147,6 +147,14 @@ export const severity = async (state: ParserState) => {
   }
 
   const { kind, comparator } = internals
+  // the level to compare against: none for an empty argument
+  // (`:severity("")`, `:severity(">")`), which matches nothing
+  const kindLevel = kindLevelMap.get(kind)
+  if (kindLevel === undefined) {
+    for (const node of state.partial.nodes) removeNode(state, node)
+    removeDanglingEdges(state)
+    return state
+  }
 
   for (const node of state.partial.nodes) {
     const report = state.securityArchive.get(node.id)
@@ -162,14 +170,6 @@ export const severity = async (state: ParserState) => {
 
     if (report) {
       if (comparator) {
-        // retrieve the value to compare against
-        const kindLevel = kindLevelMap.get(kind)
-        // the kindLevel value has already been validated at this point
-        // and thus can never return an undefined value but ts doesn't
-        // know about that, so we have the extra check here
-        /* c8 ignore next - impossible */
-        if (kindLevel == null) break
-
         // Check each alert to find any that match our comparison criteria
         for (const alert of report.alerts) {
           const currentAlertLevel = severityLevel(alert)
@@ -203,7 +203,6 @@ export const severity = async (state: ParserState) => {
       } else {
         // Exact match on the requested level, again from each alert's
         // own severity rather than a single type name per level.
-        const kindLevel = kindLevelMap.get(kind)
         exclude = !report.alerts.some(
           alert => severityLevel(alert) === kindLevel,
         )
