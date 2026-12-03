@@ -1129,7 +1129,7 @@ t.test(
       lockOnly.calls.sort(),
       [
         'cfoo@custom:foo@1.0.0',
-        'foo@1.0.0',
+        'foo@npm:foo@1.0.0',
         'newpkg@^1.0.0',
         'react@18.0.0',
         'ui@1.0.0',
@@ -2845,6 +2845,12 @@ t.test('canonicalization only runs after a write', async t => {
           key: 'npm',
           from: 'https://registry.npmjs.org/',
           to: 'https://registry.example.com/',
+        },
+        // `registry` no longer equals the npm alias URL
+        {
+          section: 'registry',
+          from: undefined,
+          to: 'https://registry.npmjs.org/',
         },
       ],
       'only the used alias differs',

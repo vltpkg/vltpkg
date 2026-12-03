@@ -1,6 +1,7 @@
 import { splitDepID } from '@vltpkg/dep-id/browser'
 import type { DepID } from '@vltpkg/dep-id'
 import {
+  defaultRegistries,
   defaultRegistryName,
   defaultScopeRegistries,
 } from '@vltpkg/spec'
@@ -126,6 +127,23 @@ export const usedRegistries = (
         aliases.has(alias),
     ),
   )
+
+/**
+ * The `registry` a lockfile records: none when it is the URL of the
+ * default registry alias, which is what `registry` defaults to.
+ */
+export const lockfileRegistry = ({
+  registry,
+  registries,
+  'default-registry-alias': alias = defaultRegistryName,
+}: SpecOptions): string | undefined =>
+  (
+    registry ===
+    (registries?.[alias] ??
+      (defaultRegistries as Record<string, string>)[alias])
+  ) ?
+    undefined
+  : registry
 
 export const getFlagNumFromNode = (node: {
   optional?: boolean
