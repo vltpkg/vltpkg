@@ -2,8 +2,20 @@ import * as dotProp from '@vltpkg/dot-prop'
 import { error } from '@vltpkg/error-cause'
 import { PackageInfoClient } from '@vltpkg/package-info'
 import { SecurityArchive } from '@vltpkg/security-archive'
+import { parse } from '@vltpkg/semver'
 import { Spec } from '@vltpkg/spec'
 import { commandUsage } from '../config/usage.ts'
+import {
+  code,
+  compare,
+  doc,
+  kv,
+  mdValue,
+  pkgId,
+  text,
+  truncated,
+  val,
+} from '../markdown.ts'
 import { createStubNode } from '../stub-node.ts'
 import type { Manifest, Packument } from '@vltpkg/types'
 import type {
@@ -265,6 +277,344 @@ const formatHuman = (result: ViewResult): string => {
   return lines.join('\n')
 }
 
+const MAX_LIST = 10
+const MAX_DEPS = 30
+const MAX_OPTIONAL_DEPS = 5
+const MAX_VERSIONS = 1000
+const MAX_VERSIONS_CHARS = 12_000
+
+// a package name and a version that can go in a suggested command
+const PACKAGE_NAME =
+  /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/i
+const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/
+
+const SEVERITIES: PackageAlert['severity'][] = [
+  'low',
+  'medium',
+  'high',
+  'critical',
+]
+
+const safeName = (name: string): string =>
+  PACKAGE_NAME.test(name) ? name : '<pkg>'
+
+/**
+ * The package in a suggested `vlt view` command: `.` for the local
+ * private package, `<pkg>` when the name can't be used, else the name
+ * and the version.
+ */
+const fieldSpec = ({ packument, manifest }: ViewResult): string => {
+  if (manifest.private) {
+    return Object.keys(packument.versions).length ? '<pkg>' : '.'
+  }
+  const name = manifest.name ?? packument.name
+  if (!PACKAGE_NAME.test(name)) return '<pkg>'
+  const { version } = manifest
+  return version && VERSION.test(version) ?
+      `${name}@${version}`
+    : name
+}
+
+/** the version numbers that are plain semver, newest first */
+const sortVersions = (all: string[]) => {
+  const parsed = all
+    .flatMap(raw => {
+      const version = VERSION.test(raw) ? parse(raw) : undefined
+      return version ? [{ raw, version }] : []
+    })
+    .sort(
+      (a, b) => b.version.compare(a.version) || compare(a.raw, b.raw),
+    )
+  return {
+    stable: parsed.filter(p => !p.version.prerelease?.length),
+    prerelease: parsed.filter(p => p.version.prerelease?.length),
+  }
+}
+
+const sortedEntries = (record?: Record<string, string>) =>
+  Object.entries(record ?? {}).sort(([a], [b]) => compare(a, b))
+
+const asList = (v: string | string[] | undefined): string[] =>
+  !v ? []
+  : Array.isArray(v) ? v
+  : [v]
+
+/** `items` cut to `max`, the cut announced as `unit` of `field` */
+type ListFn = (
+  items: string[],
+  max: number,
+  unit: string,
+  field?: string,
+) => string
+
+/**
+ * The full markdown view: `name@version`, then one `key: value` line
+ * per fact. A list over its cap is cut, and the cut is announced under
+ * the first line with the command that prints the whole field.
+ */
+const formatMarkdown = (result: ViewResult): string | undefined => {
+  const { packument, manifest, security } = result
+  const name = manifest.name ?? packument.name
+  const { version } = manifest
+  const spec = fieldSpec(result)
+  const cuts: string[] = []
+  const list: ListFn = (items, max, unit, field = unit) => {
+    if (items.length <= max) return items.join(', ')
+    const cmd = code(`vlt view ${spec} ${field}`)
+    cuts.push(
+      truncated(max, items.length, unit, `${cmd} prints the field`),
+    )
+    return `${items.slice(0, max).join(', ')} (+${items.length - max} more)`
+  }
+  const pairs = (
+    record: Record<string, string> | undefined,
+    sep = ' ',
+  ) => sortedEntries(record).map(([k, v]) => val(`${k}${sep}${v}`))
+  const deps = (field: string, record?: Record<string, string>) =>
+    list(pairs(record, '@'), MAX_DEPS, field)
+
+  // a published manifest repeats its optional dependencies under
+  // `dependencies`: they are listed once, as optional
+  const optional = manifest.optionalDependencies ?? {}
+  const required = Object.fromEntries(
+    Object.entries(manifest.dependencies ?? {}).filter(
+      ([dep]) => !Object.hasOwn(optional, dep),
+    ),
+  )
+  const tags = sortedEntries(packument['dist-tags']).sort(
+    ([a], [b]) => Number(b === 'latest') - Number(a === 'latest'),
+  )
+  const time = version ? packument.time?.[version] : undefined
+  const { bin, repository, author } = manifest
+  const bins =
+    typeof bin === 'string' ?
+      [name.replace(/^@[^/]*\//, '')]
+    : Object.keys(bin ?? {}).sort(compare)
+
+  const facts = kv([
+    ['license', manifest.license && val(manifest.license)],
+    [
+      'published',
+      time && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(time) ?
+        time.slice(0, 10)
+      : undefined,
+    ],
+    ['deprecated', manifest.deprecated && val(manifest.deprecated)],
+    [
+      'description',
+      manifest.description && val(manifest.description),
+    ],
+    [
+      'dist-tags',
+      list(
+        tags.map(([tag, v]) => val(`${tag} ${v}`)),
+        MAX_LIST,
+        'dist-tags',
+      ),
+    ],
+    ['engines', list(pairs(manifest.engines), MAX_LIST, 'engines')],
+    [
+      'versions',
+      versionsSummary(Object.keys(packument.versions), list),
+    ],
+    ['security', security && scoreSummary(security)],
+    ['alerts', security && alertsSummary(security.alerts, list)],
+    // the long lists come after the security lines, so a cut to the
+    // document's size never drops them
+    [
+      'bin',
+      list(
+        bins.map(b => val(b)),
+        MAX_LIST,
+        'bin',
+      ),
+    ],
+    ['dependencies', deps('dependencies', required)],
+    [
+      'peerDependencies',
+      deps('peerDependencies', manifest.peerDependencies),
+    ],
+    [
+      'optionalDependencies',
+      list(
+        pairs(optional, '@'),
+        MAX_OPTIONAL_DEPS,
+        'optionalDependencies',
+      ),
+    ],
+    ['homepage', manifest.homepage && val(manifest.homepage)],
+    [
+      'repository',
+      repository &&
+        val(
+          typeof repository === 'string' ? repository : (
+            repository.url
+          ),
+        ),
+    ],
+    [
+      'author',
+      author &&
+        val(typeof author === 'string' ? author : author.name),
+    ],
+    [
+      'keywords',
+      list(
+        asList(manifest.keywords).map(k => val(k)),
+        MAX_LIST,
+        'keywords',
+      ),
+    ],
+  ])
+  return doc([val(pkgId(name, version)), ...cuts].join('\n'), facts)
+}
+
+/** `3027 (143 stable); newest per major: 19.3.1, 18.3.1, ...` */
+const versionsSummary = (
+  all: string[],
+  list: ListFn,
+): string | undefined => {
+  if (!all.length) return undefined
+  const { stable } = sortVersions(all)
+  const newest = new Map<number, string>()
+  for (const { raw, version } of stable) {
+    if (!newest.has(version.major)) newest.set(version.major, raw)
+  }
+  const majors = list(
+    [...newest.values()],
+    MAX_LIST,
+    'major versions',
+    'versions',
+  )
+  return `${all.length} (${stable.length} stable)${
+    majors ? `; newest per major: ${majors}` : ''
+  }`
+}
+
+/** `96/100 (license 100, maintenance 97, ...)` */
+const scoreSummary = ({ score }: PackageReportData): string => {
+  const pct = (n: number) => Math.round(n * 100)
+  return `${pct(score.overall)}/100 (license ${pct(score.license)}, maintenance ${pct(score.maintenance)}, quality ${pct(score.quality)}, supply chain ${pct(score.supplyChain)}, vulnerability ${pct(score.vulnerability)})`
+}
+
+/**
+ * The alerts grouped by type, each with its count and its highest
+ * severity, the most severe types first: `2 envVars (low), ...`
+ */
+const alertsSummary = (
+  alerts: PackageAlert[],
+  list: ListFn,
+): string => {
+  if (!alerts.length) return 'none'
+  const groups = new Map<
+    string,
+    { count: number; severity: PackageAlert['severity'] }
+  >()
+  for (const { type, severity } of alerts) {
+    const group = groups.get(type)
+    if (!group) {
+      groups.set(type, { count: 1, severity })
+    } else {
+      group.count++
+      if (
+        SEVERITIES.indexOf(severity) >
+        SEVERITIES.indexOf(group.severity)
+      ) {
+        group.severity = severity
+      }
+    }
+  }
+  const sorted = [...groups].sort(
+    ([a, x], [b, y]) =>
+      SEVERITIES.indexOf(y.severity) -
+        SEVERITIES.indexOf(x.severity) || compare(a, b),
+  )
+  return list(
+    sorted.map(
+      ([type, { count, severity }]) =>
+        `${count} ${val(type)} (${val(severity)})`,
+    ),
+    MAX_LIST,
+    'alert types',
+    'security.alerts',
+  )
+}
+
+/**
+ * `vlt view <pkg> versions`: the version numbers rather than every
+ * manifest. Stable versions are listed newest first, one line per
+ * major, and prereleases are counted, unless there are only
+ * prereleases.
+ */
+const markdownVersions = (
+  name: string,
+  all: string[],
+): string | undefined => {
+  const { stable, prerelease } = sortVersions(all)
+  const invalid = all.length - stable.length - prerelease.length
+  const listed = stable.length ? stable : prerelease
+  const shown: typeof listed = []
+  let chars = 0
+  for (const v of listed) {
+    chars += v.raw.length + 2
+    if (shown.length === MAX_VERSIONS || chars > MAX_VERSIONS_CHARS) {
+      break
+    }
+    shown.push(v)
+  }
+  const note = (n: number, isListed: boolean) =>
+    !n ? ''
+    : isListed ? ' (listed, newest first, a line per major)'
+    : ' (not listed)'
+  const summary = [
+    `${val(name)}: ${all.length} version${all.length === 1 ? '' : 's'}`,
+    `${stable.length} stable${note(stable.length, true)}`,
+    `${prerelease.length} prerelease${note(prerelease.length, !stable.length)}`,
+    ...(invalid ? [`${invalid} not semver (not listed)`] : []),
+  ].join(', ')
+  const oldest = shown.at(-1)
+  const cut =
+    oldest && shown.length < listed.length ?
+      truncated(
+        shown.length,
+        listed.length,
+        `${stable.length ? 'stable' : 'prerelease'} versions`,
+        `${code(`vlt view '${safeName(name)}@<${oldest.raw}' version`)} picks a version older than the last one listed`,
+      )
+    : undefined
+  const majors = new Map<number, string[]>()
+  for (const { raw, version } of shown) {
+    majors.set(version.major, [
+      ...(majors.get(version.major) ?? []),
+      raw,
+    ])
+  }
+  return doc(
+    [summary, cut].filter(Boolean).join('\n'),
+    [...majors.values()].map(line => line.join(', ')).join('\n'),
+  )
+}
+
+/**
+ * The markdown view of one field: `versions` and `readme` have their
+ * own form, any other value is printed by the generic renderer, and a
+ * missing field prints nothing.
+ */
+const formatMarkdownField = ({
+  fieldPath,
+  fieldValue,
+  packument,
+}: ViewResult): string | undefined =>
+  (
+    fieldPath === 'versions' &&
+    !!fieldValue &&
+    typeof fieldValue === 'object'
+  ) ?
+    markdownVersions(packument.name, Object.keys(fieldValue))
+  : fieldPath === 'readme' && typeof fieldValue === 'string' ?
+    text(fieldValue, 'markdown')
+  : mdValue(fieldValue)
+
 export const views = {
   human: (result: ViewResult, _options: ViewOptions, _conf) => {
     // Field access mode: just return the value
@@ -295,6 +645,11 @@ export const views = {
       ...(result.security ? { security: result.security } : {}),
     }
   },
+  // the facts a version is picked by; package text prints as plain data
+  markdown: (result: ViewResult, _options: ViewOptions, _conf) =>
+    result.fieldPath === undefined ?
+      formatMarkdown(result)
+    : formatMarkdownField(result),
 } as const satisfies Views<ViewResult>
 
 /**
