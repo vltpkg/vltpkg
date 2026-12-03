@@ -56,6 +56,7 @@ Unknown option '--unknown'. To specify a positional argument starting with a '-'
     --allow-stage-publish
     --allow-staged-publish
     --arch=<arch>
+    --audit
     --bail
     --before=<date>
     --brotli-tarballs
@@ -152,6 +153,7 @@ Unknown config option: asdf
     allow-stage-publish
     allow-staged-publish
     arch
+    audit
     bail
     before
     brotli-tarballs

@@ -84,7 +84,8 @@ A map of the CLI, one line per command. For anything deeper, defer to
   `vlt-lock.json`: `HEAD` against the working tree by default; a side
   is a git revision, `:0`-`:3` (index stage), `<a>..<b>`/`<a>...<b>`,
   or a file written as a path (`./old.json`). Pass `--view=human` for
-  text; `--exit-code` exits 1 when they differ, 2 when it failed.
+  text; `--exit-code` exits 1 when they differ, 2 when it failed;
+  `--audit` looks up advisories for the packages it brings in.
 - `node_modules` is laid out by vlt: `vlt query` and `vlt ls` need a
   project installed by vlt (run `vlt install` first in a project
   installed by another client). Docs:

@@ -125,6 +125,10 @@ Object {
     "description": "CPU architecture to use as the selector when choosing packages based on their \`cpu\` value.",
     "type": "string",
   },
+  "audit": Object {
+    "description": "With \`vlt diff lockfile\`: look up advisories for the packages the diff introduces and the versions they replace. Only counts when given on the command line.",
+    "type": "boolean",
+  },
   "bail": Object {
     "description": "When running scripts across multiple workspaces, stop on the first failure.",
     "short": "b",
@@ -809,6 +813,7 @@ Array [
   "--allow-stage-publish",
   "--allow-staged-publish",
   "--arch=<arch>",
+  "--audit",
   "--bail",
   "--before=<date>",
   "--brotli-tarballs",
@@ -902,6 +907,7 @@ Array [
   "allow-stage-publish",
   "allow-staged-publish",
   "arch",
+  "audit",
   "bail",
   "before",
   "brotli-tarballs",

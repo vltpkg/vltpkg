@@ -5,6 +5,29 @@
  * Make sure to inspect the output below.  Do not ignore changes!
  */
 'use strict'
+exports[`test/commands/diff/text.ts > TAP > advisories a version brings in > must match snapshot 1`] = `
+vlt-lock.json  ./before.json → ./after.json
+changed 2 packages
+2 → 2 lockfile entries, 1 workspace
+
+Check first
+    unclassified lockfile extra  (none) → 1
+    debug 4.3.7  8 advisories that 4.3.4 does not have: critical malware; high CVE-1, CVE-5; medium GHSA-1; low CVE-2; awful CVE-4; grave CVE-3; obfuscatedFile
+    ev\\u{1b}[2Jil 1.0.0  1 advisory comes with it: high\\u{7} CVE-\\u{202e}6
+    ms 2.1.3  1 advisory that 2.1.2 does not have: high CVE-7
+    new 1.0.0  2 advisories come with it: low CVE-8, CVE-9
+    one 1.0.0  1 advisory comes with it: medium malware\\u{0}
+
+Direct dependencies
+    debug 4.3.4 → 4.3.7  patch, prod, spec 4.3.4 → 4.3.7  root
+
+Transitive
+    ms 2.1.2 → 2.1.3  patch  via debug  root
+
+Also
+    advisories: 6 packages checked, 13 introduced on 5 packages
+`
+
 exports[`test/commands/diff/text.ts > TAP > fixtures > a first lockfile 1`] = `
 vlt-lock.json  /dev/null (no lockfile) → ./first-lockfile.json
 added 6 packages
