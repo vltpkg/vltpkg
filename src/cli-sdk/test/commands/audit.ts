@@ -51,6 +51,8 @@ let modifiers:
   Pick<Graph.GraphModifier, 'targetsImporterEdge'> | undefined
 const stderr: string[] = []
 let startError: unknown = undefined
+// load the graph from the project directory, as the command does
+let realLoad = false
 
 const archive = {
   get: (id: DepID) => reports.get(baseDepID(id)),
@@ -68,7 +70,7 @@ const Command = await t.mockImport<
     actual: {
       load: (options: Graph.ActualLoadOptions) => {
         loadCalls.push(options)
-        return graph
+        return realLoad ? Graph.actual.load(options) : graph
       },
     },
   }),
@@ -308,6 +310,54 @@ t.test('refuses an install another client changed', async t => {
   modifiers = { targetsImporterEdge: () => true }
   await t.resolves(run({ dir }))
   modifiers = undefined
+})
+
+t.test('refuses a dependency missing from node_modules', async t => {
+  reset()
+  // no hidden lockfile: the graph is read from node_modules, where a
+  // declared dependency that is not there loads as an edge to nothing
+  const declares = (manifest: Record<string, unknown>) =>
+    installed(t, {
+      'package.json': JSON.stringify({
+        ...mainManifest,
+        ...manifest,
+      }),
+    })
+  realLoad = true
+  t.teardown(() => {
+    realLoad = false
+  })
+  t.equal(
+    (
+      await run({
+        dir: declares({
+          optionalDependencies: { fsevents: '^2.0.0' },
+        }),
+        link: false,
+      })
+    ).exitCode,
+    0,
+    'an optional dependency may be left out',
+  )
+  await t.rejects(
+    run({
+      dir: declares({ dependencies: { ms: '^2.1.3' } }),
+      link: false,
+    }),
+    {
+      message:
+        'package.json does not match the installed dependencies: ms@^2.1.3 is not installed\n\n  run `vlt install` before running `vlt audit`',
+      cause: { code: 'EQUERY' },
+    },
+  )
+  await t.rejects(
+    run({
+      dir: declares({ devDependencies: { tap: '^21.0.0' } }),
+      link: false,
+    }),
+    { message: /: tap@\^21\.0\.0 is not installed/ },
+    'a dev dependency too',
+  )
 })
 
 t.test('refuses a workspace another client changed', async t => {

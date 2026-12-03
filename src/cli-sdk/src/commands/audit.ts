@@ -202,12 +202,11 @@ const identity = (path: string): string | undefined => {
  * that would report on packages that are no longer there.
  *
  * Every audited importer's package.json must declare its dependencies
- * as the graph has them (an optional or peer dependency may be left
- * out), and each of its `node_modules/<name>` entries must still lead
- * to the package the graph placed, the same file (peer dependencies
- * aside), which
- * catches an `npm install` from a lockfile that leaves package.json as
- * it was.
+ * as the graph has them, each one installed (an optional or peer
+ * dependency may be left out), and each of its `node_modules/<name>`
+ * entries must still lead to the package the graph placed, the same
+ * file (peer dependencies aside), which catches an `npm install` from
+ * a lockfile that leaves package.json as it was.
  */
 const assertInstalledAsDeclared = (
   conf: LoadedConfig,
@@ -229,10 +228,14 @@ const assertInstalledAsDeclared = (
       // a modifier sets the spec of an edge it governs
       if (modifiers?.targetsImporterEdge(importer, spec)) continue
       const edge = importer.edgesOut.get(name)
+      // without a hidden lockfile, a dependency missing from
+      // node_modules loads as an edge that leads nowhere
+      const optional = type !== 'prod' && type !== 'dev'
       if (
         edge ?
-          edge.spec.toString() === spec.toString()
-        : type !== 'prod' && type !== 'dev'
+          edge.spec.toString() === spec.toString() &&
+          (!!edge.to || optional)
+        : optional
       ) {
         continue
       }
