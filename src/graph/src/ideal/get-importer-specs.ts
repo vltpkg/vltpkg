@@ -162,6 +162,8 @@ export const getImporterSpecs = (
       continue
     // link: targets are not managed, their manifest is not followed
     if (node.isLinkTarget()) continue
+    // a tarball is extracted into the store, its manifest is not followed
+    if (node.inVltStore()) continue
 
     // check if this is a file type dependency that is a directory
     const nodePath = options.scurry.cwd.resolve(node.location)
