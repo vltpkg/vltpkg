@@ -15,20 +15,19 @@ const defaultMaxVisits = 1000
 
 /**
  * Default ceiling on nodes visited by {@link countDependencyPaths}.
- * Higher than {@link defaultMaxVisits} because counting builds no
+ * Higher than `defaultMaxVisits` because counting builds no
  * strings, so the per-visit cost is a set insert and a decrement.
  */
 const defaultMaxCountVisits = 50_000
 
 export type DependencyPathsOptions = {
   /**
-   * Stop after collecting this many paths. Defaults to
-   * {@link defaultMaxPaths}.
+   * Stop after collecting this many paths. Defaults to 5.
    */
   maxPaths?: number
   /**
    * Stop after visiting this many nodes, whether or not any path was
-   * found. Defaults to {@link defaultMaxVisits}.
+   * found. Defaults to 1000.
    */
   maxVisits?: number
 }
