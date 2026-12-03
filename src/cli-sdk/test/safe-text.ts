@@ -66,4 +66,12 @@ t.test('safeUrl', async t => {
     'https://example.com/a[2Kbc',
     'control bytes are removed before parsing',
   )
+  const prefix = 'https://github.com/advisories/'
+  const longest = prefix + 'a'.repeat(2048 - prefix.length)
+  t.equal(safeUrl(longest), longest, 'a 2,048 character url is kept')
+  t.equal(
+    safeUrl(`${longest}b`),
+    undefined,
+    'a longer one is refused, not cut into another address',
+  )
 })

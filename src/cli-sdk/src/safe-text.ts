@@ -66,6 +66,9 @@ export const safeText = (
     : capped
 }
 
+/** The longest URL {@link safeUrl} accepts. */
+const maxUrlLength = 2048
+
 /**
  * A URL safe to put behind a terminal hyperlink, or undefined.
  *
@@ -75,8 +78,11 @@ export const safeText = (
  * a click that does something the reader cannot see beforehand.
  */
 export const safeUrl = (value: unknown): string | undefined => {
-  if (typeof value !== 'string') return undefined
-  const cleaned = safeText(value, 2048)
+  // too long to keep whole: cutting it would make another address
+  if (typeof value !== 'string' || value.length > maxUrlLength) {
+    return undefined
+  }
+  const cleaned = safeText(value, maxUrlLength)
   let parsed: URL
   try {
     parsed = new URL(cleaned)
