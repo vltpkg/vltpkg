@@ -3,6 +3,8 @@
  * loader and the security archive are stubbed. Each scenario is one
  * package with the given alerts, audited at every level.
  */
+import { mkdirSync, rmSync, symlinkSync } from 'node:fs'
+import { resolve } from 'node:path'
 import t from 'tap'
 import { baseDepID } from '@vltpkg/dep-id'
 import * as Graph from '@vltpkg/graph'
@@ -56,6 +58,18 @@ const Command = await t.mockImport<
   },
 })
 
+/** Lay out the `node_modules` links vlt would make for the root. */
+const linkInstall = (g: Graph.Graph) => {
+  for (const { name, to } of g.mainImporter.edgesOut.values()) {
+    if (!to) continue
+    const target = resolve(dir, to.location)
+    const link = resolve(dir, 'node_modules', name)
+    mkdirSync(target, { recursive: true })
+    rmSync(link, { force: true })
+    symlinkSync(target, link)
+  }
+}
+
 /** A project with one dependency per entry, each with these alerts. */
 const project = (packages: Record<string, unknown[]>) => {
   graph = new Graph.Graph({
@@ -73,6 +87,7 @@ const project = (packages: Record<string, unknown[]>) => {
     )!
     reports.set(baseDepID(node.id), { score: {}, alerts })
   }
+  linkInstall(graph)
 }
 
 const levels = ['low', 'medium', 'high', 'critical'] as const

@@ -1,4 +1,5 @@
-import { posix } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { posix, resolve } from 'node:path'
 import { baseDepID } from '@vltpkg/dep-id'
 import { error } from '@vltpkg/error-cause'
 import { actual, getDependencies, GraphModifier } from '@vltpkg/graph'
@@ -181,18 +182,38 @@ const fixLookup = (conf: LoadedConfig): FixLookup => {
   }
 }
 
+/** the path, or undefined when it does not resolve */
+const realpath = (path: string): string | undefined => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return undefined
+  }
+}
+
 /**
- * Throws when an audited importer's package.json declares a dependency
- * the installed graph does not have, or under another spec. Another
- * client changed `node_modules` since vlt installed it, and the hidden
- * lockfile still describes what vlt installed: auditing that would
- * report on packages that are no longer there.
+ * Throws when the install another client changed since vlt made it:
+ * the hidden lockfile still describes what vlt installed, and auditing
+ * that would report on packages that are no longer there.
+ *
+ * Every audited importer's package.json must declare its dependencies
+ * as the graph has them (an optional or peer dependency may be left
+ * out), and each of its `node_modules/<name>` entries must still lead
+ * to the package the graph placed (peer dependencies aside), which
+ * catches an `npm install` from a lockfile that leaves package.json as
+ * it was.
  */
 const assertInstalledAsDeclared = (
   conf: LoadedConfig,
   nodes: Iterable<Node>,
   modifiers: GraphModifier | undefined,
 ): void => {
+  const { projectRoot } = conf.options
+  const refuse = (what: string) =>
+    error(
+      `${what}\n\n  run \`vlt install\` before running \`vlt audit\``,
+      { code: 'EQUERY', path: projectRoot },
+    )
   for (const importer of nodes) {
     if (!importer.importer) continue
     for (const [name, { spec, type }] of getDependencies(
@@ -202,7 +223,6 @@ const assertInstalledAsDeclared = (
       // a modifier sets the spec of an edge it governs
       if (modifiers?.targetsImporterEdge(importer, spec)) continue
       const edge = importer.edgesOut.get(name)
-      // an optional or peer dependency may be left out of an install
       if (
         edge ?
           edge.spec.toString() === spec.toString()
@@ -210,10 +230,23 @@ const assertInstalledAsDeclared = (
       ) {
         continue
       }
-      const where = posix.join(importer.location, 'package.json')
-      throw error(
-        `${where} does not match the installed dependencies: ${safeText(String(spec), 128)} is not installed\n\n  run \`vlt install\` before running \`vlt audit\``,
-        { code: 'EQUERY', path: conf.options.projectRoot },
+      throw refuse(
+        `${posix.join(importer.location, 'package.json')} does not match the installed dependencies: ${safeText(String(spec), 128)} is not installed`,
+      )
+    }
+    for (const { name, to, type } of importer.edgesOut.values()) {
+      if (!to || type === 'peer' || type === 'peerOptional') continue
+      const linked = realpath(
+        resolve(projectRoot, importer.location, 'node_modules', name),
+      )
+      if (
+        linked &&
+        linked === realpath(resolve(projectRoot, to.location))
+      ) {
+        continue
+      }
+      throw refuse(
+        `${posix.join(importer.location, 'node_modules', safeText(name, 214))} is not the package vlt installed`,
       )
     }
   }

@@ -1,3 +1,5 @@
+import { mkdirSync, rmSync, symlinkSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import t from 'tap'
 import { baseDepID, joinDepIDTuple, splitDepID } from '@vltpkg/dep-id'
 import * as Graph from '@vltpkg/graph'
@@ -82,6 +84,29 @@ const Command = await t.mockImport<
   },
 })
 
+/**
+ * Lay out the `node_modules` links of the graph's importers, as a vlt
+ * install would: each one leads to the package the graph placed.
+ */
+const linkInstall = (dir: string, g: Graph.Graph) => {
+  for (const importer of g.importers) {
+    for (const { name, to, type } of importer.edgesOut.values()) {
+      if (!to || type === 'peer' || type === 'peerOptional') continue
+      const target = resolve(dir, to.location)
+      const link = resolve(
+        dir,
+        importer.location,
+        'node_modules',
+        name,
+      )
+      mkdirSync(target, { recursive: true })
+      mkdirSync(dirname(link), { recursive: true })
+      rmSync(link, { force: true })
+      symlinkSync(target, link)
+    }
+  }
+}
+
 const newGraph = (projectRoot: string, monorepo?: Monorepo) =>
   new Graph.Graph({
     projectRoot,
@@ -121,6 +146,7 @@ const run = async ({
   monorepo,
   packageInfo,
   options = {},
+  link = true,
 }: {
   dir: string
   values?: Record<string, unknown>
@@ -128,7 +154,9 @@ const run = async ({
   monorepo?: Monorepo
   packageInfo?: { packument: (spec: Spec) => Promise<unknown> }
   options?: Record<string, unknown>
+  link?: boolean
 }) => {
+  if (link) linkInstall(dir, graph)
   const v: Record<string, unknown> = { view: 'json', ...values }
   const conf = {
     options: {
@@ -246,6 +274,29 @@ t.test('refuses an install another client changed', async t => {
     },
   })
   await t.resolves(run({ dir }))
+  // and an installed peer dependency is not looked for in node_modules
+  graph.placePackage(
+    graph.mainImporter,
+    'peer',
+    Spec.parse('react', '^19.0.0', specOptions),
+    { name: 'react', version: '19.0.0' },
+  )
+  await t.resolves(run({ dir, link: false }))
+
+  // npm replaced what vlt linked, package.json unchanged
+  declares({ ms: '^2.1.3' })
+  linkInstall(dir, graph)
+  rmSync(resolve(dir, 'node_modules/ms'))
+  mkdirSync(resolve(dir, 'node_modules/ms'))
+  await t.rejects(run({ dir, link: false }), {
+    message:
+      'node_modules/ms is not the package vlt installed\n\n  run `vlt install` before running `vlt audit`',
+    cause: { code: 'EQUERY', path: dir },
+  })
+  rmSync(resolve(dir, 'node_modules/ms'), { recursive: true })
+  await t.rejects(run({ dir, link: false }), {
+    message: /^node_modules\/ms is not/,
+  })
 
   // a modifier sets the spec of an edge it governs
   declares({ ms: '^2.1.4' })

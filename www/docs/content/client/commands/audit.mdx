@@ -19,7 +19,8 @@ possible vulnerabilities and typosquats.
 The audited graph is the one built by `vlt install`. In a project
 installed by another client, not installed at all, or changed by
 another client since (a `package.json` dependency the graph does not
-have), the command errors instead of reporting a clean result.
+have, or a `node_modules` entry that is not the package vlt
+installed), the command errors instead of reporting a clean result.
 
 Every finding is printed. The command exits with `1` when a finding is
 at or above `--audit-level`, or when a package that should have
