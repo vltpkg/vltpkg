@@ -632,21 +632,20 @@ export const definition = j
     'audit-level': {
       hint: 'level',
       default: 'low',
-      // `moderate` is accepted as an npm-compatible alias for
-      // `medium`. jackspeak only supports `validate`, not a normalize
-      // hook, so the value reaches the command as typed -- the alias
-      // is mapped in commands/audit.ts, not here.
-      validate: (v: unknown) => {
-        /* c8 ignore next - jackspeak type-checks the value first */
-        if (typeof v !== 'string') return false
-        const normalized = v === 'moderate' ? 'medium' : v
-        return ['low', 'medium', 'high', 'critical'].includes(
-          normalized,
-        )
-      },
-      description: `Minimum severity level to report when running
-                    \`vlt audit\`. Defaults to \`low\`. Accepts
-                    \`moderate\` as an alias for \`medium\`.`,
+      validOptions: [
+        'info',
+        'low',
+        'moderate',
+        'medium',
+        'high',
+        'critical',
+        'none',
+      ] as const,
+      description: `The lowest severity of finding that makes
+                    \`vlt audit\` exit with 1. It does not filter the
+                    report. \`medium\` is the same as \`moderate\`,
+                    \`info\` the same as \`low\`, and \`none\` never
+                    fails on findings. Defaults to \`low\`.`,
     },
   })
 

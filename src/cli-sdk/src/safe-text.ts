@@ -13,17 +13,22 @@
  */
 
 /**
- * C0 controls, DEL, and C1 controls, plus the zero-width and
- * bidirectional-override characters that let text render in an order
- * other than the one it is stored in.
+ * C0 controls, DEL, and C1 controls; the zero-width, invisible and
+ * bidirectional-control characters that let text render in an order
+ * other than the one it is stored in, or hide part of it; the line and
+ * paragraph separators; and the tag characters.
  *
  * Written as escapes and compiled at load, so the pattern itself
  * contains no control bytes.
  */
 const unsafePattern =
-  '[\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069]'
-const unsafe = new RegExp(unsafePattern)
-const unsafeGlobal = new RegExp(unsafePattern, 'g')
+  '[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff9-\\ufffb\\u{e0000}-\\u{e0fff}]'
+/* eslint-disable no-misleading-character-class --
+ * the class lists combining marks on purpose, one by one, to remove them
+ */
+const unsafe = new RegExp(unsafePattern, 'u')
+const unsafeGlobal = new RegExp(unsafePattern, 'gu')
+/* eslint-enable no-misleading-character-class */
 
 /**
  * Default ceiling on a single rendered value. Advisory titles and

@@ -1,169 +1,190 @@
+import { baseDepID } from '@vltpkg/dep-id'
+import { error } from '@vltpkg/error-cause'
 import { actual, GraphModifier } from '@vltpkg/graph'
 import { Query } from '@vltpkg/query'
 import { SecurityArchive } from '@vltpkg/security-archive'
+import {
+  asAuditLevel,
+  auditFails,
+  auditJSON,
+  auditQuery,
+  buildAuditResult,
+  formatAuditSummary,
+} from '../audit-helpers.ts'
 import { commandUsage } from '../config/usage.ts'
+import { assertVltInstalled } from '../is-vlt-installed.ts'
 import { stderr } from '../output.ts'
 import { isVerbose } from '../verbose-log.ts'
-import {
-  buildAuditQuery,
-  aggregateBySeverity,
-  emptyAuditResult,
-  filterAuditResult,
-  formatAuditSummary,
-  scanCoverage,
-} from '../audit-helpers.ts'
-import type { SeverityLevel, AuditResult } from '../audit-helpers.ts'
+import type { Graph, Node } from '@vltpkg/graph'
+import type { AuditResult } from '../audit-helpers.ts'
+import type { LoadedConfig } from '../config/index.ts'
 import type { CommandFn, CommandUsage } from '../index.ts'
+import type { Views } from '../view.ts'
 
-export const needsRegistry = true
+export const needsRegistry = 'read'
 
 export const usage: CommandUsage = () =>
   commandUsage({
     command: 'audit',
-    usage: ['[--audit-level=level]', '[--view=human | json | count]'],
-    description: `Check installed dependencies for security issues.
+    usage: [
+      '',
+      '[--audit-level=<level>] [--view=<human | json | count>]',
+    ],
+    description: `Check installed dependencies for malware, known
+      vulnerabilities, possible vulnerabilities and typosquats.
 
-      Provides a summary of security findings including malware,
-      vulnerable packages, and typosquats. Use --audit-level to filter
-      by minimum severity.`,
+      Security data comes from Socket for every package installed from
+      the npm registry. Other packages (git, tarball, \`file:\` and
+      other registries) are listed as not audited.
+
+      Every finding is printed. The command exits with 1 when a finding
+      is at or above \`--audit-level\`, or when a package that should
+      have security data has none.`,
     examples: {
-      ['audit']: {
-        description: 'Scan all dependencies for security issues',
+      '': {
+        description: 'Audit all installed dependencies',
       },
-      [`--audit-level=high`]: {
-        description: 'Only show high and critical severity issues',
+      '--audit-level=high': {
+        description: 'Fail only on high and critical findings',
       },
-      [`--view=json`]: {
-        description: 'Output results as JSON',
+      '--view=json': {
+        description: 'Print the report as JSON',
       },
-      [`--view=count`]: {
-        description: 'Print only the number of packages with issues',
+      '-w packages/app': {
+        description: 'Audit one workspace and what it depends on',
       },
     },
     options: {
       'audit-level': {
-        value: '[low | medium | high | critical]',
-        description: `Minimum severity level to report. Defaults to
-                      low. Accepts \`moderate\` as an npm-compatible
-                      alias for \`medium\`. Findings the feed reports
-                      as actively exploited are shown whatever the
-                      level.`,
+        value: '[info | low | moderate | high | critical | none]',
+        description: `The lowest severity that makes the command exit
+                      with 1. Defaults to \`low\`. It does not filter
+                      the report. \`medium\` is the same as \`moderate\`,
+                      \`info\` the same as \`low\`, and \`none\` never
+                      fails on findings.`,
       },
       view: {
         value: '[human | json | count]',
-        description: 'Output format. Defaults to human-readable.',
+        description:
+          'Output format. Defaults to human-readable or json if no tty. Count prints the number of packages with findings.',
       },
     },
   })
 
-export const command: CommandFn<AuditResult> = async conf => {
-  const modifiers = GraphModifier.maybeLoad(conf.options)
-  const monorepo = conf.options.monorepo
-  const mainManifest = conf.options.packageJson.maybeRead(
-    conf.options.projectRoot,
-  )
-
-  if (!mainManifest) {
-    if (isVerbose(conf.values.loglevel)) {
-      stderr('No package.json found in project root')
+/**
+ * The importers to audit: every importer, or only the selected
+ * workspaces, the way `vlt query` applies `--workspace` and
+ * `--workspace-group`.
+ */
+const selectImporters = (
+  conf: LoadedConfig,
+  graph: Graph,
+): { importers: Node[]; selected: boolean } => {
+  const { monorepo } = conf.options
+  if (
+    monorepo &&
+    ('workspace' in conf.values || 'workspace-group' in conf.values)
+  ) {
+    const importers: Node[] = []
+    for (const workspace of monorepo.filter(conf.values)) {
+      const node = graph.nodes.get(workspace.id)
+      /* c8 ignore next - every loaded workspace has a node */
+      if (node) importers.push(node)
     }
-    return emptyAuditResult()
+    if (importers.length === 0) {
+      throw error('No matching workspaces found', {
+        code: 'EUSAGE',
+        found:
+          conf.values.workspace ?? conf.values['workspace-group'],
+      })
+    }
+    return { importers, selected: true }
   }
+  return { importers: [...graph.importers], selected: false }
+}
+
+/** The importers and everything they depend on, at any depth. */
+const reachableFrom = (importers: Node[]): Set<Node> => {
+  const reached = new Set<Node>(importers)
+  const queue = [...importers]
+  for (const node of queue) {
+    for (const edge of node.edgesOut.values()) {
+      if (edge.to && !reached.has(edge.to)) {
+        reached.add(edge.to)
+        queue.push(edge.to)
+      }
+    }
+  }
+  return reached
+}
+
+export const command: CommandFn<AuditResult> = async conf => {
+  if (conf.positionals.length > 0) {
+    throw error('Unexpected argument', {
+      code: 'EUSAGE',
+      found: conf.positionals[0],
+    })
+  }
+  const auditLevel = asAuditLevel(conf.values['audit-level'])
+  const { projectRoot, packageJson, monorepo } = conf.options
+  const mainManifest = packageJson.maybeRead(projectRoot)
+  if (!mainManifest) {
+    throw error(`No package.json found in ${projectRoot}`, {
+      code: 'EUSAGE',
+      path: projectRoot,
+    })
+  }
+  assertVltInstalled(projectRoot, 'audit')
 
   const graph = actual.load({
     ...conf.options,
     mainManifest,
-    modifiers,
+    modifiers: GraphModifier.maybeLoad(conf.options),
     monorepo,
     loadManifests: true,
   })
+  const { importers, selected } = selectImporters(conf, graph)
+  const nodes =
+    selected ?
+      reachableFrom(importers)
+    : new Set(graph.nodes.values())
 
+  // a gate reports on current data: expired cache entries are fetched
+  // again before the report, not refreshed in the background after it
   const securityArchive = await SecurityArchive.start({
-    nodes: [...graph.nodes.values()],
+    nodes: [...nodes],
+    revalidate: 'blocking',
   })
 
-  // An archive that found no registry-eligible nodes (e.g. config
-  // mismatch, empty archive) reports ok=false. Without this check the
-  // audit reports "clean" even though nothing was scanned. The
-  // graph.nodes.size > graph.importers.size guard avoids warning on
-  // genuinely empty projects (no deps).
-  if (
-    !securityArchive.ok &&
-    graph.nodes.size > graph.importers.size
-  ) {
-    stderr(
-      'Warning: security archive could not be fully populated; results may be incomplete.',
-    )
-    process.exitCode = 1
-  }
-
-  // npm spells this level "moderate"; we call it "medium". jackspeak
-  // has no normalize hook -- only validate -- so the alias has to be
-  // resolved here, at the point of use. Skipping it silently fell
-  // through to the 'low' default, which reported every low-severity
-  // finding under --audit-level=moderate.
-  const auditLevelRaw = conf.get('audit-level')
-  const normalized =
-    auditLevelRaw === 'moderate' ? 'medium' : auditLevelRaw
-  const auditLevel: SeverityLevel =
-    (
-      normalized === 'critical' ||
-      normalized === 'high' ||
-      normalized === 'medium' ||
-      normalized === 'low'
-    ) ?
-      normalized
-    : 'low'
-
-  const queryString = buildAuditQuery(auditLevel)
-
-  // graph.importers includes workspace roots, not just the main
-  // importer -- a dependency declared directly by a workspace should
-  // be classified as direct, not transitive.
-  const importers = graph.importers
-
-  const q = new Query({
-    edges: graph.edges,
-    nodes: new Set(graph.nodes.values()),
-    importers,
+  const query = new Query({
+    nodes: new Set(nodes),
+    edges: new Set(
+      [...graph.edges].filter(edge => nodes.has(edge.from)),
+    ),
+    importers: new Set(importers),
     securityArchive,
   })
-
-  const { nodes } = await q.search(queryString, {
+  const { nodes: matched } = await query.search(auditQuery, {
     signal: new AbortController().signal,
   })
 
-  const result = aggregateBySeverity(
-    nodes,
+  const result = buildAuditResult({
+    auditLevel,
     importers,
-    message => {
+    nodes,
+    flagged: new Set(matched.map(node => baseDepID(node.id))),
+    archive: securityArchive,
+    warn: message => {
       if (isVerbose(conf.values.loglevel)) stderr(message)
     },
-    securityArchive,
-  )
-
-  // Coverage is measured over the whole graph, not the query results --
-  // every result matched a security selector and so had feed data, which
-  // would report near-total coverage regardless of the truth.
-  const coverage = scanCoverage(graph.nodes.values(), securityArchive)
-  result.scannedCount = coverage.scanned
-  result.unscannedCount = coverage.unscanned
-
-  const filtered = filterAuditResult(result, auditLevel)
-
-  // Exit with error code when findings are present
-  if (filtered.total > 0) {
-    process.exitCode = 1
-  }
-
-  return filtered
+  })
+  if (auditFails(result)) process.exitCode = 1
+  return result
 }
 
 export const views = {
-  human: (
-    result: AuditResult,
-    { colors }: { colors?: boolean } = {},
-  ) => formatAuditSummary(result, { colors }),
-  json: (result: AuditResult) => result,
-  count: (result: AuditResult) => result.total,
-}
+  human: (result, { colors } = {}) =>
+    formatAuditSummary(result, { colors }),
+  json: auditJSON,
+  count: result => result.total,
+} as const satisfies Views<AuditResult>

@@ -126,10 +126,18 @@ Object {
     "type": "string",
   },
   "audit-level": Object {
-    "description": "Minimum severity level to report when running \`vlt audit\`. Defaults to \`low\`. Accepts \`moderate\` as an alias for \`medium\`.",
+    "description": "The lowest severity of finding that makes \`vlt audit\` exit with 1. It does not filter the report. \`medium\` is the same as \`moderate\`, \`info\` the same as \`low\`, and \`none\` never fails on findings. Defaults to \`low\`.",
     "hint": "level",
     "type": "string",
-    "validate": Function validate(v),
+    "validOptions": Array [
+      "info",
+      "low",
+      "moderate",
+      "medium",
+      "high",
+      "critical",
+      "none",
+    ],
   },
   "bail": Object {
     "description": "When running scripts across multiple workspaces, stop on the first failure.",
