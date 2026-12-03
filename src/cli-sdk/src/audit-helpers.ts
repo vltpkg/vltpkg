@@ -203,10 +203,13 @@ const ghsaPattern = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/
 const cwePattern = /^CWE-\d+$/
 
 /**
- * npm's package-name grammar. Names end up in copy-pasteable commands.
+ * npm's package-name grammar, at most 214 characters long. Names end
+ * up in copy-pasteable commands.
  */
-const validPackageName =
+const packageNamePattern =
   /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/
+const isPackageName = (name: string): boolean =>
+  name.length <= 214 && packageNamePattern.test(name)
 
 const isRecord = (o: unknown): o is Record<string, unknown> =>
   typeof o === 'object' && o !== null
@@ -267,7 +270,7 @@ const toFinding = (
   if (
     kind === 'typosquat' &&
     typeof alternatePackage === 'string' &&
-    validPackageName.test(alternatePackage)
+    isPackageName(alternatePackage)
   ) {
     finding.alternatePackage = alternatePackage
   }
@@ -583,7 +586,7 @@ const installFix = (
   major: boolean,
 ): string[] | undefined => {
   if (
-    !validPackageName.test(name) ||
+    !isPackageName(name) ||
     declarations.some(d => d.name !== name)
   ) {
     return undefined
@@ -632,7 +635,7 @@ const dependentsFix = (
     .map(([entry]) => entry)
     .sort()
   if (blocked.length === 0) {
-    return validPackageName.test(name) ?
+    return isPackageName(name) ?
         `reachable: ${target} is allowed by ${every}, run \`vlt update ${name}\``
       : `reachable: ${target} is allowed by ${every}`
   }
@@ -685,6 +688,8 @@ const remediationFor = (
 export type AuditPackage = {
   name: string
   version: string
+  /** the other names it is installed under, through `npm:` aliases */
+  aliases?: string[]
   /** the most severe of its findings */
   severity: SeverityLevel
   /** declared by one of the audited importers */
@@ -876,6 +881,18 @@ export const buildAuditResult = ({
       findings,
     }
     if (!pkg.path) delete pkg.path
+    const aliases = new Set<string>()
+    for (const n of group) {
+      for (const edge of n.edgesIn) {
+        if (
+          edge.name !== n.name &&
+          (!subgraph.within || subgraph.within.has(edge.from))
+        ) {
+          aliases.add(safeText(edge.name, 128))
+        }
+      }
+    }
+    if (aliases.size > 0) pkg.aliases = [...aliases].sort()
     const target = targets?.get(id)
     const remediation =
       target && remediationFor(group, declared, target, subgraph)
@@ -1125,7 +1142,7 @@ const formatAuditRows = (
     for (const pkg of result.summary[severity]) {
       if (lines.length > 0) lines.push('')
       lines.push(
-        `${colorizeBySeverity(severity, severity.padEnd(width), colors)}  ${pkg.name}@${pkg.version}`,
+        `${colorizeBySeverity(severity, severity.padEnd(width), colors)}  ${packageLabel(pkg)}`,
       )
       const shown = pkg.findings.slice(0, maxFindingsPerPackage)
       for (const finding of shown) {
@@ -1159,6 +1176,10 @@ const formatAuditRows = (
   }
   return lines
 }
+
+/** `name@version`, and the alias names it is installed under */
+export const packageLabel = (pkg: AuditPackage): string =>
+  `${pkg.name}@${pkg.version}${pkg.aliases ? ` (as ${pkg.aliases.join(', ')})` : ''}`
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`

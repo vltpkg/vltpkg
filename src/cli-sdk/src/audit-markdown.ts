@@ -1,6 +1,7 @@
 import {
   auditFails,
   incompleteReason,
+  packageLabel,
   severityOrder,
 } from './audit-helpers.ts'
 import {
@@ -114,7 +115,7 @@ export const auditMarkdown = (
         ['severity', 'package', 'direct', 'findings', 'fix', 'via'],
         shown.map(pkg => [
           pkg.severity,
-          val(`${pkg.name}@${pkg.version}`, MAX_INLINE),
+          val(packageLabel(pkg), MAX_INLINE),
           pkg.direct ? 'yes' : 'no',
           findingsCell(pkg),
           pkg.remediation?.join('; '),

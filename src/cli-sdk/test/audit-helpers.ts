@@ -449,6 +449,14 @@ t.test('findings', async t => {
               alternatePackage: 'Not A Name',
             },
           }),
+          alert('didYouMean', {
+            severity: 'low',
+            props: {
+              lastPublish: '',
+              // longer than npm allows a name to be
+              alternatePackage: 'a'.repeat(215),
+            },
+          }),
           cve('../../evil', {
             ghsaId: '../../evil-org/evil-repo',
             url: 'javascript:alert(1)',
@@ -496,6 +504,7 @@ t.test('findings', async t => {
       aiFlagged: true,
       alternatePackage: 'lodash',
     },
+    { kind: 'typosquat', severity: 'low' },
     { kind: 'typosquat', severity: 'low' },
   ])
 })
@@ -724,6 +733,48 @@ t.test('reported packages', async t => {
     t.equal(pkg.pathCount, 0)
     t.notMatch(formatAuditSummary(result), /via/)
   })
+})
+
+t.test('aliases', async t => {
+  const graph = newGraph()
+  const lodash = place(
+    graph,
+    graph.mainImporter,
+    'lodash',
+    '4.17.4',
+    {
+      as: 'lodash-old',
+      spec: 'npm:lodash@4.17.4',
+    },
+  )
+  graph.addEdge(
+    'prod',
+    Spec.parse('lodash', '4.17.4', specOptions),
+    graph.mainImporter,
+    lodash,
+  )
+  const result = await audit(
+    graph,
+    new Map([[lodash, [alert('malware')]]]),
+  )
+  const pkg = onlyPackage(result)
+  t.strictSame(pkg.aliases, ['lodash-old'])
+  t.match(
+    formatAuditSummary(result),
+    /^critical {2}lodash@4\.17\.4 \(as lodash-old\)$/m,
+  )
+  t.strictSame(
+    onlyPackage(
+      await audit(graph, new Map([[lodash, [alert('malware')]]]), {
+        subgraph: {
+          within: new Set([lodash]),
+          importers: new Set([graph.mainImporter]),
+        },
+      }),
+    ).aliases,
+    undefined,
+    'only names inside the audited part of the graph',
+  )
 })
 
 t.test('remediation', async t => {
