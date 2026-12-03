@@ -484,7 +484,7 @@ jobs:
         run: |
           ./infra/linux-packages/deb/repo.sh repo/deb packages/*.deb
           ./infra/linux-packages/rpm/repo.sh repo/rpm packages/*.rpm
-          # every key in the keyring: while the key is rotated, both
+          # the public keys users trust: both while the key is rotated
           gpg --batch --yes --armor --export > repo/vlt.asc
 
       - name: Upload Repository
