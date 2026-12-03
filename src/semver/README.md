@@ -84,6 +84,9 @@ Unless otherwise noted, they throw an error on invalid versions.
 - `rcompare(v1, v2)`: Inverse of `compare`
 - `rsortMethod(v1, v2)`: Inverse of `sortMethod`. (Invalid versions
   are still sorted to the end of the list.)
+- `diff(v1, v2)`: The release type by which the two versions differ
+  (`major`, `premajor`, `minor`, `preminor`, `patch`, `prepatch` or
+  `prerelease`), or `null` if they have equal precedence.
 
 ### Ranges
 
