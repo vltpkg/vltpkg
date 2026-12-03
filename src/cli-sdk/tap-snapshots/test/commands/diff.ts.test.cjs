@@ -37,4 +37,10 @@ argument, that side with the working tree. A side is a git revision, \`:0\` to
 
       ​--all
 
+    view
+      Output format. tui opens an interactive viewer when given on the command
+      line on a terminal, and prints the text anywhere else.
+
+      ​--view=[human | json | tui]
+
 `

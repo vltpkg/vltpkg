@@ -314,8 +314,10 @@ export const transitiveSection = (
     for (const m of members) rest.delete(m)
     const last = cells.length - 1
     if (!all) cells[last] = `${cells[last]} (--all lists them)`
-    folds.push({ sign, cells })
-    if (all) folds.push(...members.sort(byOrder))
+    members.sort(byOrder)
+    if (all) folds.push({ sign, cells }, ...members)
+    else
+      folds.push({ sign, cells, members: members.map(m => m.what) })
   }
 
   // a dev-only or optional-only family: the same versions or sign, the

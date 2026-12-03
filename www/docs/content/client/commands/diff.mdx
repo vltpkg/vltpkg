@@ -112,6 +112,41 @@ Also
       ms@2.1.3  https://registry.vlt.io/upstream/npm/  .tar.br  sha512-HIi0+JymwtYoEoGiei07w61t95JkwRnzJs+Sgdjzz859UnhyrCpqMxNBxX7gqWkRQEVC7ZV3Cmh3hkUvzceh1A==
 ```
 
+## Interactive viewer
+
+`--view=tui` opens the comparison in a fullscreen viewer, with three
+screens:
+
+- **List**: the text, a row at a time. Enter on a row that folds a
+  count lists its members in place, one line each, and the cursor
+  moves through them. `a` switches the list to the text of `--all`.
+- **Search**: `/` and part of a name lists the packages that match,
+  the exact name first, then names that start with it, or the part
+  after its scope. Enter opens one.
+- **Package**: the package `In full`: how each workspace reaches each
+  version on each side, the dependency changes of each move and the
+  artifact of each new version.
+
+| Key               | Action                       |
+| ----------------- | ---------------------------- |
+| `↑` `↓`, `j` `k`  | move                         |
+| PgUp PgDn         | move a screen                |
+| Home End, `g` `G` | first, last                  |
+| Enter             | unfold a row, open a package |
+| Esc               | back                         |
+| `/`               | search                       |
+| `a`               | `--all` on or off            |
+| `q`               | quit                         |
+| Ctrl+C            | quit with status 130         |
+
+The viewer starts only when `--view=tui` is on the command line, stdin
+and stdout are terminals of at least 60 columns and 10 rows, `TERM` is
+not `dumb`, no CI is detected and the text has rows. Anywhere else,
+also with `tui` set in `vlt.json` or `VLT_VIEW`, the command prints
+the text as `--view=human` does. The viewer draws on the terminal's
+alternate screen and leaves the scrollback as it was. `q` keeps the
+exit status the command set, also with `--exit-code`.
+
 ## JSON
 
 As with every vlt command, the output is JSON when it goes to a pipe
@@ -194,8 +229,8 @@ the clone is shallow.
 
 ## Options
 
-| Flag                           | Description                                                                           |
-| ------------------------------ | ------------------------------------------------------------------------------------- |
-| `--exit-code`                  | Exit with 1 when the lockfiles differ, 0 when they are the same, and 2 on any failure |
-| `-a`, `--all`                  | List what the text folds into a count or leaves out                                   |
-| `--view=<human\|json\|silent>` | Output format                                                                         |
+| Flag                                | Description                                                                           |
+| ----------------------------------- | ------------------------------------------------------------------------------------- |
+| `--exit-code`                       | Exit with 1 when the lockfiles differ, 0 when they are the same, and 2 on any failure |
+| `-a`, `--all`                       | List what the text folds into a count or leaves out                                   |
+| `--view=<human\|json\|silent\|tui>` | Output format; `tui` opens the interactive viewer                                     |
