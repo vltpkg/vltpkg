@@ -237,6 +237,51 @@ t.test('invalid option value with fixed values', async t => {
   ])
 })
 
+t.test('unknown flag in the markdown view', async t => {
+  t.intercept(process, 'exit', {
+    value: (code: number) => {
+      throw new Error(`exit ${code}`)
+    },
+  })
+  const markdown = [
+    'Invalid Option Flag',
+    "Unknown option '--nope'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- --nope'",
+    '  Found: --nope',
+    'Run `vlt help` for usage',
+  ]
+  const text =
+    "  Run 'vlt help' for more information about available options."
+  const logs = async (argv: string[]) => {
+    const { error, logs } = await run(t, { argv })
+    t.match(error, { message: 'exit 1' })
+    return logs
+  }
+
+  t.strictSame(await logs(['--nope', '--view=markdown']), markdown)
+  t.strictSame(await logs(['--nope', '--view', 'agent']), markdown)
+  const long = await logs([`--${'x'.repeat(1000)}`, '--view=agent'])
+  t.ok(long.every(l => l.length <= 400))
+  t.equal(long[1]?.length, 400, 'the message is cut')
+  t.equal(long.at(-1), 'Run `vlt help` for usage')
+  t.strictSame(await logs(['--access=bogus', '--view=markdown']), [
+    'Invalid Option Flag',
+    'Invalid value provided for --access: "bogus"',
+    '  Field: access',
+    '  Found: bogus',
+    '  Valid values: public, restricted',
+    'Run `vlt help` for usage',
+  ])
+
+  const textForm = await logs(['--nope', '--', '--view=markdown'])
+  t.equal(textForm.at(-1), text)
+  t.ok(textForm.includes('  Valid Options:'))
+
+  process.env.VLT_VIEW = 'agent'
+  t.strictSame(await logs(['--nope']), markdown)
+  process.env.VLT_VIEW = 'markdown'
+  t.equal((await logs(['--view=json', '--nope'])).at(-1), text)
+})
+
 t.test('unknown config in file', async t => {
   let exitCode = 0
   const cwd = t.testdir({

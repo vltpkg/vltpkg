@@ -5,11 +5,25 @@
  * Make sure to inspect the output below.  Do not ignore changes!
  */
 'use strict'
+exports[`test/print-err.ts > TAP > snapshots > ECONFIG > code > markdown 1`] = `
+Config Error: Invalid config keys
+  Found: [ 'garbage' ]
+  Wanted: string[]
+  Valid Options: [ 'wanted' ]
+`
+
 exports[`test/print-err.ts > TAP > snapshots > ECONFIG > code > output 1`] = `
 Config Error: Invalid config keys
   Found: [ 'garbage' ]
   Wanted: string[]
   Valid Options: [ 'wanted' ]
+`
+
+exports[`test/print-err.ts > TAP > snapshots > ECONFIG > from > markdown 1`] = `
+Config Error: Default catalog not found for a@catalog:
+  From: ./packages/a/package.json (dependencies)
+  Wanted: [ 'catalog:dev' ]
+  Valid Options: [ 'catalog:dev', 'catalog:tools' ]
 `
 
 exports[`test/print-err.ts > TAP > snapshots > ECONFIG > from > output 1`] = `
@@ -19,12 +33,27 @@ Config Error: Default catalog not found for a@catalog:
   Valid Options: [ 'catalog:dev', 'catalog:tools' ]
 `
 
+exports[`test/print-err.ts > TAP > snapshots > ECONFIG > no code > markdown 1`] = `
+Config Error: Invalid config keys
+`
+
 exports[`test/print-err.ts > TAP > snapshots > ECONFIG > no code > output 1`] = `
 Config Error: Invalid config keys
 `
 
+exports[`test/print-err.ts > TAP > snapshots > ENEEDAUTH > bare > markdown 1`] = `
+Authentication Error: Not logged in
+`
+
 exports[`test/print-err.ts > TAP > snapshots > ENEEDAUTH > bare > output 1`] = `
 Authentication Error: Not logged in
+`
+
+exports[`test/print-err.ts > TAP > snapshots > ENEEDAUTH > with status > markdown 1`] = `
+Authentication Error: Failed to look up the current user: 401 Unauthorized — unauthorized
+  URL: https://registry.npmjs.org/-/whoami
+  Method: GET
+  Status: 401
 `
 
 exports[`test/print-err.ts > TAP > snapshots > ENEEDAUTH > with status > output 1`] = `
@@ -34,20 +63,45 @@ Authentication Error: Failed to look up the current user: 401 Unauthorized — u
   Status: 401
 `
 
+exports[`test/print-err.ts > TAP > snapshots > ENEEDAUTH > with url > markdown 1`] = `
+Authentication Error: Failed to publish package: 403 Forbidden — You do not have permission to publish "findmy"
+  URL: https://registry.npmjs.org/findmy
+  Method: PUT
+`
+
 exports[`test/print-err.ts > TAP > snapshots > ENEEDAUTH > with url > output 1`] = `
 Authentication Error: Failed to publish package: 403 Forbidden — You do not have permission to publish "findmy"
   URL: https://registry.npmjs.org/findmy
   Method: PUT
 `
 
+exports[`test/print-err.ts > TAP > snapshots > EQUERY > bare > markdown 1`] = `
+Query Error: Unsupported selector
+Run \`vlt help query\` for the query syntax
+`
+
 exports[`test/print-err.ts > TAP > snapshots > EQUERY > bare > output 1`] = `
 Query Error: Unsupported selector
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EQUERY > suggestion > markdown 1`] = `
+Query Error: Unsupported selector
+  Found: .dev
+  Did you mean: :dev
+Run \`vlt help query\` for the query syntax
 `
 
 exports[`test/print-err.ts > TAP > snapshots > EQUERY > suggestion > output 1`] = `
 Query Error: Unsupported selector
   Found: .dev
   Did you mean: :dev
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EQUERY > valid options > markdown 1`] = `
+Query Error: Unsupported combinator: +
+  Found: +
+  Valid Options: [ '>', '~', ' ' ]
+Run \`vlt help query\` for the query syntax
 `
 
 exports[`test/print-err.ts > TAP > snapshots > EQUERY > valid options > output 1`] = `
@@ -84,6 +138,24 @@ Error: oh no! my request!
     }
   }
 }
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EREQUEST > internal cause > markdown 1`] = `
+Request Error: oh no! my request!
+  Code: ECONNRESET
+  Syscall: read
+  URL: https://x.y/
+  Method: GET
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-EREQUEST-internal-cause/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EREQUEST > internal cause > markdown no file 1`] = `
+Request Error: oh no! my request!
+  Code: ECONNRESET
+  Syscall: read
+  URL: https://x.y/
+  Method: GET
 `
 
 exports[`test/print-err.ts > TAP > snapshots > EREQUEST > internal cause > output 1`] = `
@@ -128,6 +200,20 @@ Error: oh no! my request!
 }
 `
 
+exports[`test/print-err.ts > TAP > snapshots > EREQUEST > no cause > markdown 1`] = `
+Request Error: oh no! my request!
+  URL: https://x.y/
+  Method: GET
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-EREQUEST-no-cause/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EREQUEST > no cause > markdown no file 1`] = `
+Request Error: oh no! my request!
+  URL: https://x.y/
+  Method: GET
+`
+
 exports[`test/print-err.ts > TAP > snapshots > EREQUEST > no cause > output 1`] = `
 Request Error: oh no! my request!
   URL: https://x.y/
@@ -156,6 +242,16 @@ Error: oh no! my request!
     at {STACK_LINE} {
   [cause]: { code: 'EREQUEST' }
 }
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EREQUEST > with cause > markdown 1`] = `
+Request Error: oh no! my request!
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-EREQUEST-with-cause/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EREQUEST > with cause > markdown no file 1`] = `
+Request Error: oh no! my request!
 `
 
 exports[`test/print-err.ts > TAP > snapshots > EREQUEST > with cause > output 1`] = `
@@ -193,6 +289,22 @@ Error: Failed to list dist-tags: 404 Not Found
 }
 `
 
+exports[`test/print-err.ts > TAP > snapshots > EREQUEST > with status > markdown 1`] = `
+Request Error: Failed to list dist-tags: 404 Not Found
+  URL: https://x.y/-/package/p/dist-tags
+  Method: GET
+  Status: 404
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-EREQUEST-with-status/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EREQUEST > with status > markdown no file 1`] = `
+Request Error: Failed to list dist-tags: 404 Not Found
+  URL: https://x.y/-/package/p/dist-tags
+  Method: GET
+  Status: 404
+`
+
 exports[`test/print-err.ts > TAP > snapshots > EREQUEST > with status > output 1`] = `
 Request Error: Failed to list dist-tags: 404 Not Found
   URL: https://x.y/-/package/p/dist-tags
@@ -225,6 +337,16 @@ Error: bloopy doop
 }
 `
 
+exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > basic > markdown 1`] = `
+Resolve Error: bloopy doop
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-ERESOLVE-basic/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > basic > markdown no file 1`] = `
+Resolve Error: bloopy doop
+`
+
 exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > basic > output 1`] = `
 Resolve Error: bloopy doop
 
@@ -244,6 +366,18 @@ Error: missing tarball
     response: { statusCode: 0 }
   }
 }
+`
+
+exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > spec-instance > markdown 1`] = `
+Resolve Error: missing tarball
+  To satisfy: y@2
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-ERESOLVE-spec-instance/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > spec-instance > markdown no file 1`] = `
+Resolve Error: missing tarball
+  To satisfy: y@2
 `
 
 exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > spec-instance > output 1`] = `
@@ -272,6 +406,18 @@ Error: missing tarball
 }
 `
 
+exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > spec-object > markdown 1`] = `
+Resolve Error: missing tarball
+  To satisfy: next@*
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-ERESOLVE-spec-object/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > spec-object > markdown no file 1`] = `
+Resolve Error: missing tarball
+  To satisfy: next@*
+`
+
 exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > spec-object > output 1`] = `
 Resolve Error: missing tarball
   To satisfy: next@*
@@ -289,6 +435,18 @@ Error: missing tarball
     at {STACK_LINE} {
   [cause]: { code: 'ERESOLVE', spec: { type: 'registry', spec: 'x@1' } }
 }
+`
+
+exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > spec-plain > markdown 1`] = `
+Resolve Error: missing tarball
+  To satisfy: { type: 'registry', spec: 'x@1' }
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-ERESOLVE-spec-plain/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > spec-plain > markdown no file 1`] = `
+Resolve Error: missing tarball
+  To satisfy: { type: 'registry', spec: 'x@1' }
 `
 
 exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > spec-plain > output 1`] = `
@@ -329,6 +487,24 @@ Error: bloopy doop
 }
 `
 
+exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > url > markdown 1`] = `
+Resolve Error: bloopy doop
+  While fetching: https://x.y/
+  To satisfy: x@1.x
+  From: /home/base
+  Status: 200
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-ERESOLVE-url/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > url > markdown no file 1`] = `
+Resolve Error: bloopy doop
+  While fetching: https://x.y/
+  To satisfy: x@1.x
+  From: /home/base
+  Status: 200
+`
+
 exports[`test/print-err.ts > TAP > snapshots > ERESOLVE > url > output 1`] = `
 Resolve Error: bloopy doop
   While fetching: https://x.y/
@@ -352,6 +528,16 @@ Error: this is an error
     at {STACK_LINE} {
   [cause]: { found: 'wat' }
 }
+`
+
+exports[`test/print-err.ts > TAP > snapshots > error with a missing code > markdown 1`] = `
+Error: this is an error
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-error-with-a-missing-code/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > error with a missing code > markdown no file 1`] = `
+Error: this is an error
 `
 
 exports[`test/print-err.ts > TAP > snapshots > error with a missing code > output 1`] = `
@@ -391,6 +577,16 @@ Error: root error
 }
 `
 
+exports[`test/print-err.ts > TAP > snapshots > error-cause > markdown 1`] = `
+Error: root error
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-error-cause/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > error-cause > markdown no file 1`] = `
+Error: root error
+`
+
 exports[`test/print-err.ts > TAP > snapshots > error-cause > output 1`] = `
 Error: root error
 
@@ -400,9 +596,21 @@ Open an issue with the full error details at:
   https://github.com/vltpkg/vltpkg/issues/new
 `
 
+exports[`test/print-err.ts > TAP > snapshots > EUSAGE > basic > markdown 1`] = `
+Usage Error: bloopy doop
+Run \`vlt help ls\` for usage
+`
+
 exports[`test/print-err.ts > TAP > snapshots > EUSAGE > basic > output 1`] = `
 usage
 Usage Error: bloopy doop
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EUSAGE > validOptions > markdown 1`] = `
+Usage Error: bloopy doop
+  Found: x
+  Valid options: a, b
+Run \`vlt help ls\` for usage
 `
 
 exports[`test/print-err.ts > TAP > snapshots > EUSAGE > validOptions > output 1`] = `
@@ -433,6 +641,22 @@ Error: failed graph traversal
     }
   }
 }
+`
+
+exports[`test/print-err.ts > TAP > snapshots > graph-run error no stdio output > markdown 1`] = `
+Graph traversal failure at: workspace www/docs
+Command: astro sync
+Cwd: /some/path/to/www/docs
+Signal: SIGINT
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-graph-run-error-no-stdio-output/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > graph-run error no stdio output > markdown no file 1`] = `
+Graph traversal failure at: workspace www/docs
+Command: astro sync
+Cwd: /some/path/to/www/docs
+Signal: SIGINT
 `
 
 exports[`test/print-err.ts > TAP > snapshots > graph-run error no stdio output > output 1`] = `
@@ -472,6 +696,34 @@ Error: failed graph traversal
     }
   }
 }
+`
+
+exports[`test/print-err.ts > TAP > snapshots > graph-run error with stderr > markdown 1`] = `
+Graph traversal failure at: workspace www/docs
+  Path: ~npm~a@1.2.3
+Command: astro sync
+Args: "x"
+Cwd: /some/path/to/www/docs
+Output:
+\`\`\`text
+error message
+\`\`\`
+Status: 1
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-graph-run-error-with-stderr/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > graph-run error with stderr > markdown no file 1`] = `
+Graph traversal failure at: workspace www/docs
+  Path: ~npm~a@1.2.3
+Command: astro sync
+Args: "x"
+Cwd: /some/path/to/www/docs
+Output:
+\`\`\`text
+error message
+\`\`\`
+Status: 1
 `
 
 exports[`test/print-err.ts > TAP > snapshots > graph-run error with stderr > output 1`] = `
@@ -523,6 +775,34 @@ Error: failed graph traversal
 }
 `
 
+exports[`test/print-err.ts > TAP > snapshots > graph-run error with stdout > markdown 1`] = `
+Graph traversal failure at: workspace www/docs
+  Path: ~npm~a@1.2.3
+Command: astro sync
+Args: "x"
+Cwd: /some/path/to/www/docs
+Output:
+\`\`\`text
+output message
+\`\`\`
+Status: 1
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-graph-run-error-with-stdout/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > graph-run error with stdout > markdown no file 1`] = `
+Graph traversal failure at: workspace www/docs
+  Path: ~npm~a@1.2.3
+Command: astro sync
+Args: "x"
+Cwd: /some/path/to/www/docs
+Output:
+\`\`\`text
+output message
+\`\`\`
+Status: 1
+`
+
 exports[`test/print-err.ts > TAP > snapshots > graph-run error with stdout > output 1`] = `
 Graph traversal failure at: workspace www/docs 
   Path: ~npm~a@1.2.3
@@ -560,6 +840,16 @@ Error: failed graph traversal
 }
 `
 
+exports[`test/print-err.ts > TAP > snapshots > graph-run error without spawn error > markdown 1`] = `
+Error: failed graph traversal
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-graph-run-error-without-spawn-error/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > graph-run error without spawn error > markdown no file 1`] = `
+Error: failed graph traversal
+`
+
 exports[`test/print-err.ts > TAP > snapshots > graph-run error without spawn error > output 1`] = `
 Error: failed graph traversal
 
@@ -585,6 +875,16 @@ Error: root error
 }
 `
 
+exports[`test/print-err.ts > TAP > snapshots > native error causes > markdown 1`] = `
+Error: root error
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-native-error-causes/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > native error causes > markdown no file 1`] = `
+Error: root error
+`
+
 exports[`test/print-err.ts > TAP > snapshots > native error causes > output 1`] = `
 Error: root error
 
@@ -595,6 +895,14 @@ Open an issue with the full error details at:
 `
 
 exports[`test/print-err.ts > TAP > snapshots > not an error > file 1`] = `
+false
+`
+
+exports[`test/print-err.ts > TAP > snapshots > not an error > markdown 1`] = `
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-not-an-error/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > not an error > markdown no file 1`] = `
 false
 `
 
@@ -613,6 +921,16 @@ Error: foo bar
 }
 `
 
+exports[`test/print-err.ts > TAP > snapshots > regular error with cause > markdown 1`] = `
+Error: foo bar
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-regular-error-with-cause/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > regular error with cause > markdown no file 1`] = `
+Error: foo bar
+`
+
 exports[`test/print-err.ts > TAP > snapshots > regular error with cause > output 1`] = `
 Error: foo bar
 
@@ -625,6 +943,16 @@ Open an issue with the full error details at:
 exports[`test/print-err.ts > TAP > snapshots > regular error with no cause > file 1`] = `
 Error: foo bar
     at {STACK_LINE}
+`
+
+exports[`test/print-err.ts > TAP > snapshots > regular error with no cause > markdown 1`] = `
+Error: foo bar
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-regular-error-with-no-cause/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > regular error with no cause > markdown no file 1`] = `
+Error: foo bar
 `
 
 exports[`test/print-err.ts > TAP > snapshots > regular error with no cause > output 1`] = `
@@ -644,6 +972,16 @@ Error: foo bar
 }
 `
 
+exports[`test/print-err.ts > TAP > snapshots > regular error with regular error cause > markdown 1`] = `
+Error: foo bar
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-regular-error-with-regular-error-cause/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > regular error with regular error cause > markdown no file 1`] = `
+Error: foo bar
+`
+
 exports[`test/print-err.ts > TAP > snapshots > regular error with regular error cause > output 1`] = `
 Error: foo bar
 
@@ -658,6 +996,16 @@ Error: foo bar
     at {STACK_LINE} {
   [cause]: false
 }
+`
+
+exports[`test/print-err.ts > TAP > snapshots > regular error with weird cause > markdown 1`] = `
+Error: foo bar
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-regular-error-with-weird-cause/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > regular error with weird cause > markdown no file 1`] = `
+Error: foo bar
 `
 
 exports[`test/print-err.ts > TAP > snapshots > regular error with weird cause > output 1`] = `
@@ -698,6 +1046,16 @@ Error: this is an error
     }
   }
 }
+`
+
+exports[`test/print-err.ts > TAP > snapshots > unknown code and max lines > markdown 1`] = `
+Error: this is an error
+
+Full details written to: {CWD}/.tap/fixtures/test-print-err.ts-snapshots-unknown-code-and-max-lines/vlt/error-logs/error-123.log
+`
+
+exports[`test/print-err.ts > TAP > snapshots > unknown code and max lines > markdown no file 1`] = `
+Error: this is an error
 `
 
 exports[`test/print-err.ts > TAP > snapshots > unknown code and max lines > output 1`] = `

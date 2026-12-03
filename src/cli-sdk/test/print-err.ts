@@ -8,6 +8,7 @@ import t from 'tap'
 import type { CommandUsage } from '../src/index.ts'
 import type { ErrorFormatOptions } from '../src/print-err.ts'
 import { joinDepIDTuple } from '@vltpkg/dep-id'
+import { checkMarkdown } from './fixtures/markdown-check.ts'
 
 t.cleanSnapshot = (s: string) =>
   s
@@ -82,6 +83,27 @@ const testErr = async (
       )
     } catch {}
 
+    // the markdown view, with and without an error log, after the log
+    // is read: parseError() changes the error it is given
+    const markdown = { view: 'markdown', command: 'ls' }
+    const md: string[] = []
+    printErr(
+      e,
+      (() => ({ usage: () => 'usage' })) as CommandUsage,
+      (...a: string[]) => void md.push(...a.join(' ').split('\n')),
+      { ...formatOptions, ...opts?.formatter },
+      markdown,
+    )
+    const mdNoFile: string[] = []
+    printErrNoFile(
+      e,
+      (() => ({ usage: () => 'usage' })) as CommandUsage,
+      (...a: string[]) =>
+        void mdNoFile.push(...a.join(' ').split('\n')),
+      { ...formatOptions, ...opts?.formatter },
+      markdown,
+    )
+
     const output = lines.join('\n')
     t.matchSnapshot(output, 'output')
 
@@ -92,7 +114,23 @@ const testErr = async (
         t.matchSnapshot(outputNoFile, 'output no file')
       }
     }
+
+    t.matchSnapshot(md.join('\n'), 'markdown')
+    if (mdNoFile.join('\n') !== md.join('\n')) {
+      t.matchSnapshot(mdNoFile.join('\n'), 'markdown no file')
+    }
+    for (const out of [md, mdNoFile]) checkMarkdownErr(t, out)
   })
+
+/** what every error in the markdown view holds to */
+const checkMarkdownErr = (t: Test, lines: string[]) => {
+  const out = lines.join('\n')
+  t.notOk(lines.includes('usage'), 'no usage')
+  t.ok(out.length <= 2000, 'at most 2,000 characters')
+  t.notMatch(out, /^\s+at /m, 'no stack frames')
+  t.notMatch(out, /Open an issue/)
+  checkMarkdown(t, out)
+}
 
 t.test('snapshots', async t => {
   await testErr(t, 'not an error', false)
@@ -589,27 +627,30 @@ t.test('advice when the public npm mirror rate limits', async t => {
         statusCode: 429,
       }),
     })
-  const print = (e: unknown) => {
+  const print = (e: unknown, view?: string) => {
     const lines: string[] = []
     printErr(
       e,
       (() => ({ usage: () => 'usage' })) as CommandUsage,
       (...a: string[]) => void lines.push(...a.join(' ').split('\n')),
       { colors: false },
+      { view },
     )
     return lines
   }
-  const mirror = print(
-    requestFailed('https://registry.vlt.io/upstream/npm/abbrev'),
+  const advice =
+    "vlt's public npm mirror is a shared service with usage " +
+    'limits, and this request went over them. Run `vlt setup` to ' +
+    "use your vlt.io account's npm mirror (no usage limits), or set " +
+    'another registry with `vlt config set registries.npm=<url>`.'
+  const mirrorError = requestFailed(
+    'https://registry.vlt.io/upstream/npm/abbrev',
   )
+  const mirror = print(mirrorError)
+  t.ok(mirror.includes(`⚠️ ${advice}`), 'advice printed')
   t.ok(
-    mirror.includes(
-      "⚠️ vlt's public npm mirror is a shared service with usage " +
-        'limits, and this request went over them. Run `vlt setup` to ' +
-        "use your vlt.io account's npm mirror (no usage limits), or set " +
-        'another registry with `vlt config set registries.npm=<url>`.',
-    ),
-    'advice printed',
+    print(mirrorError, 'markdown').includes(advice),
+    'markdown view prints the advice without the emoji',
   )
   const other = print(
     requestFailed('https://registry.npmjs.org/abbrev'),
@@ -618,4 +659,106 @@ t.test('advice when the public npm mirror rate limits', async t => {
     other.some(l => l.startsWith('⚠️')),
     'no advice for other registries',
   )
+})
+
+t.test('markdown view', async t => {
+  const dir = t.testdir()
+  const { CI: _, ...envWithoutCI } = process.env
+  t.intercept(process, 'env', {
+    value: { ...envWithoutCI, XDG_DATA_HOME: dir },
+  })
+  const { printErr } = await t.mockImport<
+    typeof import('../src/print-err.ts')
+  >('../src/print-err.ts')
+  const print = (t: Test, e: unknown, command?: string) => {
+    const lines: string[] = []
+    printErr(
+      e,
+      (() => ({ usage: () => 'usage' })) as CommandUsage,
+      (...a: string[]) => void lines.push(...a.join(' ').split('\n')),
+      { colors: true },
+      { view: 'markdown', command },
+    )
+    checkMarkdownErr(t, lines)
+    return lines
+  }
+
+  t.test('long message on one line', async t => {
+    const message = `\u001b[31mred\u001b[0m \u202Eevil\nmore\r\n${'x'.repeat(5000)}`
+    const lines = print(
+      t,
+      error(message, { code: 'ERESOLVE', spec: 'x@1' }),
+    )
+    t.match(lines[0], /^Resolve Error: red evil more x+\.\.\.$/)
+    t.equal(lines[0]?.length, 400)
+    t.equal(lines[1], '  To satisfy: x@1')
+  })
+
+  t.test('child output cut to its tail', async t => {
+    const traversal = (stderr: string, stdout: string) =>
+      new Error('failed graph traversal', {
+        cause: {
+          code: 'GRAPHRUN_TRAVERSAL',
+          node: { id: joinDepIDTuple(['workspace', 'a']) },
+          path: [],
+          cause: new Error('command failed', {
+            cause: {
+              command: 'node test.js',
+              args: [],
+              stdout,
+              stderr,
+              cwd: '/x/a',
+              status: 1,
+              signal: null,
+            },
+          }),
+        },
+      })
+    const lines = print(
+      t,
+      traversal('err\n'.repeat(2500), 'out\n'.repeat(2500)),
+    )
+    const out = lines.join('\n')
+    t.ok(out.length <= 2000)
+    t.strictSame(
+      lines.filter(l => l.startsWith('```')),
+      ['```text', '```'],
+      'one fence',
+    )
+    const start = lines.indexOf('```text')
+    t.equal(lines[start - 1], 'Output:')
+    t.match(lines[start + 1], /^\[\d+ earlier lines omitted\]$/)
+    t.equal(lines[start + 2], 'out')
+    t.equal(lines[lines.indexOf('```', start + 1) + 1], 'Status: 1')
+
+    const blank = print(t, traversal(' \n', ''))
+    t.notOk(blank.includes('Output:'), 'no output to print')
+  })
+
+  t.test('help pointers', async t => {
+    const usageError = error('bad', { code: 'EUSAGE' })
+    for (const [command, help] of [
+      ['help', 'vlt help'],
+      [undefined, 'vlt help'],
+      ['ls', 'vlt help ls'],
+    ] as const) {
+      t.equal(
+        print(t, usageError, command).at(-1),
+        `Run \`${help}\` for usage`,
+      )
+    }
+    t.equal(
+      print(t, error('bad', { code: 'EQUERY' }), 'ls').at(-1),
+      'Run `vlt help query` for the query syntax',
+    )
+  })
+
+  t.test('names the error log in CI', async t => {
+    t.intercept(process, 'env', {
+      value: { ...process.env, CI: '1' },
+    })
+    const lines = print(t, { marker: 'ci-log-marker' }, 'ls')
+    t.match(lines.join('\n'), /Full details written to:/)
+    t.notMatch(lines.join('\n'), /Full details:|ci-log-marker/)
+  })
 })

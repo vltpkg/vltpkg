@@ -35,8 +35,15 @@ const {
   '../src/output.ts',
   {
     '../src/print-err.ts': t.createMock(printErr, {
-      printErr(err: unknown) {
+      printErr(
+        err: unknown,
+        _usage: unknown,
+        _stderr: unknown,
+        _opts: unknown,
+        context: unknown,
+      ) {
         errsPrinted.push(err)
+        errContexts.push(context)
       },
     }),
     '../src/view.ts': view,
@@ -49,6 +56,8 @@ const {
 )
 
 const errsPrinted: unknown[] = []
+// the view and command each printErr call got
+const errContexts: unknown[] = []
 // errsPrinted.length at each conf.abort()
 const aborted: number[] = []
 const abort = () => {
@@ -255,6 +264,24 @@ t.test('outputCommand', async t => {
     t.strictSame(aborted, [1], 'aborted after printing')
     t.equal(process.exitCode, 1)
     t.strictSame(errsPrinted, [new Error('poop')])
+  })
+
+  t.test('fail output passes the view and the command', async t => {
+    errContexts.length = 0
+    const { exitCode = 0 } = process
+    t.teardown(() => {
+      if (t.passing()) process.exitCode = exitCode
+    })
+    cliCommand.command = async () => {
+      throw new Error('poop')
+    }
+    await outputCommand(cliCommand, {
+      explicit: {},
+      values: { view: 'inspect' },
+      command: 'ls',
+      abort,
+    } as unknown as LoadedConfig)
+    t.strictSame(errContexts, [{ view: 'inspect', command: 'ls' }])
   })
 
   t.test('fail output with error cause code', async t => {
