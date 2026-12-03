@@ -26,6 +26,7 @@ import type {
 import type { DepID } from '@vltpkg/dep-id'
 import type { EdgeLike, NodeLike } from '@vltpkg/types'
 import { MermaidImageView } from '../mermaid-image-view.ts'
+import { graphMarkdownView } from '../markdown-graph.ts'
 import type { CommandFn, CommandUsage } from '../index.ts'
 import type { Views } from '../view.ts'
 import type { LoadedConfig } from '../config/index.ts'
@@ -149,6 +150,14 @@ export const views = {
   count: (result: QueryResult) => result.edges.length,
   svg: MermaidImageView,
   png: MermaidImageView,
+  // an empty result does not record the query, so it is read the way
+  // the command reads it: --target before the positional
+  markdown: (result: QueryResult, _, conf: LoadedConfig) =>
+    graphMarkdownView(
+      result,
+      conf,
+      conf.get('target') || conf.positionals[0],
+    ),
 } as const satisfies Views<QueryResult>
 
 export const command: CommandFn<QueryResult> = async conf => {

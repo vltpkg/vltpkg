@@ -11,6 +11,7 @@ import { Monorepo } from '@vltpkg/workspaces'
 import type { SpecOptions } from '@vltpkg/spec'
 import type { Test } from 'tap'
 import type { LoadedConfig } from '../../src/config/index.ts'
+import { checkMarkdown } from '../fixtures/markdown-check.ts'
 
 t.cleanSnapshot = s =>
   s.replace(
@@ -159,6 +160,36 @@ const runCommand = async (
     : output
 }
 
+/**
+ * The markdown view of a run, checked against the markdown rules. The
+ * view value is not human, which prints notes of its own.
+ */
+const runMarkdown = async (
+  t: Test,
+  {
+    options,
+    positionals = [],
+    values = {},
+  }: {
+    options: object
+    positionals?: string[]
+    values?: Record<string, unknown>
+  },
+  cmd = Command,
+) => {
+  const vals: Record<string, unknown> = { view: 'json', ...values }
+  const config = {
+    options,
+    positionals,
+    values: vals,
+    get: (key: string) => vals[key],
+  } as unknown as LoadedConfig
+  const res = await cmd.command(config)
+  const out = cmd.views.markdown(res, {}, config)
+  checkMarkdown(t, out)
+  return { out, res }
+}
+
 t.test('query', async t => {
   t.matchSnapshot(Command.usage().usage(), 'should have usage')
 
@@ -215,6 +246,13 @@ t.test('query', async t => {
     5,
     'should list pkgs count',
   )
+
+  for (const q of ['*', '#foo', '#nope']) {
+    t.matchSnapshot(
+      (await runMarkdown(t, { positionals: [q], options })).out,
+      `should list ${q} in markdown format`,
+    )
+  }
 
   await t.test('expect-results option', async t => {
     t.matchSnapshot(
@@ -1114,6 +1152,98 @@ t.test('query', async t => {
       },
     )
   })
+})
+
+t.test('markdown counts match the count and json views', async t => {
+  const mainManifest = { name: 'counts', version: '1.0.0' }
+  const dir = t.testdir({
+    node_modules: { '.vlt-lock.json': '{}' },
+    'package.json': JSON.stringify(mainManifest),
+    'vlt.json': JSON.stringify({
+      workspaces: { packages: ['./packages/*'] },
+    }),
+    packages: {
+      w: {
+        'package.json': JSON.stringify({
+          name: 'w',
+          version: '1.0.0',
+        }),
+      },
+    },
+  })
+  t.chdir(dir)
+  unload()
+  const monorepo = Monorepo.load(dir)
+  const graph = new Graph.Graph({
+    projectRoot: dir,
+    mainManifest,
+    monorepo,
+  })
+  const root = graph.mainImporter
+  const w = [...graph.importers].find(n => n.name === 'w')!
+  graph.placePackage(
+    root,
+    'prod',
+    Spec.parse('abbrev2', 'npm:abbrev@^2.0.0'),
+    {
+      name: 'abbrev',
+      version: '2.0.0',
+    },
+  )
+  graph.placePackage(root, 'prod', Spec.parse('old', '^1.0.0'), {
+    name: 'old',
+    version: '1.0.0',
+    deprecated: 'no longer maintained',
+  })
+  graph.placePackage(root, 'optional', Spec.parse('opt', '^1.0.0'))
+  graph.placePackage(w, 'prod', Spec.parse('ms', '^2.0.0'), {
+    name: 'ms',
+    version: '2.1.3',
+  })
+  sharedOptions.packageJson.read = () => mainManifest
+  const C = await mockQuery(t, { graph })
+  const options = { ...sharedOptions, projectRoot: dir, monorepo }
+  const edgeCount = (out: string) =>
+    Number(/, (\d+) edges?\b/.exec(out)?.[1])
+
+  for (const q of ['*', '#ms']) {
+    const { out, res } = await runMarkdown(
+      t,
+      { positionals: [q], options },
+      C,
+    )
+    t.equal(
+      edgeCount(out),
+      C.views.count(res),
+      `${q}: the count view`,
+    )
+    const rows = out
+      .slice(out.indexOf('```text\n') + 8, out.lastIndexOf('\n```'))
+      .split('\n')
+      .filter(line => !line.startsWith(' '))
+      .map(line => line.split(' ')[0])
+    const json = C.views
+      .json(res)
+      .flatMap(item =>
+        item.to ? [`${item.to.name}@${item.to.version}`] : [],
+      )
+    t.strictSame(new Set(rows), new Set(json), `${q}: the json view`)
+  }
+
+  // a dependency on a workspace hides its workspace edge in the human
+  // view, while json and count list both
+  graph.addEdge('prod', Spec.parse('w', 'workspace:*'), root, w)
+  const { out, res } = await runMarkdown(
+    t,
+    { positionals: ['#w'], options },
+    C,
+  )
+  const highlighted =
+    C.views.human(res, { colors: true }).split('\u001b[33m').length -
+    1
+  t.equal(C.views.count(res), 2)
+  t.equal(edgeCount(out), 1, 'the edges the human view highlights')
+  t.equal(highlighted, 1)
 })
 
 t.test('install validation', async t => {

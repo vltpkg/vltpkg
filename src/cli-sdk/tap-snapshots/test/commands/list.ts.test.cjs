@@ -225,6 +225,15 @@ my-project
 
 `
 
+exports[`test/commands/list.ts > TAP > list > should list all pkgs in markdown format 1`] = `
+my-project@1.0.0: 2 packages, 3 edges match \`#@foo\\/bazz, #bar\`
+
+\`\`\`text
+@foo/bazz@1.0.0 <- my-project (^1.0.0), custom:baz@1.0.0 (^1.0.0)
+bar@1.0.0 <- my-project (^1.0.0)
+\`\`\`
+`
+
 exports[`test/commands/list.ts > TAP > list > should list mermaid in json format 1`] = `
 flowchart TD
 a("root:my-project")
@@ -368,6 +377,15 @@ exports[`test/commands/list.ts > TAP > list > should list pkgs in json format 2`
 ]
 `
 
+exports[`test/commands/list.ts > TAP > list > should list pkgs in markdown format 1`] = `
+my-project@1.0.0: 2 packages, 2 edges
+
+\`\`\`text
+@foo/bazz@1.0.0 <- my-project (^1.0.0), +1 other dependent
+bar@1.0.0 <- my-project (^1.0.0)
+\`\`\`
+`
+
 exports[`test/commands/list.ts > TAP > list > should list pkgs in mermaid format 1`] = `
 flowchart TD
 a("root:my-project")
@@ -500,6 +518,15 @@ exports[`test/commands/list.ts > TAP > list > workspaces > should list workspace
     "overridden": false
   }
 ]
+`
+
+exports[`test/commands/list.ts > TAP > list > workspaces > should list workspaces in markdown format 1`] = `
+my-project@1.0.0: 2 workspaces, 2 edges
+
+\`\`\`text
+a@1.0.0 [workspace packages/a] <- my-project (workspace)
+b@1.0.0 [workspace packages/b] <- my-project (workspace)
+\`\`\`
 `
 
 exports[`test/commands/list.ts > TAP > list > workspaces > should use specified workspace as scope selector 1`] = `
