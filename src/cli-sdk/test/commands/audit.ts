@@ -1,5 +1,5 @@
 import t from 'tap'
-import { baseDepID, joinDepIDTuple } from '@vltpkg/dep-id'
+import { baseDepID, joinDepIDTuple, splitDepID } from '@vltpkg/dep-id'
 import * as Graph from '@vltpkg/graph'
 import { PackageJson } from '@vltpkg/package-json'
 import * as SecurityArchiveModule from '@vltpkg/security-archive'
@@ -116,11 +116,13 @@ const run = async ({
   values = {},
   positionals = [],
   monorepo,
+  packageInfo,
 }: {
   dir: string
   values?: Record<string, unknown>
   positionals?: string[]
   monorepo?: Monorepo
+  packageInfo?: { packument: (spec: Spec) => Promise<unknown> }
 }) => {
   const v: Record<string, unknown> = { view: 'json', ...values }
   const conf = {
@@ -129,6 +131,7 @@ const run = async ({
       packageJson: new PackageJson(),
       scurry: new PathScurry(dir),
       monorepo,
+      packageInfo,
     },
     positionals,
     values: v,
@@ -304,6 +307,72 @@ t.test('audits the installed graph', async t => {
       'Warning: could not fetch security data: boom',
     ])
   })
+})
+
+t.test('checks the fix it recommends', async t => {
+  reset()
+  const dir = installed(t)
+  graph = newGraph(dir)
+  const cve = {
+    key: 'c',
+    type: 'cve',
+    severity: 'high',
+    props: {
+      vulnerableVersionRange: '< 1.0.1',
+      firstPatchedVersionIdentifier: '1.0.1',
+    },
+  } as unknown as PackageAlert
+  const vuln = place(graph.mainImporter, 'vuln', [cve])
+  // a registry package reached only through a git dependency has no
+  // registry to look its versions up in
+  const [, registry] = splitDepID(vuln.id)
+  const odd = graph.addNode(
+    joinDepIDTuple(['registry', registry, 'odd@1.0.0']),
+    { name: 'odd', version: '1.0.0' },
+  )
+  graph.addEdge(
+    'prod',
+    Spec.parse('odd', 'github:a/odd', specOptions),
+    graph.mainImporter,
+    odd,
+  )
+  reports.set(baseDepID(odd.id), {
+    alerts: [cve],
+  } as unknown as PackageReportData)
+  const target = joinDepIDTuple(['registry', registry, 'vuln@1.0.2'])
+  reports.set(target, { alerts: [] } as unknown as PackageReportData)
+
+  const asked: string[] = []
+  const { result } = await run({
+    dir,
+    packageInfo: {
+      packument: async spec => {
+        asked.push(String(spec))
+        return {
+          versions: {
+            '1.0.0': {},
+            '1.0.1': { deprecated: 'bad release' },
+            '1.0.2': {},
+          },
+        }
+      },
+    },
+  })
+  t.strictSame(
+    result.summary.high.map(p => [p.name, p.remediation]),
+    [
+      ['odd', undefined],
+      ['vuln', ['fix: vlt install vuln@1.0.2']],
+    ],
+  )
+  t.strictSame(asked, ['vuln@^1.0.0'])
+  t.equal(startCalls.length, 2)
+  t.strictSame(
+    startCalls[1]?.nodes.map(n => [n.id, n.name, n.version]),
+    [[target, 'vuln', '1.0.2']],
+    'the candidate is looked up in the feed',
+  )
+  t.equal(startCalls[1]?.revalidate, 'blocking')
 })
 
 t.test('workspaces', async t => {

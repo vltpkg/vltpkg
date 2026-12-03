@@ -9,12 +9,12 @@ import { usesNpmRegistry } from '@vltpkg/security-archive'
 import { parse, parseRange } from '@vltpkg/semver'
 import { safeText, safeUrl } from './safe-text.ts'
 import type { DepID } from '@vltpkg/dep-id'
-import type { Node, SubgraphOptions } from '@vltpkg/graph'
+import type { Dependent, Node, SubgraphOptions } from '@vltpkg/graph'
 import type {
   PackageAlert,
   PackageReportData,
 } from '@vltpkg/security-archive'
-import type { Version } from '@vltpkg/semver'
+import type { Range, Version } from '@vltpkg/semver'
 
 const styleText = (
   format: Parameters<typeof utilStyleText>[0],
@@ -275,54 +275,271 @@ const toFinding = (
 }
 
 /**
- * An advisory's affected range as a semver range. Advisories write
- * comparators with a space after the operator and separate
- * alternatives with `;`: `>= 4.0.0 < 4.17.21; >= 5.0.0 < 5.0.1`.
+ * An advisory's affected range, one semver range per alternative, or
+ * undefined when any alternative cannot be read. Advisories write
+ * comparators with a space after the operator, separate alternatives
+ * with `;`, and sometimes list versions with `,`:
+ * `>= 4.0.0 < 4.17.21; >= 5.0.0 < 5.0.1`, `= 3.0.0, 4.0.0`.
+ *
+ * A comma is read as one more alternative. Where a comma means "and"
+ * instead (`>= 1.0.0, < 1.1.12`), that makes the range wider, so it can
+ * only keep a fix from being offered, never offer a wrong one.
  */
-const advisoryRange = (text: unknown) => {
+const advisoryRanges = (text: unknown): Range[] | undefined => {
   if (typeof text !== 'string') return undefined
-  const alternatives = text
-    .split(';')
-    .map(a => a.trim().replace(/(<=|>=|<|>|=)\s+/g, '$1'))
-    .filter(Boolean)
-  return alternatives.length > 0 ?
-      parseRange(alternatives.join(' || '))
-    : undefined
+  const ranges: Range[] = []
+  for (const part of text.split(/[;,]/)) {
+    const alternative = part.trim().replace(/(<=|>=|<|>|=)\s+/g, '$1')
+    if (!alternative) continue
+    const range = parseRange(alternative)
+    if (!range) return undefined
+    ranges.push(range)
+  }
+  return ranges.length > 0 ? ranges : undefined
 }
 
 /**
- * The version that fixes every vulnerability on a package, when there
- * is one to recommend: each vulnerability names its first patched
- * version, the highest of those is a release (not a prerelease) above
- * the installed version, and no advisory's range includes it.
+ * Where the search for a fix starts: the highest version an advisory
+ * names as its first patched one, and every affected range the fix
+ * must stay out of.
  */
-const fixVersion = (
+type FixFloor = { floor: Version; ranges: Range[] }
+
+/**
+ * The {@link FixFloor} for a package's vulnerabilities, when each one
+ * names a patched version and a readable range, and the highest of the
+ * patched versions is above the installed one.
+ */
+const fixFloor = (
   installed: string | undefined,
   vulnerabilities: PackageAlert[],
-): Version | undefined => {
-  let target: Version | undefined
-  const ranges: unknown[] = []
+): FixFloor | undefined => {
+  let floor: Version | undefined
+  const ranges: Range[] = []
   for (const alert of vulnerabilities) {
     const props: Record<string, unknown> =
       isRecord(alert.props) ? alert.props : {}
-    const version = parseVersion(props.firstPatchedVersionIdentifier)
-    if (!version) return undefined
-    if (!target || version.greaterThan(target)) target = version
-    ranges.push(props.vulnerableVersionRange)
+    const patched = parseVersion(props.firstPatchedVersionIdentifier)
+    const affected = advisoryRanges(props.vulnerableVersionRange)
+    if (!patched || !affected) return undefined
+    if (!floor || patched.greaterThan(floor)) floor = patched
+    ranges.push(...affected)
   }
   const current = parseVersion(installed)
-  if (
-    !target ||
-    target.prerelease ||
-    (current && !target.greaterThan(current))
-  ) {
+  if (!floor || (current && !floor.greaterThan(current))) {
     return undefined
   }
-  for (const text of ranges) {
-    const range = advisoryRange(text)
-    if (!range || target.satisfies(range)) return undefined
+  return { floor, ranges }
+}
+
+/**
+ * The lowest published release at or above the floor that is not
+ * deprecated and is outside every affected range.
+ */
+const lowestSafe = (
+  published: ReadonlyMap<string, boolean>,
+  { floor, ranges }: FixFloor,
+): Version | undefined => {
+  let best: Version | undefined
+  for (const [text, deprecated] of published) {
+    const version = deprecated ? undefined : parseVersion(text)
+    if (
+      !version ||
+      version.prerelease ||
+      version.lessThan(floor) ||
+      (best && !version.lessThan(best)) ||
+      ranges.some(range => version.satisfies(range))
+    ) {
+      continue
+    }
+    best = version
   }
-  return target
+  return best
+}
+
+/** A reported alert, with the kind and severity it is reported at. */
+type Reported = {
+  alert: PackageAlert
+  kind: FindingKind
+  severity: SeverityLevel
+}
+
+/**
+ * The alerts of a report that `vlt audit` reports, an alert listed
+ * more than once (the same type and key) kept once; and every
+ * vulnerability alert, copies included, for the fix.
+ */
+const reportedAlerts = (
+  report: PackageReportData | undefined,
+): { findings: Reported[]; vulnerabilities: PackageAlert[] } => {
+  const alerts: unknown[] =
+    Array.isArray(report?.alerts) ? report.alerts : []
+  const findings: Reported[] = []
+  const vulnerabilities: PackageAlert[] = []
+  const byKey = new Map<string, Reported>()
+  for (const alert of alerts) {
+    if (!isAlert(alert)) continue
+    const kind = alertKind(alert)
+    if (!kind) continue
+    if (kind === 'vulnerability') vulnerabilities.push(alert)
+    const reported = {
+      alert,
+      kind,
+      severity: alertSeverity(alert, kind),
+    }
+    if (typeof alert.key !== 'string' || !alert.key) {
+      findings.push(reported)
+      continue
+    }
+    const key = `${alert.type}\0${alert.key}`
+    if (!byKey.has(key)) {
+      byKey.set(key, reported)
+      findings.push(reported)
+    }
+  }
+  return { findings, vulnerabilities }
+}
+
+/** Malware and typosquats are not fixed by another version. */
+const fixable = (findings: Reported[]) =>
+  findings.every(f => f.kind !== 'malware' && f.kind !== 'typosquat')
+
+/**
+ * What checking a fix needs from outside the graph. A lookup that
+ * fails, or answers undefined, means no fix is recommended.
+ */
+export type FixLookup = {
+  /**
+   * The published versions of the package `node` is a copy of, each
+   * mapped to whether it is deprecated.
+   */
+  versions: (
+    node: Node,
+  ) => Promise<ReadonlyMap<string, boolean> | undefined>
+  /**
+   * The security report of `version` of the package each `node` is a
+   * copy of, in order; undefined where there is none.
+   */
+  reports: (
+    wanted: { node: Node; version: string }[],
+  ) => Promise<(PackageReportData | undefined)[]>
+}
+
+/**
+ * How many candidates a fix search checks against the feed, per
+ * package, before it gives up.
+ */
+export const maxFixRounds = 3
+
+export type FindFixTargetsOptions = {
+  /** the audited packages; importers among them are skipped */
+  nodes: Iterable<Node>
+  /** the base ids of the packages the discovery query matched */
+  flagged: Set<DepID>
+  archive: AuditArchive
+  lookup: FixLookup
+}
+
+/**
+ * The version to recommend, by base dep id, for every flagged package
+ * whose findings a newer version can fix: vulnerabilities, with no
+ * malware or typosquat among them.
+ *
+ * The candidate is the lowest published release at or above every
+ * advisory's first patched version, outside every affected range, and
+ * not deprecated. It is then looked up in the feed: when it has
+ * vulnerabilities of its own the search goes on above them, at most
+ * {@link maxFixRounds} candidates in all. A candidate with any other
+ * finding, one the feed has no data for, or a lookup that fails ends
+ * the search with no fix, so a recommended version is never one the
+ * audit would flag.
+ */
+export const findFixTargets = async ({
+  nodes,
+  flagged,
+  archive,
+  lookup,
+}: FindFixTargetsOptions): Promise<Map<DepID, Version>> => {
+  type Search = FixFloor & { id: DepID; node: Node }
+  let searches: Search[] = []
+  const seen = new Set<DepID>()
+  for (const node of nodes) {
+    const id = baseDepID(node.id)
+    if (
+      node.importer ||
+      seen.has(id) ||
+      !flagged.has(id) ||
+      !usesNpmRegistry(node)
+    ) {
+      continue
+    }
+    seen.add(id)
+    const { findings, vulnerabilities } = reportedAlerts(
+      archive.get(id),
+    )
+    if (!fixable(findings)) continue
+    const floor = fixFloor(node.version, vulnerabilities)
+    if (floor) searches.push({ ...floor, id, node })
+  }
+
+  const targets = new Map<DepID, Version>()
+  const published = new Map<
+    DepID,
+    Promise<ReadonlyMap<string, boolean> | undefined>
+  >()
+  const publishedOf = ({ id, node }: Search) => {
+    let versions = published.get(id)
+    if (!versions) {
+      versions = lookup.versions(node).catch(() => undefined)
+      published.set(id, versions)
+    }
+    return versions
+  }
+  for (
+    let round = 0;
+    round < maxFixRounds && searches.length > 0;
+    round++
+  ) {
+    const candidates: (Search & { version: Version })[] = []
+    const versions = await Promise.all(searches.map(publishedOf))
+    for (const [i, search] of searches.entries()) {
+      const found = versions[i]
+      const version = found && lowestSafe(found, search)
+      if (version) candidates.push({ ...search, version })
+    }
+    if (candidates.length === 0) break
+    const reports = await lookup
+      .reports(
+        candidates.map(({ node, version }) => ({
+          node,
+          version: String(version),
+        })),
+      )
+      .catch(() => [])
+    searches = []
+    for (const [i, candidate] of candidates.entries()) {
+      const report = reports[i]
+      if (!report) continue
+      const { findings, vulnerabilities } = reportedAlerts(report)
+      if (findings.length === 0) {
+        targets.set(candidate.id, candidate.version)
+        continue
+      }
+      if (findings.some(f => f.kind !== 'vulnerability')) continue
+      const next = fixFloor(
+        String(candidate.version),
+        vulnerabilities,
+      )
+      if (next) {
+        searches.push({
+          ...candidate,
+          floor: next.floor,
+          ranges: [...candidate.ranges, ...next.ranges],
+        })
+      }
+    }
+  }
+  return targets
 }
 
 /** At most `max` items, then "and N more". */
@@ -334,57 +551,71 @@ const capList = (items: string[], max: number): string[] =>
 const workspacePath = /^[\w@./-]+$/
 
 /**
- * The `vlt install` command that moves a direct dependency to `target`,
- * when one command does it: every importer that depends on it declares
- * it under its own name (an alias would gain a second dependency), and
- * they are either the project root or only workspaces.
+ * Whether moving from `installed` to `target` leaves the range a caret
+ * would allow, i.e. a new major version (or minor or patch below 1.0.0)
+ * that may break its users.
+ */
+const crossesMajor = (
+  installed: string | undefined,
+  target: Version,
+): boolean => {
+  const range = parseRange(`^${String(installed)}`)
+  return !range || !target.satisfies(range)
+}
+
+/**
+ * The `vlt install` commands that move a direct dependency to
+ * `target`, one per importer that declares it, the project root first:
+ * one command naming several workspaces can change the type of a
+ * dependency they declare differently. None when one of them declares
+ * it under another name (an alias would gain a second dependency).
  */
 const installFix = (
   name: string,
   declarations: Declaration[],
   target: Version,
-): string | undefined => {
+  major: boolean,
+): string[] | undefined => {
   if (
     !validPackageName.test(name) ||
     declarations.some(d => d.name !== name)
   ) {
     return undefined
   }
-  const importers = new Set(declarations.map(d => d.importer))
-  const atRoot = [...importers].filter(i => i.mainImporter)
-  if (atRoot.length > 0) {
-    return atRoot.length === importers.size ?
-        `fix: vlt install ${name}@${target}`
-      : undefined
-  }
-  const flags: string[] = []
-  for (const importer of importers) {
+  const fix = major ? 'fix (semver-major)' : 'fix'
+  let root: string | undefined
+  const workspaces: string[] = []
+  for (const importer of new Set(declarations.map(d => d.importer))) {
+    if (importer.mainImporter) {
+      root = `${fix}: vlt install ${name}@${target}`
+      continue
+    }
     const path = importer.location.replace(/^\.\//, '')
     if (!workspacePath.test(path)) return undefined
-    flags.push(`-w ${path}`)
+    workspaces.push(
+      `${fix}: vlt install -w ${path} ${name}@${target}`,
+    )
   }
-  return `fix: vlt install ${flags.sort().join(' ')} ${name}@${target}`
+  return [...(root ? [root] : []), ...workspaces.sort()]
 }
 
 /**
- * Whether the dependents of a transitive package already allow
- * `target`, so `vlt update` reaches it, or which of them must change.
+ * What the dependents of a package say about `target`: `vlt update`
+ * reaches it when every one of them allows it, else which of them must
+ * change. Undefined when there are none, or when one declares no
+ * range, since then nothing can be said for all of them.
  */
 const dependentsFix = (
   name: string,
-  nodes: Node[],
+  dependents: Dependent[],
   target: Version,
-  { within }: SubgraphOptions,
+  every: string,
 ): string | undefined => {
   const ranged = new Map<string, string>()
-  for (const node of nodes) {
-    for (const { name: dependent, range } of getDependents(node, {
-      within,
-    })) {
-      if (range === undefined) continue
-      const entry = `${safeText(dependent, 128)} (${safeText(range, 64)})`
-      if (!ranged.has(entry)) ranged.set(entry, range)
-    }
+  for (const { name: dependent, range } of dependents) {
+    if (range === undefined) return undefined
+    const entry = `${safeText(dependent, 128)} (${safeText(range, 64)})`
+    if (!ranged.has(entry)) ranged.set(entry, range)
   }
   if (ranged.size === 0) return undefined
   const blocked = [...ranged]
@@ -396,10 +627,53 @@ const dependentsFix = (
     .sort()
   if (blocked.length === 0) {
     return validPackageName.test(name) ?
-        `reachable: ${target} is allowed by every dependent, run \`vlt update ${name}\``
-      : `reachable: ${target} is allowed by every dependent`
+        `reachable: ${target} is allowed by ${every}, run \`vlt update ${name}\``
+      : `reachable: ${target} is allowed by ${every}`
   }
   return `blocked: ${target} is not allowed by ${capList(blocked, 5).join(', ')}`
+}
+
+/**
+ * The remediation lines for a flagged package moving to `target`. A
+ * direct dependency gets its `vlt install` commands, then what its
+ * other dependents say, since their copies stay where they are; a
+ * transitive one gets what its dependents say. None when something
+ * cannot be said safely.
+ */
+const remediationFor = (
+  group: Node[],
+  declared: Declaration[],
+  target: Version,
+  { within }: SubgraphOptions,
+): string[] | undefined => {
+  const [node] = group as [Node, ...Node[]]
+  const declaring = new Set(declared.map(d => d.importer))
+  const dependents = group
+    .flatMap(n => getDependents(n, { within }))
+    .filter(d => !declaring.has(d.node))
+  if (declared.length === 0) {
+    const line = dependentsFix(
+      node.name,
+      dependents,
+      target,
+      'every dependent',
+    )
+    return line ? [line] : undefined
+  }
+  const install = installFix(
+    node.name,
+    declared,
+    target,
+    crossesMajor(node.version, target),
+  )
+  if (!install || dependents.length === 0) return install
+  const line = dependentsFix(
+    node.name,
+    dependents,
+    target,
+    'every other dependent',
+  )
+  return line ? [...install, line] : undefined
 }
 
 export type AuditPackage = {
@@ -417,8 +691,11 @@ export type AuditPackage = {
   pathCountTruncated: boolean
   /** most severe first */
   findings: AuditFinding[]
-  /** what to do about it, when that can be said safely (human view) */
-  remediation?: string
+  /**
+   * What to do about it, one line each, when that can be said safely
+   * (human view)
+   */
+  remediation?: string[]
 }
 
 export type AuditResult = {
@@ -463,6 +740,11 @@ export type BuildAuditOptions = {
   /** the base ids of the packages the discovery query matched */
   flagged: Set<DepID>
   archive: AuditArchive
+  /**
+   * The checked version to recommend, by base dep id, from
+   * {@link findFixTargets}. Packages without one get no remediation.
+   */
+  targets?: ReadonlyMap<DepID, Version>
   /** called for diagnostics, e.g. an alert severity nobody knows */
   warn?: (message: string) => void
 }
@@ -498,6 +780,7 @@ export const buildAuditResult = ({
   subgraph = {},
   flagged,
   archive,
+  targets,
   warn = () => {},
 }: BuildAuditOptions): AuditResult => {
   const result: AuditResult = {
@@ -547,29 +830,15 @@ export const buildAuditResult = ({
     if (hasBundled(node)) result.bundled.push(label(node))
     if (!flagged.has(id)) continue
 
-    const alerts = Array.isArray(report.alerts) ? report.alerts : []
     const findings: AuditFinding[] = []
-    const vulnerabilities: PackageAlert[] = []
-    const seen = new Set<string>()
-    let fixable = true
-    for (const alert of alerts as unknown[]) {
-      if (!isAlert(alert)) continue
-      const kind = alertKind(alert)
-      if (!kind) continue
-      // the same alert listed twice is one finding
-      if (typeof alert.key === 'string' && alert.key) {
-        const id = `${alert.type}\0${alert.key}`
-        if (seen.has(id)) continue
-        seen.add(id)
-      }
+    for (const { alert, kind, severity } of reportedAlerts(report)
+      .findings) {
       if (kind !== 'malware' && !statedSeverity(alert)) {
         warn(
-          `${label(node)}: unrecognized severity ${JSON.stringify(safeText(alert.severity, 32))} on a ${safeText(alert.type, 64)} alert, using ${alertSeverity(alert, kind)}`,
+          `${label(node)}: unrecognized severity ${JSON.stringify(safeText(alert.severity, 32))} on a ${safeText(alert.type, 64)} alert, using ${severity}`,
         )
       }
       findings.push(toFinding(alert, kind))
-      if (kind === 'vulnerability') vulnerabilities.push(alert)
-      if (kind === 'malware' || kind === 'typosquat') fixable = false
     }
     if (findings.length === 0) continue
     findings.sort(
@@ -601,17 +870,10 @@ export const buildAuditResult = ({
       findings,
     }
     if (!pkg.path) delete pkg.path
-    const target =
-      fixable && vulnerabilities.length > 0 ?
-        fixVersion(node.version, vulnerabilities)
-      : undefined
-    if (target) {
-      const remediation =
-        direct ?
-          installFix(node.name, declared, target)
-        : dependentsFix(node.name, group, target, subgraph)
-      if (remediation) pkg.remediation = remediation
-    }
+    const target = targets?.get(id)
+    const remediation =
+      target && remediationFor(group, declared, target, subgraph)
+    if (remediation) pkg.remediation = remediation
 
     result.summary[pkg.severity].push(pkg)
     result.total++
@@ -848,7 +1110,9 @@ const formatAuditRows = (
           `${indent}and ${hidden} more finding${hidden === 1 ? '' : 's'}`,
         )
       }
-      if (pkg.remediation) lines.push(`${indent}${pkg.remediation}`)
+      for (const line of pkg.remediation ?? []) {
+        lines.push(`${indent}${line}`)
+      }
       if (pkg.path) {
         const more = pkg.pathCount - 1
         const others =

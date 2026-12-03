@@ -10,12 +10,14 @@ import {
   auditJSON,
   auditQuery,
   buildAuditResult,
+  findFixTargets,
   formatAuditSummary,
 } from '../audit-helpers.ts'
 import { commandUsage } from '../config/usage.ts'
 import { assertVltInstalled } from '../is-vlt-installed.ts'
 import { stderr } from '../output.ts'
 import { safeText } from '../safe-text.ts'
+import { createStubVersion } from '../stub-node.ts'
 import { isVerbose } from '../verbose-log.ts'
 import type { DepID } from '@vltpkg/dep-id'
 import type { Graph, Node } from '@vltpkg/graph'
@@ -23,7 +25,7 @@ import type {
   PackageReportData,
   SecurityArchiveLike,
 } from '@vltpkg/security-archive'
-import type { AuditResult } from '../audit-helpers.ts'
+import type { AuditResult, FixLookup } from '../audit-helpers.ts'
 import type { LoadedConfig } from '../config/index.ts'
 import type { CommandFn, CommandUsage } from '../index.ts'
 import type { Views } from '../view.ts'
@@ -109,6 +111,39 @@ const selectImporters = (
   }
   return { importers: [...graph.importers], selected: false }
 }
+
+/**
+ * Looks fix candidates up: their versions in the registry the package
+ * was installed from, and their security data in the feed, as fresh as
+ * the audit's own.
+ */
+const fixLookup = (conf: LoadedConfig): FixLookup => ({
+  versions: async node => {
+    const edge = [...node.edgesIn].find(
+      e => e.spec.final.type === 'registry',
+    )
+    if (!edge) return undefined
+    const { versions } = await conf.options.packageInfo.packument(
+      edge.spec,
+    )
+    return new Map(
+      Object.entries(versions).map(([version, manifest]) => [
+        version,
+        !!manifest.deprecated,
+      ]),
+    )
+  },
+  reports: async wanted => {
+    const stubs = wanted.map(({ node, version }) =>
+      createStubVersion(node, version),
+    )
+    const archive = await SecurityArchive.start({
+      nodes: stubs,
+      revalidate: 'blocking',
+    })
+    return stubs.map(({ id }) => archive.get(id))
+  },
+})
 
 /** The importers and everything they depend on, at any depth. */
 const reachableFrom = (importers: Node[]): Set<Node> => {
@@ -196,6 +231,7 @@ export const command: CommandFn<AuditResult> = async conf => {
   const { nodes: matched } = await query.search(auditQuery, {
     signal: new AbortController().signal,
   })
+  const flagged = new Set(matched.map(node => baseDepID(node.id)))
 
   const result = buildAuditResult({
     auditLevel,
@@ -206,8 +242,14 @@ export const command: CommandFn<AuditResult> = async conf => {
       selected ?
         { within: nodes, importers: new Set(importers) }
       : undefined,
-    flagged: new Set(matched.map(node => baseDepID(node.id))),
+    flagged,
     archive: securityArchive,
+    targets: await findFixTargets({
+      nodes,
+      flagged,
+      archive: securityArchive,
+      lookup: fixLookup(conf),
+    }),
     warn: message => {
       if (isVerbose(conf.values.loglevel)) stderr(message)
     },

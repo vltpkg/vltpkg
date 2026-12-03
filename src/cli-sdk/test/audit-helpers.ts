@@ -10,8 +10,10 @@ import {
   auditFails,
   auditJSON,
   buildAuditResult,
+  findFixTargets,
   formatAuditSummary,
   maxFindingsPerPackage,
+  maxFixRounds,
 } from '../src/audit-helpers.ts'
 import type { DepID } from '@vltpkg/dep-id'
 import type { Node } from '@vltpkg/graph'
@@ -23,6 +25,7 @@ import type {
   AuditLevel,
   AuditResult,
   FindingKind,
+  FixLookup,
 } from '../src/audit-helpers.ts'
 
 const specOptions = {
@@ -123,12 +126,72 @@ const cve = (
 type Reports = Map<Node, unknown[] | undefined>
 
 /**
+ * What the registry and the feed say about fix candidates. Every
+ * version in `published` is published (default {@link defaultPublished}),
+ * `deprecated` lists `name@version`s, `reports` gives the alerts of a
+ * `name@version` (`undefined`: the feed has no data) and every other
+ * candidate is clean. `fail` makes one of the lookups reject.
+ */
+type LookupScript = {
+  published?: string[]
+  deprecated?: string[]
+  reports?: Record<string, unknown[] | undefined>
+  fail?: 'versions' | 'reports'
+}
+
+const defaultPublished = [
+  '0.0.8',
+  '0.2.4',
+  '1.0.0',
+  '1.0.1',
+  '1.0.2',
+  '1.2.0',
+  '1.5.0',
+  '2.0.0-beta.1',
+  '2.0.0',
+  '4.17.21',
+  '4.17.22',
+  '4.18.0',
+  '4.18.1',
+]
+
+const scriptedLookup = (
+  {
+    published = defaultPublished,
+    deprecated = [],
+    reports = {},
+    fail,
+  }: LookupScript,
+  asked: string[] = [],
+): FixLookup => ({
+  versions: async node => {
+    if (fail === 'versions') throw new Error('offline')
+    return new Map(
+      published.map(v => [
+        v,
+        deprecated.includes(`${node.name}@${v}`),
+      ]),
+    )
+  },
+  reports: async wanted => {
+    if (fail === 'reports') throw new Error('offline')
+    return wanted.map(({ node, version }) => {
+      const key = `${node.name}@${version}`
+      asked.push(key)
+      if (!(key in reports)) return { alerts: [] } as never
+      const alerts = reports[key]
+      return alerts && ({ alerts } as unknown as PackageReportData)
+    })
+  },
+})
+
+/**
  * Run the audit over a graph. Packages in `reports` have security data
  * (their alerts); `undefined` alerts store a report without an alerts
  * array. Every package with data counts as matched by the query unless
- * `flagged` says otherwise.
+ * `flagged` says otherwise. Fixes are checked with `lookup`.
  */
-const audit = (
+const audit = async (
   graph: Graph,
   reports: Reports,
   {
@@ -136,13 +199,17 @@ const audit = (
     importers = [...graph.importers],
     flagged,
     warn,
+    lookup = {},
+    subgraph,
   }: {
     auditLevel?: AuditLevel
     importers?: Node[]
     flagged?: Node[]
     warn?: (message: string) => void
+    lookup?: LookupScript
+    subgraph?: { within: Set<Node>; importers: Set<Node> }
   } = {},
-): AuditResult => {
+): Promise<AuditResult> => {
   const data = new Map<DepID, PackageReportData>()
   for (const [node, alerts] of reports) {
     data.set(baseDepID(node.id), {
@@ -164,17 +231,27 @@ const audit = (
       },
     } as PackageReportData)
   }
+  const archive = {
+    has: (id: DepID) => data.has(baseDepID(id)),
+    get: (id: DepID) => data.get(baseDepID(id)),
+  }
+  const nodes = [...graph.nodes.values()]
+  const flaggedIds = new Set(
+    flagged ? flagged.map(n => baseDepID(n.id)) : data.keys(),
+  )
   return buildAuditResult({
     auditLevel,
     importers,
-    nodes: graph.nodes.values(),
-    flagged: new Set(
-      flagged ? flagged.map(n => baseDepID(n.id)) : data.keys(),
-    ),
-    archive: {
-      has: id => data.has(baseDepID(id)),
-      get: id => data.get(baseDepID(id)),
-    },
+    nodes,
+    subgraph,
+    flagged: flaggedIds,
+    archive,
+    targets: await findFixTargets({
+      nodes,
+      flagged: flaggedIds,
+      archive,
+      lookup: scriptedLookup(lookup),
+    }),
     warn,
   })
 }
@@ -330,7 +407,7 @@ t.test('alertSeverity', async t => {
 t.test('findings', async t => {
   const graph = newGraph()
   const pkg = place(graph, graph.mainImporter, 'pkg', '1.0.0')
-  const result = audit(
+  const result = await audit(
     graph,
     new Map([
       [
@@ -466,7 +543,7 @@ t.test('coverage', async t => {
     },
   )
 
-  const result = audit(
+  const result = await audit(
     graph,
     new Map<Node, unknown[]>([
       [audited, []],
@@ -526,7 +603,7 @@ t.test('reported packages', async t => {
 
   const repeated = cve('CVE-2026-0001')
   const warnings: string[] = []
-  const result = audit(
+  const result = await audit(
     graph,
     new Map<Node, unknown[] | undefined>([
       [
@@ -594,7 +671,7 @@ t.test('reported packages', async t => {
   ])
 
   t.test('workspace importers', async t => {
-    const result = audit(
+    const result = await audit(
       graph,
       new Map<Node, unknown[]>([[b, [alert('malware')]]]),
       { importers: [a] },
@@ -612,7 +689,7 @@ t.test('reported packages', async t => {
       joinDepIDTuple(['registry', '', 'orphan@1.0.0']),
       { name: 'orphan', version: '1.0.0' },
     )
-    const result = audit(
+    const result = await audit(
       graph,
       new Map<Node, unknown[]>([[orphan, [alert('malware')]]]),
     )
@@ -624,22 +701,31 @@ t.test('reported packages', async t => {
 })
 
 t.test('remediation', async t => {
-  const fix = (
+  const fix = async (
     build: (graph: Graph) => { node: Node; alerts: PackageAlert[] },
+    lookup: LookupScript = {},
   ) => {
     const graph = newGraph()
     const { node, alerts } = build(graph)
-    return onlyPackage(audit(graph, new Map([[node, alerts]])))
-      .remediation
+    return onlyPackage(
+      await audit(graph, new Map([[node, alerts]]), { lookup }),
+    ).remediation
   }
-  const direct = (alerts: PackageAlert[], version = '1.0.0') =>
-    fix(graph => ({
-      node: place(graph, graph.mainImporter, 'pkg', version),
-      alerts,
-    }))
+  const direct = (
+    alerts: PackageAlert[],
+    version = '1.0.0',
+    lookup: LookupScript = {},
+  ) =>
+    fix(
+      graph => ({
+        node: place(graph, graph.mainImporter, 'pkg', version),
+        alerts,
+      }),
+      lookup,
+    )
 
-  t.equal(
-    direct([
+  t.strictSame(
+    await direct([
       cve('CVE-2026-0001', {
         vulnerableVersionRange: '< 1.0.1',
         firstPatchedVersionIdentifier: '1.0.1',
@@ -650,11 +736,11 @@ t.test('remediation', async t => {
       }),
       alert('gptSecurity'),
     ]),
-    'fix: vlt install pkg@1.2.0',
+    ['fix: vlt install pkg@1.2.0'],
     'the highest patched version, once',
   )
   t.equal(
-    direct([
+    await direct([
       cve('CVE-2026-0001', {
         vulnerableVersionRange: '< 1.0.1',
         firstPatchedVersionIdentifier: '1.0.1',
@@ -667,18 +753,18 @@ t.test('remediation', async t => {
     undefined,
     'no fix when one vulnerability has no patched version',
   )
-  t.equal(
-    direct([
+  t.strictSame(
+    await direct([
       cve('CVE-2026-0001', {
         vulnerableVersionRange: '< 2.0.0-beta.1',
         firstPatchedVersionIdentifier: '2.0.0-beta.1',
       }),
     ]),
-    undefined,
-    'no fix to a prerelease',
+    ['fix (semver-major): vlt install pkg@2.0.0'],
+    'a release, never a prerelease',
   )
-  t.equal(
-    direct([
+  t.strictSame(
+    await direct([
       cve('CVE-2026-0001', {
         vulnerableVersionRange: '< 1.0.1',
         firstPatchedVersionIdentifier: '1.0.1',
@@ -688,39 +774,42 @@ t.test('remediation', async t => {
         firstPatchedVersionIdentifier: '1.0.1',
       }),
     ]),
-    undefined,
-    'no fix when an advisory range includes the version',
+    ['fix: vlt install pkg@1.5.0'],
+    'the lowest published version outside every advisory range',
   )
   t.equal(
-    direct([
-      cve('CVE-2026-0001', {
-        vulnerableVersionRange: 'whatever',
-        firstPatchedVersionIdentifier: '1.0.1',
-      }),
-    ]),
+    await direct(
+      [
+        cve('CVE-2026-0001', {
+          vulnerableVersionRange: '< 1.0.1',
+          firstPatchedVersionIdentifier: '1.0.1',
+        }),
+      ],
+      '1.0.0',
+      { published: ['1.0.0', '2.0.0-beta.1'] },
+    ),
     undefined,
-    'no fix when a range cannot be read',
+    'no fix when no published release is outside the ranges',
   )
-  t.equal(
-    direct([
-      cve('CVE-2026-0001', {
-        vulnerableVersionRange: ' ; ',
-        firstPatchedVersionIdentifier: '1.0.1',
-      }),
-    ]),
+  for (const range of [
+    'whatever',
+    ' ; ',
     undefined,
-  )
+    '< 1.0.1, junk',
+  ]) {
+    t.equal(
+      await direct([
+        cve('CVE-2026-0001', {
+          vulnerableVersionRange: range,
+          firstPatchedVersionIdentifier: '1.0.1',
+        }),
+      ]),
+      undefined,
+      `no fix when the range ${JSON.stringify(range)} cannot be read`,
+    )
+  }
   t.equal(
-    direct([
-      cve('CVE-2026-0001', {
-        vulnerableVersionRange: undefined,
-        firstPatchedVersionIdentifier: '1.0.1',
-      }),
-    ]),
-    undefined,
-  )
-  t.equal(
-    direct(
+    await direct(
       [
         cve('CVE-2026-0001', {
           vulnerableVersionRange: '>= 5.0.0-alpha.1 < 5.0.0-beta.3',
@@ -733,23 +822,26 @@ t.test('remediation', async t => {
     'no fix that is a downgrade',
   )
   t.equal(
-    direct([alert('malware'), cve('CVE-2026-0001')]),
+    await direct([alert('malware'), cve('CVE-2026-0001')]),
     undefined,
     'no fix for malware',
   )
   t.equal(
-    direct([alert('didYouMean'), cve('CVE-2026-0001')]),
+    await direct([alert('didYouMean'), cve('CVE-2026-0001')]),
     undefined,
     'no fix for a typosquat',
   )
   t.equal(
-    direct([alert('gptSecurity')]),
+    await direct([alert('gptSecurity')]),
     undefined,
     'no fix without a vulnerability',
   )
-  t.equal(direct([alert('cve', { props: undefined })]), undefined)
   t.equal(
-    fix(graph => ({
+    await direct([alert('cve', { props: undefined })]),
+    undefined,
+  )
+  t.equal(
+    await fix(graph => ({
       node: place(graph, graph.mainImporter, 'lodash', '4.17.15', {
         as: 'foo',
         spec: 'npm:lodash@^4.17.15',
@@ -765,13 +857,155 @@ t.test('remediation', async t => {
     'no fix for an aliased dependency',
   )
   t.equal(
-    fix(graph => ({
+    await fix(graph => ({
       node: place(graph, graph.mainImporter, 'Bad_Name', '1.0.0'),
       alerts: [cve('CVE-2026-0001')],
     })),
     undefined,
     'no command for an invalid package name',
   )
+
+  t.test('comma lists in advisory ranges', async t => {
+    // every version the comma lists is affected, not only the last
+    t.strictSame(
+      await direct(
+        [
+          cve('CVE-2026-0001', {
+            vulnerableVersionRange: '= 4.17.21, 4.17.22; < 4.17.21',
+            firstPatchedVersionIdentifier: '4.17.21',
+          }),
+        ],
+        '4.17.15',
+      ),
+      ['fix: vlt install pkg@4.18.0'],
+    )
+  })
+
+  t.test('the target is checked', async t => {
+    const lodash = [
+      cve('CVE-2026-0001', {
+        vulnerableVersionRange: '>= 4.0.0 < 4.18.0',
+        firstPatchedVersionIdentifier: '4.18.0',
+      }),
+    ]
+    t.strictSame(
+      await direct(lodash, '4.17.15', {
+        deprecated: ['pkg@4.18.0'],
+      }),
+      ['fix: vlt install pkg@4.18.1'],
+      'never a deprecated version',
+    )
+    const asked: string[] = []
+    t.strictSame(
+      await fix(
+        graph => ({
+          node: place(graph, graph.mainImporter, 'pkg', '4.17.15'),
+          alerts: lodash,
+        }),
+        {
+          reports: {
+            'pkg@4.18.0': [
+              cve('CVE-2026-0002', {
+                vulnerableVersionRange: '>= 4.17.23 < 4.18.1',
+                firstPatchedVersionIdentifier: '4.18.1',
+              }),
+            ],
+          },
+        },
+      ),
+      ['fix: vlt install pkg@4.18.1'],
+      'past a target with vulnerabilities of its own',
+    )
+    const lookupAsked = async (lookup: LookupScript) => {
+      asked.length = 0
+      const graph = newGraph()
+      const node = place(graph, graph.mainImporter, 'pkg', '4.17.15')
+      const result = await audit(graph, new Map([[node, lodash]]), {
+        lookup,
+      })
+      const f = await findFixTargets({
+        nodes: graph.nodes.values(),
+        flagged: new Set([baseDepID(node.id)]),
+        archive: {
+          has: () => true,
+          get: () =>
+            ({ alerts: lodash }) as unknown as PackageReportData,
+        },
+        lookup: scriptedLookup(lookup, asked),
+      })
+      return { remediation: onlyPackage(result).remediation, f }
+    }
+    const vulnerable = {
+      'pkg@4.18.0': [
+        cve('CVE-2026-0002', {
+          vulnerableVersionRange: '= 4.18.0',
+          firstPatchedVersionIdentifier: '4.18.1',
+        }),
+      ],
+      'pkg@4.18.1': [
+        cve('CVE-2026-0002', {
+          vulnerableVersionRange: '= 4.18.1',
+          firstPatchedVersionIdentifier: '4.18.2',
+        }),
+      ],
+      'pkg@4.18.2': [
+        cve('CVE-2026-0002', {
+          vulnerableVersionRange: '= 4.18.2',
+          firstPatchedVersionIdentifier: '4.18.3',
+        }),
+      ],
+    }
+    const { f } = await lookupAsked({
+      published: ['4.18.0', '4.18.1', '4.18.2', '4.18.3'],
+      reports: vulnerable,
+    })
+    t.equal(f.size, 0, `gives up after ${maxFixRounds} candidates`)
+    t.strictSame(asked, ['pkg@4.18.0', 'pkg@4.18.1', 'pkg@4.18.2'])
+    for (const [reason, lookup] of [
+      ['malware', { reports: { 'pkg@4.18.0': [alert('malware')] } }],
+      [
+        'a possible vulnerability',
+        { reports: { 'pkg@4.18.0': [alert('gptSecurity')] } },
+      ],
+      ['no security data', { reports: { 'pkg@4.18.0': undefined } }],
+      [
+        'a vulnerability without a fix',
+        {
+          reports: {
+            'pkg@4.18.0': [
+              cve('CVE-2026-0004', {
+                firstPatchedVersionIdentifier: undefined,
+              }),
+            ],
+          },
+        },
+      ],
+      ['a failed version lookup', { fail: 'versions' }],
+      ['a failed feed lookup', { fail: 'reports' }],
+      ['nothing published above', { published: ['4.17.15'] }],
+    ] as [string, LookupScript][]) {
+      t.equal(
+        (await lookupAsked(lookup)).remediation,
+        undefined,
+        `no fix when the target has ${reason}`,
+      )
+    }
+  })
+
+  t.test('major versions are marked', async t => {
+    t.strictSame(
+      await direct(
+        [
+          cve('CVE-2021-44906', {
+            vulnerableVersionRange: '< 0.2.4; >= 1.0.0 < 1.2.6',
+            firstPatchedVersionIdentifier: '0.2.4',
+          }),
+        ],
+        '0.0.8',
+      ),
+      ['fix (semver-major): vlt install pkg@0.2.4'],
+    )
+  })
 
   t.test('workspaces', async t => {
     const withWorkspaces = (
@@ -805,20 +1039,67 @@ t.test('remediation', async t => {
         }
         return { node: node!, alerts }
       })
-    t.equal(
-      withWorkspaces(['packages/b']),
+    t.strictSame(await withWorkspaces(['packages/b']), [
       'fix: vlt install -w packages/b pkg@1.0.1',
+    ])
+    t.strictSame(
+      await withWorkspaces(['packages/c', 'packages/b']),
+      [
+        'fix: vlt install -w packages/b pkg@1.0.1',
+        'fix: vlt install -w packages/c pkg@1.0.1',
+      ],
+      'one command per workspace',
     )
+    t.strictSame(
+      await withWorkspaces(['packages/b'], { root: true }),
+      [
+        'fix: vlt install pkg@1.0.1',
+        'fix: vlt install -w packages/b pkg@1.0.1',
+      ],
+      'the project root first',
+    )
+    t.equal(await withWorkspaces(['packages/b c']), undefined)
+  })
+
+  t.test('direct, and held by other dependents', async t => {
+    const held = (range: string) =>
+      fix(graph => {
+        const node = place(graph, graph.mainImporter, 'pkg', '1.0.0')
+        const parent = place(
+          graph,
+          graph.mainImporter,
+          'parent',
+          '1.0.0',
+        )
+        graph.addEdge(
+          'prod',
+          Spec.parse('pkg', range, specOptions),
+          parent,
+          node,
+        )
+        return { node, alerts: [cve('CVE-2026-0001')] }
+      })
+    t.strictSame(await held('1.0.0'), [
+      'fix: vlt install pkg@1.0.1',
+      'blocked: 1.0.1 is not allowed by parent (1.0.0)',
+    ])
+    t.strictSame(await held('^1.0.0'), [
+      'fix: vlt install pkg@1.0.1',
+      'reachable: 1.0.1 is allowed by every other dependent, run `vlt update pkg`',
+    ])
     t.equal(
-      withWorkspaces(['packages/c', 'packages/b']),
-      'fix: vlt install -w packages/b -w packages/c pkg@1.0.1',
+      await held('latest'),
+      undefined,
+      'nothing when a dependent declares no range',
     )
-    t.equal(withWorkspaces(['packages/b'], { root: true }), undefined)
-    t.equal(withWorkspaces(['packages/b c']), undefined)
   })
 
   t.test('transitive', async t => {
-    const transitive = (ranges: string[], name = 'dep') =>
+    const transitive = (
+      ranges: string[],
+      name = 'dep',
+      lookup: LookupScript = {},
+    ) =>
       fix(graph => {
         let node: Node | undefined
         ranges.forEach((range, i) => {
@@ -831,7 +1112,7 @@ t.test('remediation', async t => {
           if (node) {
             graph.addEdge(
               'prod',
-              Spec.parse(name, range, specOptions),
+              Spec.parse(`${name}${i}`, range, specOptions),
               parent,
               node,
             )
@@ -842,21 +1123,23 @@ t.test('remediation', async t => {
           }
         })
         return { node: node!, alerts: [cve('CVE-2026-0001')] }
-      })
-    t.equal(
-      transitive(['^1.0.0', '1.x']),
+      }, lookup)
+    t.strictSame(await transitive(['^1.0.0', '1.x']), [
       'reachable: 1.0.1 is allowed by every dependent, run `vlt update dep`',
-    )
-    t.equal(
-      transitive(['^1.0.0'], 'Bad_Name'),
+    ])
+    t.strictSame(await transitive(['^1.0.0'], 'Bad_Name'), [
       'reachable: 1.0.1 is allowed by every dependent',
-    )
-    t.equal(
-      transitive(['^1.0.0', '1.0.0', '~1.0.0']),
+    ])
+    t.strictSame(await transitive(['^1.0.0', '1.0.0', '~1.0.0']), [
       'blocked: 1.0.1 is not allowed by parent1 (1.0.0)',
+    ])
+    t.strictSame(
+      await transitive(['^1.0.0', 'npm:dep@1.0.0']),
+      ['blocked: 1.0.1 is not allowed by parent1 (1.0.0)'],
+      'an alias declares the range of the spec it stands for',
     )
-    t.equal(
-      transitive([
+    t.strictSame(
+      await transitive([
         '1.0.0',
         '1.0.0',
         '1.0.0',
@@ -865,22 +1148,74 @@ t.test('remediation', async t => {
         '1.0.0',
         '1.0.0',
       ]),
-      'blocked: 1.0.1 is not allowed by parent0 (1.0.0), parent1 (1.0.0), parent2 (1.0.0), parent3 (1.0.0), parent4 (1.0.0), and 2 more',
+      [
+        'blocked: 1.0.1 is not allowed by parent0 (1.0.0), parent1 (1.0.0), parent2 (1.0.0), parent3 (1.0.0), parent4 (1.0.0), and 2 more',
+      ],
     )
     t.equal(
-      transitive(['latest']),
+      await transitive(['latest']),
       undefined,
       'no line when no dependent declares a range',
     )
+    t.equal(
+      await transitive(['^1.0.0', 'npm:dep@latest']),
+      undefined,
+      'no line when one dependent declares no range',
+    )
+  })
+
+  t.test('no dependent at all', async t => {
+    const graph = newGraph()
+    const orphan = graph.addNode(
+      joinDepIDTuple(['registry', '', 'orphan@1.0.0']),
+      { name: 'orphan', version: '1.0.0' },
+    )
+    const result = await audit(
+      graph,
+      new Map([[orphan, [cve('CVE-2026-0001')]]]),
+    )
+    t.equal(onlyPackage(result).remediation, undefined)
+  })
+
+  t.test('dependents outside the audited subgraph', async t => {
+    const graph = newGraph()
+    const inside = place(graph, graph.mainImporter, 'inside', '1.0.0')
+    const outside = place(
+      graph,
+      graph.mainImporter,
+      'outside',
+      '1.0.0',
+    )
+    const dep = place(graph, inside, 'dep', '1.0.0')
+    graph.addEdge(
+      'prod',
+      Spec.parse('dep', '1.0.0', specOptions),
+      outside,
+      dep,
+    )
+    const result = await audit(
+      graph,
+      new Map([[dep, [cve('CVE-2026-0001')]]]),
+      {
+        subgraph: {
+          within: new Set([graph.mainImporter, inside, dep]),
+          importers: new Set([graph.mainImporter]),
+        },
+      },
+    )
+    t.strictSame(onlyPackage(result).remediation, [
+      'reachable: 1.0.1 is allowed by every dependent, run `vlt update dep`',
+    ])
+    t.equal(onlyPackage(result).path, 'my-project > inside > dep')
   })
 })
 
 t.test('auditFails', async t => {
   const graph = newGraph()
   const pkg = place(graph, graph.mainImporter, 'pkg', '1.0.0')
-  const at = (severity: string, auditLevel: AuditLevel) =>
+  const at = async (severity: string, auditLevel: AuditLevel) =>
     auditFails(
-      audit(
+      await audit(
         graph,
         new Map([
           [pkg, [alert('cve', { severity: severity as 'low' })]],
@@ -889,24 +1224,28 @@ t.test('auditFails', async t => {
       ),
     )
   t.strictSame(
-    ['low', 'medium', 'high', 'critical', 'none'].map(level =>
-      at('high', level as AuditLevel),
+    await Promise.all(
+      ['low', 'medium', 'high', 'critical', 'none'].map(level =>
+        at('high', level as AuditLevel),
+      ),
     ),
     [true, true, true, false, false],
   )
   t.strictSame(
-    ['low', 'medium', 'high', 'critical'].map(level =>
-      at('low', level as AuditLevel),
+    await Promise.all(
+      ['low', 'medium', 'high', 'critical'].map(level =>
+        at('low', level as AuditLevel),
+      ),
     ),
     [true, false, false, false],
   )
-  t.equal(auditFails(audit(graph, new Map([[pkg, []]]))), false)
+  t.equal(auditFails(await audit(graph, new Map([[pkg, []]]))), false)
 })
 
 t.test('auditJSON', async t => {
   const graph = newGraph()
   const pkg = place(graph, graph.mainImporter, 'pkg', '1.0.0')
-  const result = audit(
+  const result = await audit(
     graph,
     new Map([
       [
@@ -919,10 +1258,9 @@ t.test('auditJSON', async t => {
     ]),
   )
   result.bundled.push('pkg@1.0.0')
-  t.equal(
-    onlyPackage(result).remediation,
+  t.strictSame(onlyPackage(result).remediation, [
     'fix: vlt install pkg@1.0.1',
-  )
+  ])
   t.equal(onlyPackage(result).findings[1]?.aiFlagged, true)
   const json = JSON.parse(
     JSON.stringify(auditJSON(result)),
@@ -969,7 +1307,7 @@ t.test('formatAuditSummary', async t => {
     const graph = newGraph()
     const pkg = place(graph, graph.mainImporter, 'pkg', '1.0.0')
     t.equal(
-      formatAuditSummary(audit(graph, new Map([[pkg, []]]))),
+      formatAuditSummary(await audit(graph, new Map([[pkg, []]]))),
       '0 packages with security issues\n1 package audited',
     )
   })
@@ -986,7 +1324,7 @@ t.test('formatAuditSummary', async t => {
     }
     t.matchSnapshot(
       formatAuditSummary(
-        audit(graph, new Map(nodes.map(n => [n, []]))),
+        await audit(graph, new Map(nodes.map(n => [n, []]))),
       ),
     )
   })
@@ -995,7 +1333,7 @@ t.test('formatAuditSummary', async t => {
     const graph = newGraph()
     const pkg = place(graph, graph.mainImporter, 'pkg', '1.0.0')
     place(graph, graph.mainImporter, 'unknown', '1.0.0')
-    const clean = audit(graph, new Map([[pkg, []]]))
+    const clean = await audit(graph, new Map([[pkg, []]]))
     t.equal(
       formatAuditSummary(clean),
       [
@@ -1005,7 +1343,10 @@ t.test('formatAuditSummary', async t => {
       ].join('\n'),
       'the incomplete line replaces the clean headline',
     )
-    const flagged = audit(graph, new Map([[pkg, [alert('malware')]]]))
+    const flagged = await audit(
+      graph,
+      new Map([[pkg, [alert('malware')]]]),
+    )
     t.matchSnapshot(formatAuditSummary(flagged))
   })
 
@@ -1017,7 +1358,7 @@ t.test('formatAuditSummary', async t => {
     graph.addEdge('prod', Spec.parse('deep@^1.0.0'), direct, deep)
     const squat = place(graph, graph.mainImporter, 'lodahs', '1.0.0')
     const many = place(graph, graph.mainImporter, 'many', '1.0.0')
-    const result = audit(
+    const result = await audit(
       graph,
       new Map<Node, unknown[]>([
         [
@@ -1095,7 +1436,7 @@ t.test('formatAuditSummary', async t => {
     t.notMatch(colored, 'socket.dev', 'other feed urls are not')
     t.notMatch(colored, 'evil-org', 'checked after normalization')
 
-    const one = audit(
+    const one = await audit(
       graph,
       new Map<Node, unknown[]>([
         [
@@ -1112,7 +1453,10 @@ t.test('formatAuditSummary', async t => {
   t.test('truncated path count', async t => {
     const graph = newGraph()
     const pkg = place(graph, graph.mainImporter, 'pkg', '1.0.0')
-    const result = audit(graph, new Map([[pkg, [alert('malware')]]]))
+    const result = await audit(
+      graph,
+      new Map([[pkg, [alert('malware')]]]),
+    )
     const [found] = result.summary.critical
     found!.pathCountTruncated = true
     t.match(
@@ -1142,7 +1486,7 @@ t.test('formatAuditSummary', async t => {
     const graph = newGraph()
     const pkg = place(graph, graph.mainImporter, 'pkg', '1.0.0')
     const nasty = '\x1b]52;c;ZXZpbA==\x07\x1b[2K\r\n0 packages' + rlo
-    const result = audit(
+    const result = await audit(
       graph,
       new Map([
         [

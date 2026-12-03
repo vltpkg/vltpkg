@@ -107,14 +107,22 @@ them with the
 Each package is graded by its most severe finding. Findings listed by
 CISA as actively exploited are marked, and counted in the summary.
 
-When it is safe to recommend one, a package gets a single remediation
-line. The version is the highest of the first patched versions its
-advisories name, when that is a release above the installed version
-and outside every advisory's affected range. For a direct dependency
-the line is `fix: vlt install <name>@<version>`; for a transitive one,
-it says whether the ranges its dependents declare already allow that
-version (`vlt update <name>` picks it up) or which of them hold it
-back. Otherwise each advisory shows its own patched version.
+When it is safe to recommend one, a package gets remediation lines.
+The version is the lowest published release at or above the first
+patched versions its advisories name, outside every affected range and
+not deprecated. It is looked up in the security data too: when it has
+vulnerabilities of its own, the search goes on above them, and when it
+has any other finding or no data, there is no remediation.
+
+A direct dependency gets `fix: vlt install <name>@<version>`, one line
+per workspace that declares it (with `-w <path>`), shown as
+`fix (semver-major):` when the version is outside the caret range of
+the installed one. When other packages depend on it too, a further
+line says whether their declared ranges allow the version. A
+transitive dependency gets that line alone: `reachable:` when every
+dependent allows the version (`vlt update <name>` picks it up), or
+`blocked:` with the dependents that hold it back. Otherwise each
+advisory shows its own patched version.
 
 ### How counts work
 
