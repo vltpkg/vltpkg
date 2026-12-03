@@ -523,7 +523,7 @@ export class Query {
     }
 
     const nodes = this.#nodes
-    const edges = this.#edges
+    const edges = new Set(this.#edges)
     const importers = this.#importers
 
     // includes virtual workspace edges in the searched edges

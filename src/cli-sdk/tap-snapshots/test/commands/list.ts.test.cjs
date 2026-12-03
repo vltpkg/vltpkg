@@ -381,9 +381,6 @@ exports[`test/commands/list.ts > TAP > list > workspaces > should add all scope 
 [
   {
     "name": "b",
-    "fromID": "file~_d",
-    "spec": "b@workspace:*",
-    "type": "prod",
     "to": {
       "id": "workspace~packages+b",
       "name": "b",
@@ -407,9 +404,6 @@ exports[`test/commands/list.ts > TAP > list > workspaces > should add all scope 
   },
   {
     "name": "a",
-    "fromID": "file~_d",
-    "spec": "a@workspace:*",
-    "type": "prod",
     "to": {
       "id": "workspace~packages+a",
       "name": "a",

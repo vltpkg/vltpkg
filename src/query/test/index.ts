@@ -202,6 +202,27 @@ t.test('workspace', async t => {
     )
   }
 
+  await t.test(
+    'search leaves the edge set it was given unchanged',
+    async t => {
+      const fresh = getSingleWorkspaceGraph()
+      const before = [...fresh.edges]
+      const res = await new Query({
+        nodes: new Set(fresh.nodes.values()),
+        edges: fresh.edges,
+        importers: fresh.importers,
+        securityArchive: undefined,
+      }).search('*', mockSearchOptions)
+      t.ok(
+        res.edges.some(
+          e => e.from === fresh.mainImporter && e.name === 'w',
+        ),
+        'search includes the workspace edge',
+      )
+      t.strictSame([...fresh.edges], before)
+    },
+  )
+
   await t.test('comments handling', async t => {
     const result = await query.search(
       '/* workspace comment */ :root',
