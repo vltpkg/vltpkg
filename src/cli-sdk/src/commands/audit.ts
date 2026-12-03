@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { posix, resolve } from 'node:path'
 import { baseDepID } from '@vltpkg/dep-id'
 import { error } from '@vltpkg/error-cause'
@@ -181,10 +181,16 @@ const fixLookup = (conf: LoadedConfig): FixLookup => {
   }
 }
 
-/** the path, or undefined when it does not resolve */
-const realpath = (path: string): string | undefined => {
+/**
+ * What a path leads to, as a file identity (device and inode), or
+ * undefined when it leads nowhere. Compared instead of real paths,
+ * which keep the spelling a path was given in (drive letter case, a
+ * `subst` drive, short names) for its parts that are not links.
+ */
+const identity = (path: string): string | undefined => {
   try {
-    return realpathSync(path)
+    const { dev, ino } = statSync(path, { bigint: true })
+    return `${dev}:${ino}`
   } catch {
     return undefined
   }
@@ -198,7 +204,8 @@ const realpath = (path: string): string | undefined => {
  * Every audited importer's package.json must declare its dependencies
  * as the graph has them (an optional or peer dependency may be left
  * out), and each of its `node_modules/<name>` entries must still lead
- * to the package the graph placed (peer dependencies aside), which
+ * to the package the graph placed, the same file (peer dependencies
+ * aside), which
  * catches an `npm install` from a lockfile that leaves package.json as
  * it was.
  */
@@ -235,12 +242,12 @@ const assertInstalledAsDeclared = (
     }
     for (const { name, to, type } of importer.edgesOut.values()) {
       if (!to || type === 'peer' || type === 'peerOptional') continue
-      const linked = realpath(
+      const linked = identity(
         resolve(projectRoot, importer.location, 'node_modules', name),
       )
       if (
         linked &&
-        linked === realpath(resolve(projectRoot, to.location))
+        linked === identity(resolve(projectRoot, to.location))
       ) {
         continue
       }
