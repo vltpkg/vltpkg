@@ -12,6 +12,7 @@ import {
   removeNode,
   removeQuotes,
 } from './helpers.ts'
+import { vulnLevel } from '../alert-level.ts'
 import type { ParserState } from '../types.ts'
 import type { PostcssNode } from '@vltpkg/dss-parser'
 
@@ -51,46 +52,6 @@ const kindLevelMap = new Map<VulnKinds, number>([
   ['2', 2],
   ['3', 3],
 ])
-
-// Maps alert types to their severity level for comparison operations.
-// gptSecurity maps to medium (2), gptAnomaly maps to low (3).
-const alertLevelMap = new Map<string, number>([
-  ['criticalCVE', 0],
-  ['cve', 1],
-  ['potentialVulnerability', 2],
-  ['gptSecurity', 2],
-  ['mildCVE', 3],
-  ['gptAnomaly', 3],
-])
-
-// Maps alert.severity strings to numeric levels for cveId-bearing alerts
-// whose type may not be in alertLevelMap.
-const severityLevelMap = new Map<string, number>([
-  ['critical', 0],
-  ['high', 1],
-  ['medium', 2],
-  ['low', 3],
-])
-
-/**
- * Returns the severity level for an alert, considering both its type
- * (via alertLevelMap) and its cveId + severity fields. Alerts with a
- * cveId are treated as vulnerability alerts even if their type is not
- * in the closed set.
- */
-const getAlertLevel = (alert: {
-  type: string
-  severity?: string
-  props?: { cveId?: string }
-}): number | undefined => {
-  const level = alertLevelMap.get(alert.type)
-  if (level != null) return level
-  // Fall back to severity field for alerts carrying a CVE id
-  if (alert.props?.cveId && alert.severity) {
-    return severityLevelMap.get(alert.severity)
-  }
-  return undefined
-}
 
 export const isVulnKind = (value?: string): value is VulnKinds =>
   kinds.has(value)
@@ -203,12 +164,11 @@ export const vuln = async (state: ParserState) => {
 
     if (report) {
       if (kind === undefined && comparator === undefined) {
-        // Parameterless :vuln - match vuln alerts with severity >= medium
-        // Includes: criticalCVE, cve, potentialVulnerability, gptSecurity,
-        //           and any alert carrying a cveId prop
-        // Excludes: mildCVE, gptAnomaly (low severity)
+        // Parameterless :vuln - match vuln alerts graded medium or
+        // above (see vulnLevel), low ones such as mildCVE and
+        // gptAnomaly excluded
         exclude = !report.alerts.some(alert => {
-          const level = getAlertLevel(alert)
+          const level = vulnLevel(alert)
           return level != null && level <= 2
         })
       } else if (comparator) {
@@ -222,7 +182,7 @@ export const vuln = async (state: ParserState) => {
 
         // Check each alert to find any that match our comparison criteria
         for (const alert of report.alerts) {
-          const currentAlertLevel = getAlertLevel(alert)
+          const currentAlertLevel = vulnLevel(alert)
           if (currentAlertLevel == null) continue
 
           switch (comparator) {
@@ -256,7 +216,7 @@ export const vuln = async (state: ParserState) => {
         // at the same level as their mapped kind, and cveId-bearing alerts
         const targetLevel = kindLevelMap.get(kind)
         exclude = !report.alerts.some(alert => {
-          const level = getAlertLevel(alert)
+          const level = vulnLevel(alert)
           return level != null && level === targetLevel
         })
       }

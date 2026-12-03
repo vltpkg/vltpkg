@@ -15,6 +15,8 @@ import { id } from './id.ts'
 import { pseudo, pseudoSelectorNames } from './pseudo.ts'
 import { queryError, selectorText } from './error.ts'
 import { ignoreInvalid } from './pseudo/helpers.ts'
+import { severityLevel, vulnLevel } from './alert-level.ts'
+import type { AlertLevel } from './alert-level.ts'
 import type { EdgeLike, NodeLike } from '@vltpkg/types'
 import type {
   PackageAlert,
@@ -70,42 +72,15 @@ const unsupportedName = (state: ParserState) => {
 
 const malwareAlertTypes = new Set(['malware', 'gptMalware'])
 
-/**
- * The level to assume for an alert type when the alert's own severity
- * is missing or unrecognized.
- *
- * Several of these type names encode a grade -- `mildCVE`, `mediumCVE`,
- * `criticalCVE` -- so the name is a better fallback than a fixed
- * default, and it keeps behaviour identical to the type-only mapping
- * this replaced.
- */
-const typeImpliedLevel = new Map<string, keyof LeveledInsights>([
-  ['mildCVE', 'low'],
-  ['gptAnomaly', 'low'],
-  ['potentialVulnerability', 'medium'],
-  ['mediumCVE', 'medium'],
-  ['gptSecurity', 'medium'],
-  ['cve', 'high'],
-  ['highCVE', 'high'],
-  ['criticalCVE', 'critical'],
-])
+const levelNames = ['critical', 'high', 'medium', 'low'] as const
 
 /**
- * Bucket the alerts `include` selects by their own `severity` field.
- *
- * Socket assigns every alert one of four severities, so the severity
- * field -- not the alert's type name -- is the axis to bucket on.
- * Keying off type names meant a type nobody had enumerated (`mediumCVE`
- * and `highCVE`, both of which the feed really sends) set no level at
- * all, making the finding invisible to `:severity()`/`:vuln()`.
- *
- * `middle` is the feed's spelling of `medium`. Anything still
- * unrecognized falls back to {@link typeImpliedLevel}, so a finding is
- * never silently dropped.
+ * The levels at which `grade` puts any of the alerts: the same grading
+ * the matching selector uses, `severityLevel` or `vulnLevel`.
  */
-const leveledBySeverity = (
+const leveled = (
   alerts: PackageAlert[],
-  include: (alert: PackageAlert) => boolean,
+  grade: (alert: PackageAlert) => AlertLevel | undefined,
 ): LeveledInsights => {
   const levels: LeveledInsights = {
     low: false,
@@ -114,55 +89,11 @@ const leveledBySeverity = (
     critical: false,
   }
   for (const alert of alerts) {
-    if (!include(alert)) continue
-    // Widened to string deliberately. The endpoint sends `middle`, but
-    // accepting `medium` as well means a future spelling change cannot
-    // silently route a finding into the type-name fallback below.
-    const severity: string | undefined = alert.severity
-    switch (severity) {
-      case 'low':
-        levels.low = true
-        break
-      case 'middle':
-      case 'medium':
-        levels.medium = true
-        break
-      case 'high':
-        levels.high = true
-        break
-      case 'critical':
-        levels.critical = true
-        break
-      default:
-        // the 'low' fallback is defensive only: every alert type the
-        // callers' filters admit is a key of typeImpliedLevel
-        /* c8 ignore next - impossible */
-        levels[typeImpliedLevel.get(alert.type) ?? 'low'] = true
-        break
-    }
+    const level = grade(alert)
+    if (level !== undefined) levels[levelNames[level]] = true
   }
   return levels
 }
-
-/** CVE-bearing alert types, i.e. Socket's Vulnerability category. */
-const cveAlertTypes = new Set([
-  'cve',
-  'mildCVE',
-  'mediumCVE',
-  'highCVE',
-  'criticalCVE',
-  'potentialVulnerability',
-])
-
-/**
- * `:vuln` additionally covers the AI-flagged findings, which the feed
- * files under supply-chain risk rather than vulnerability.
- */
-const vulnAlertTypes = new Set([
-  ...cveAlertTypes,
-  'gptSecurity',
-  'gptAnomaly',
-])
 
 const selectors = {
   attribute,
@@ -530,9 +461,7 @@ export class Query {
         scripts: securityArchiveEntry.alerts.some(
           i => i.type === 'installScripts',
         ),
-        severity: leveledBySeverity(securityArchiveEntry.alerts, i =>
-          cveAlertTypes.has(i.type),
-        ),
+        severity: leveled(securityArchiveEntry.alerts, severityLevel),
         shell: securityArchiveEntry.alerts.some(
           i => i.type === 'shellAccess',
         ),
@@ -571,9 +500,7 @@ export class Query {
         unstable: securityArchiveEntry.alerts.some(
           i => i.type === 'unstableOwnership',
         ),
-        vuln: leveledBySeverity(securityArchiveEntry.alerts, i =>
-          vulnAlertTypes.has(i.type),
-        ),
+        vuln: leveled(securityArchiveEntry.alerts, vulnLevel),
       }
 
       setMethodToJSON(node)

@@ -23,11 +23,11 @@ const styleText = (
 
 /**
  * The DSS query `vlt audit` finds flagged packages with. It selects
- * every alert type in {@link alertKinds}; which of a matched package's
- * alerts are reported is then decided per alert.
+ * every alert type in {@link alertKinds} at any level; which of a
+ * matched package's alerts are reported is then decided per alert.
  */
 export const auditQuery =
-  ':malware, :vulnerable, :severity(<=low), :squat'
+  ':malware, :vuln(<=low), :severity(<=low), :squat'
 
 export type SeverityLevel = 'critical' | 'high' | 'medium' | 'low'
 

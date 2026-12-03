@@ -614,6 +614,32 @@ t.test('insights leveled by alert severity', async t => {
     },
     'malware stays a boolean whatever the alert severity',
   )
+
+  // a selector and the insight it reads from grade alike
+  for (const [selector, pick] of [
+    [':vuln', (n: QueryResponseNode) => n.insights.vuln],
+    [':severity', (n: QueryResponseNode) => n.insights.severity],
+  ] as const) {
+    for (const level of [
+      'critical',
+      'high',
+      'medium',
+      'low',
+    ] as const) {
+      const { nodes } = await query.search(
+        `${selector}(${level})`,
+        mockSearchOptions,
+      )
+      t.strictSame(
+        nodes.map(n => String(n.name)).sort(),
+        result.nodes
+          .filter(n => pick(n)?.[level])
+          .map(n => String(n.name))
+          .sort(),
+        `${selector}(${level}) matches what the insight says`,
+      )
+    }
+  }
 })
 
 t.test('bad selector type', async t => {
