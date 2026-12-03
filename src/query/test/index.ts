@@ -599,18 +599,20 @@ t.test('insights leveled by alert severity', async t => {
   )
 
   t.strictSame(
-    bucket(n => n.insights.malware),
+    Object.fromEntries(
+      result.nodes.map(n => [String(n.name), n.insights.malware]),
+    ),
     {
       'my-project': undefined,
-      a: none,
-      b: none,
-      c: none,
-      d: none,
-      e: none,
-      f: none,
-      '@x/y': { ...none, critical: true },
+      a: false,
+      b: false,
+      c: false,
+      d: false,
+      e: false,
+      f: false,
+      '@x/y': true,
     },
-    'should bucket malware with no severity as critical',
+    'malware stays a boolean whatever the alert severity',
   )
 })
 

@@ -155,12 +155,7 @@ export type Insights = {
   eval?: boolean
   fs?: boolean
   license?: LicenseInsights
-  /**
-   * Malware findings bucketed by the severity of the underlying
-   * alerts. `:malware` stays a binary selector, but consumers such as
-   * `vlt audit` need the severity to bucket a finding.
-   */
-  malware?: LeveledInsights
+  malware?: boolean
   minified?: boolean
   native?: boolean
   network?: boolean

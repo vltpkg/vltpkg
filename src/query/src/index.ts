@@ -167,16 +167,6 @@ const vulnAlertTypes = new Set([
   'gptAnomaly',
 ])
 
-/**
- * Bucket a package's malware alerts by severity. An alert whose
- * severity the feed spells in some way we don't recognize falls back to
- * critical via {@link typeImpliedLevel}, rather than leaving a node
- * `:malware` matched with all-false insights and so absent from
- * `vlt audit` entirely.
- */
-const leveledMalware = (alerts: PackageAlert[]): LeveledInsights =>
-  leveledBySeverity(alerts, i => malwareAlertTypes.has(i.type))
-
 const selectors = {
   attribute,
   /* c8 ignore start -- dss-parser reports `.foo` as an escaped tag */
@@ -525,7 +515,9 @@ export class Query {
             i => i.type === 'licenseException',
           ),
         },
-        malware: leveledMalware(securityArchiveEntry.alerts),
+        malware: securityArchiveEntry.alerts.some(i =>
+          malwareAlertTypes.has(i.type),
+        ),
         minified: securityArchiveEntry.alerts.some(
           i => i.type === 'minifiedFile',
         ),
