@@ -6,6 +6,16 @@ import { SecurityArchive } from '@vltpkg/security-archive'
 import { gt, parse, rsort, satisfies, stable } from '@vltpkg/semver'
 import { commandUsage } from '../config/usage.ts'
 import { assertVltInstalled } from '../is-vlt-installed.ts'
+import {
+  MAX_DOC,
+  MAX_INLINE,
+  clean,
+  compare,
+  projectLabel,
+  table,
+  truncated,
+  val,
+} from '../markdown.ts'
 import { createGetAuthHeader } from '../query-auth.ts'
 import { createHostContextsMap } from '../query-host-contexts.ts'
 import { createStubNode } from '../stub-node.ts'
@@ -372,6 +382,14 @@ export const views = {
       ...(actions.length ? ['', ...actions] : []),
     ].join('\n')
   },
+  markdown: (result, _options, conf) =>
+    formatMarkdown(
+      result,
+      projectLabel(
+        conf.options.packageJson.maybeRead(conf.options.projectRoot),
+        conf.options.projectRoot,
+      ),
+    ),
 } as const satisfies Views<OutdatedResult>
 
 /**
@@ -753,3 +771,188 @@ export const command: CommandFn<OutdatedResult> = async conf => {
 
   return found.map(({ entry }) => entry)
 }
+
+/** the most rows of the markdown table */
+const MAX_ROWS = 100
+
+const KINDS: OutdatedKind[] = [
+  'major',
+  'minor',
+  'patch',
+  'prerelease',
+  'missing',
+]
+
+/**
+ * The markdown view: a line of counts, the columns of the human table
+ * as a compact GFM table, then one `next:` line per suggested step.
+ * Rows are sorted by name, then by dependent, and halved until the
+ * document fits.
+ */
+const formatMarkdown = (
+  result: OutdatedResult,
+  project: string,
+): string => {
+  if (!result.length) return `${project}: 0 outdated`
+  const sorted = [...result].sort(
+    (a, b) =>
+      compare(a.name, b.name) || compare(a.dependent, b.dependent),
+  )
+  const kinds = KINDS.flatMap(kind => {
+    const n = sorted.filter(e => e.kind === kind).length
+    return n ? [`${n} ${kind}`] : []
+  })
+  const dependents = new Set(sorted.map(e => e.dependent)).size > 1
+  const head = [
+    'Package',
+    'Current',
+    'Wanted',
+    'Latest',
+    'Type',
+    ...(dependents ? ['Dependent'] : []),
+    'Why',
+  ]
+  const rest = (rows: number) => {
+    const name = sorted
+      .slice(rows)
+      .find(e => SAFE_NAME.test(e.name))?.name
+    return `${
+      name ?
+        `\`vlt outdated ${name}\` checks one package`
+      : '`vlt outdated --view=json` lists every row'
+    }; the \`next:\` lines cover the rows shown`
+  }
+  const render = (rows: number): string => {
+    const shown = sorted.slice(0, rows)
+    const next = nextLines(shown)
+    return [
+      [
+        `${project}: ${sorted.length} outdated (${kinds.join(', ')})`,
+        ...(rows < sorted.length ?
+          [truncated(rows, sorted.length, 'rows', rest(rows))]
+        : []),
+      ].join('\n'),
+      table(
+        head,
+        shown.map(e => [
+          val(e.name),
+          val(missingVersion(e.current)),
+          val(missingVersion(e.wanted)),
+          val(missingVersion(e.latest)),
+          e.type,
+          ...(dependents ? [val(e.dependent)] : []),
+          clean(explain(e), { max: MAX_INLINE }),
+        ]),
+      ),
+      ...(next.length ? [next.join('\n')] : []),
+    ].join('\n\n')
+  }
+  let rows = Math.min(sorted.length, MAX_ROWS)
+  let out = render(rows)
+  while (rows > 1 && out.length > MAX_DOC) {
+    rows = Math.floor(rows / 2)
+    out = render(rows)
+  }
+  return out
+}
+
+/**
+ * The `next:` lines of the markdown view, built from each entry's
+ * action. Names, catalogs and paths go into a suggested command only
+ * when they are plain name and path characters; the other entries are
+ * counted on one line with no command.
+ */
+const nextLines = (entries: OutdatedResult): string[] => {
+  const lines: string[] = []
+  const updates = entries.filter(e => e.inRange).length
+  if (updates) {
+    lines.push(
+      `next: \`vlt update\` to pick up ${plural(updates, 'in-range update')}`,
+    )
+  }
+  const missing = entries.filter(
+    e => e.action === 'vlt install',
+  ).length
+  if (missing) {
+    lines.push(
+      `next: \`vlt install\` to install ${dependencies(missing, 'missing ')}`,
+    )
+  }
+  // flags -> specs, and how many of them cross a major version
+  const installs = new Map<
+    string,
+    { specs: Set<string>; majors: number }
+  >()
+  const edits = new Set<string>()
+  let unsafe = 0
+  for (const { action, kind } of entries) {
+    if (
+      !action ||
+      action === 'vlt update' ||
+      action === 'vlt install'
+    )
+      continue
+    const install = INSTALL_ACTION.exec(action)
+    const edit = CATALOG_ACTION.exec(action)
+    if (install) {
+      const [, spec = '', save = '', workspace] = install
+      if (
+        !SAFE_SPEC.test(spec) ||
+        (workspace !== undefined && !SAFE_PATH.test(workspace))
+      ) {
+        unsafe++
+        continue
+      }
+      const flags = `${save}${workspace ? ` --workspace=${workspace}` : ''}`
+      const group = installs.get(flags) ?? {
+        specs: new Set<string>(),
+        majors: 0,
+      }
+      if (!group.specs.has(spec) && kind === 'major') group.majors++
+      group.specs.add(spec)
+      installs.set(flags, group)
+    } else if (
+      edit &&
+      (edit[1] === undefined || SAFE_WORD.test(edit[1])) &&
+      SAFE_NAME.test(String(edit[2])) &&
+      SAFE_WORD.test(String(edit[3]).replace(/^[~^]/, ''))
+    ) {
+      edits.add(`next: ${action}`)
+    } else {
+      unsafe++
+    }
+  }
+  for (const [flags, { specs, majors }] of installs) {
+    lines.push(
+      `next: \`vlt install ${[...specs].join(' ')}${flags}\` to move to latest${
+        majors ?
+          ` (${plural(majors, 'major version')}: read the changelog first)`
+        : ''
+      }`,
+    )
+  }
+  lines.push(...edits)
+  if (unsafe) {
+    lines.push(
+      `next: change the range of ${dependencies(unsafe)} by hand; the name, path or range has characters that are not put in a command`,
+    )
+  }
+  return lines
+}
+
+const dependencies = (n: number, kind = ''): string =>
+  `${n} ${kind}${n === 1 ? 'dependency' : 'dependencies'}`
+
+// the actions `actionFor` writes
+const INSTALL_ACTION =
+  /^vlt install (\S+)( --save-(?:dev|optional|peer))?(?: --workspace=(.+))?$/
+const CATALOG_ACTION =
+  /^set the (?:"([^"]*)" )?catalog entry for (\S+) in vlt\.json to (\S+)$/
+const SAFE_WORD = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
+const SAFE_NAME =
+  /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/i
+/** `name@range`, `alias@npm:name@range`, `name@registry:name@range` */
+const SAFE_SPEC =
+  /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*@[A-Za-z0-9@/._~^:+-]+$/i
+const SAFE_PATH =
+  /^[A-Za-z0-9@._][A-Za-z0-9@._-]*(?:\/[A-Za-z0-9@._-]+)*$/

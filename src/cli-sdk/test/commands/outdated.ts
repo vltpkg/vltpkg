@@ -14,6 +14,12 @@ import type { SpecOptions } from '@vltpkg/spec'
 import { normalizeManifest } from '@vltpkg/types'
 import type { Manifest, NodeLike, Packument } from '@vltpkg/types'
 import type { Test } from 'tap'
+import {
+  definition,
+  getCommand,
+} from '../../src/config/definition.ts'
+import { MAX_DOC } from '../../src/markdown.ts'
+import { checkMarkdown } from '../fixtures/markdown-check.ts'
 import type { LoadedConfig } from '../../src/config/index.ts'
 import type {
   OutdatedEntry,
@@ -860,4 +866,188 @@ t.test('views', async t => {
   )
   t.equal(Command.views.count(full), full.length)
   t.equal(Command.views.json(full), full)
+
+  t.test('markdown', async t => {
+    const outputs: string[] = []
+    const md = (result: OutdatedResult, cut = false) => {
+      const out = Command.views.markdown(result, {}, makeConfig())
+      checkMarkdown(t, out, { cut })
+      outputs.push(out)
+      return out
+    }
+    const nextOf = (out: string) =>
+      out.split('\n').filter(l => l.startsWith('next:'))
+    // cells per table line, so a value that breaks out of its cell shows
+    const cells = (out: string) =>
+      out
+        .split('\n')
+        .filter(l => l.startsWith('|'))
+        .map(l => l.split(/(?<!\\)\|/).length)
+    const pad = (i: number) => String(i).padStart(3, '0')
+    const many = (n: number, name: (i: number) => string) =>
+      Array.from({ length: n }, (_, i) =>
+        entry({
+          name: name(i),
+          action: `vlt install ${name(i)}@^2.0.0`,
+        }),
+      )
+
+    t.matchSnapshot(md(full), 'markdown view of the full report')
+    const held = md(transitive)
+    t.matchSnapshot(held, 'markdown view of transitive dependencies')
+    t.strictSame(nextOf(held), [], 'no actions, no next: lines')
+    t.equal(
+      md(single).split('\n')[2],
+      '|Package|Current|Wanted|Latest|Type|Why|',
+      'one dependent, no Dependent column',
+    )
+    t.equal(md([]), 'my-project@1.0.0: 0 outdated')
+
+    const unsafe = md([
+      entry({ name: 'a`b', action: 'vlt install a`b@^2.0.0' }),
+      entry({ name: 'a b', action: 'vlt install a b@^2.0.0' }),
+      entry({ name: 'a\nb', action: 'vlt install a\nb@^2.0.0' }),
+      entry({
+        action: 'vlt install foo@^2.0.0 --workspace=my packages/a',
+      }),
+      entry({
+        action:
+          'vlt install foo@^2.0.0 --workspace=packages/a;rm -rf',
+      }),
+      entry({
+        name: 'cat',
+        action:
+          'set the "to"ols" catalog entry for cat in vlt.json to ^2.0.0',
+      }),
+      entry({
+        name: 'cat',
+        action:
+          'set the "to ols" catalog entry for cat in vlt.json to ^2.0.0',
+      }),
+      entry({
+        name: 'cat',
+        action:
+          'set the "x\nnext: y" catalog entry for cat in vlt.json to ^2.0.0',
+      }),
+      entry({
+        name: 'a`b',
+        action: 'set the catalog entry for a`b in vlt.json to ^2.0.0',
+      }),
+      entry({
+        name: 'cat',
+        action:
+          'set the catalog entry for cat in vlt.json to >=2.0.0',
+      }),
+      entry({
+        name: '\u001b[31mred\u202e\u200b|next: x',
+        latest: 'next: x',
+        dependent: 'b\nnext: x',
+        heldBy: [{ dependent: 'c|\nnext: x', spec: '1' }],
+      }),
+    ])
+    t.strictSame(
+      nextOf(unsafe),
+      [
+        'next: `vlt update` to pick up 11 in-range updates',
+        'next: change the range of 10 dependencies by hand; the name, path or range has characters that are not put in a command',
+      ],
+      'no command carries an unsafe name, path, catalog or range',
+    )
+    t.strictSame(
+      cells(unsafe),
+      Array.from({ length: 13 }, () => 9),
+      'every value stays in its cell',
+    )
+    t.matchSnapshot(unsafe, 'markdown view of unsafe text')
+
+    const cut = md(
+      many(150, i => `pkg-${pad(i)}`),
+      true,
+    )
+    const lines = cut.split('\n')
+    t.equal(
+      lines[1],
+      'truncated: 100 of 150 rows; `vlt outdated pkg-100` checks one package; the `next:` lines cover the rows shown',
+    )
+    t.equal(lines.filter(l => l.startsWith('|pkg-')).length, 100)
+    t.match(nextOf(cut), [
+      'next: `vlt update` to pick up 100 in-range updates',
+      /^next: `vlt install pkg-000@\^2\.0\.0 .* pkg-099@\^2\.0\.0` to move to latest \(100 major versions: read the changelog first\)$/,
+    ])
+    t.notMatch(nextOf(cut).join('\n'), 'pkg-100', 'only rows shown')
+
+    const hidden = md(
+      [
+        ...many(100, i => `pkg-${pad(i)}`),
+        ...many(50, i => `zz ${pad(i)}`),
+      ],
+      true,
+    )
+    t.equal(
+      hidden.split('\n')[1],
+      'truncated: 100 of 150 rows; `vlt outdated --view=json` lists every row; the `next:` lines cover the rows shown',
+      'no hidden name fits a command',
+    )
+
+    const long = md(
+      many(100, i => `${'n'.repeat(150)}-${pad(i)}`).map(e => ({
+        ...e,
+        requires: { node: `>=${'9'.repeat(300)}` },
+      })),
+      true,
+    )
+    const rows = long
+      .split('\n')
+      .filter(l => l.startsWith('|n')).length
+    t.ok(rows < 100, 'fewer rows')
+    t.ok(long.length <= MAX_DOC, 'fits the document')
+    t.equal(
+      long.split('\n')[1],
+      `truncated: ${rows} of 100 rows; \`vlt outdated ${'n'.repeat(150)}-${pad(rows)}\` checks one package; the \`next:\` lines cover the rows shown`,
+    )
+
+    // every command a next: or truncated: line names parses as vlt
+    // parses its arguments, and each `vlt outdated` runs
+    const named = new Set(
+      outputs.flatMap(out =>
+        out
+          .split('\n')
+          .filter(l => /^(?:next|truncated): /.test(l))
+          .flatMap(l =>
+            [...l.matchAll(/`(vlt [^`]*)`/g)].map(m => String(m[1])),
+          ),
+      ),
+    )
+    for (const cmd of [
+      'vlt update',
+      'vlt install',
+      'vlt install foo@^2.0.0 foo-two@npm:foo@^2.0.0 gone@^9.9.9 unsat@^1.5.0',
+      'vlt install foo@^2.0.0 --workspace=packages/a',
+      'vlt install pinned@^1.1.0 --save-dev',
+      'vlt outdated pkg-100',
+      'vlt outdated --view=json',
+    ]) {
+      t.ok(named.has(cmd), `names ${cmd}`)
+    }
+    for (const cmd of named) {
+      const [name, ...args] = definition.parseRaw(
+        cmd.split(' ').slice(1),
+      ).positionals
+      t.ok(getCommand(name), `${cmd}: a vlt command`)
+      if (name === 'install') {
+        for (const arg of args) {
+          t.equal(
+            Spec.parseArgs(arg, specOptions).final.type,
+            'registry',
+            `${cmd}: ${arg} is a registry spec`,
+          )
+        }
+      } else if (name === 'outdated') {
+        await t.resolves(
+          Command.command(makeConfig({ positionals: args })),
+          `${cmd} runs`,
+        )
+      }
+    }
+  })
 })
