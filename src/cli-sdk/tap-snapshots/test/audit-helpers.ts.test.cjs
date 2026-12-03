@@ -8,7 +8,7 @@
 exports[`test/audit-helpers.ts > TAP > formatAuditSummary > clean, with what was not audited > must match snapshot 1`] = `
 0 packages with security issues
 12 packages audited
-11 packages not audited (not from the npm registry):
+11 packages not audited (not from the npm registry or \`registries.npm\`):
   local0@1.0.0
   local10@1.0.0
   local1@1.0.0

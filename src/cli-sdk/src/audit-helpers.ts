@@ -904,14 +904,28 @@ export const buildAuditResult = ({
 }
 
 /**
+ * Whether nothing could be audited although there are packages: none
+ * of them comes from the npm registry (or `registries.npm`). Such a run
+ * says nothing about them, so it must not read as a clean one.
+ */
+export const nothingAudited = (result: AuditResult): boolean =>
+  result.scannedCount === 0 && result.notAudited.length > 0
+
+/**
+ * Whether the audit is incomplete: a package the feed should know had
+ * no data, or nothing could be audited at all.
+ */
+export const auditIncomplete = (result: AuditResult): boolean =>
+  result.noData.length > 0 || nothingAudited(result)
+
+/**
  * Whether the audit fails: a finding at or above the audit level, or
- * a package the feed should know but had no data for. `none` never
- * fails.
+ * an incomplete audit. `none` never fails.
  */
 export const auditFails = (result: AuditResult): boolean => {
   const level = result.auditLevel
   if (level === 'none') return false
-  if (result.noData.length > 0) return true
+  if (auditIncomplete(result)) return true
   return severityOrder
     .slice(0, severityRank[level] + 1)
     .some(severity => result.summary[severity].length > 0)
@@ -1211,6 +1225,10 @@ export const formatAuditSummary = (
     lines.push('')
   } else if (incomplete) {
     lines.push(...incompleteLines(result))
+  } else if (nothingAudited(result)) {
+    lines.push(
+      'audit incomplete: no package comes from the npm registry or `registries.npm`',
+    )
   } else {
     lines.push('0 packages with security issues')
   }
@@ -1222,7 +1240,7 @@ export const formatAuditSummary = (
   if (result.notAudited.length > 0) {
     lines.push(
       ...listLines(
-        `${plural(result.notAudited.length, 'package')} not audited (not from the npm registry):`,
+        `${plural(result.notAudited.length, 'package')} not audited (not from the npm registry or \`registries.npm\`):`,
         result.notAudited,
       ),
     )

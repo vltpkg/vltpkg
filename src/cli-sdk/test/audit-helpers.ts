@@ -1375,6 +1375,30 @@ t.test('formatAuditSummary', async t => {
     t.matchSnapshot(formatAuditSummary(flagged))
   })
 
+  t.test('nothing audited', async t => {
+    const graph = newGraph()
+    placeOther(graph, 'local', { version: '1.0.0' })
+    const result = await audit(graph, new Map())
+    t.equal(
+      formatAuditSummary(result),
+      [
+        'audit incomplete: no package comes from the npm registry or `registries.npm`',
+        '0 packages audited',
+        '1 package not audited (not from the npm registry or `registries.npm`):',
+        '  local@1.0.0',
+      ].join('\n'),
+      'never the clean headline',
+    )
+    t.equal(auditFails(result), true)
+    t.equal(auditFails({ ...result, auditLevel: 'none' }), false)
+    const empty = newGraph()
+    t.equal(
+      auditFails(await audit(empty, new Map())),
+      false,
+      'a project without dependencies is clean',
+    )
+  })
+
   t.test('findings', async t => {
     const graph = newGraph()
     const direct = place(graph, graph.mainImporter, 'direct', '1.0.0')
