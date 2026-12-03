@@ -1,5 +1,5 @@
 import t from 'tap'
-import { auditMarkdown, MAX_ROWS } from '../src/audit-markdown.ts'
+import { auditMarkdown } from '../src/audit-markdown.ts'
 import type {
   AuditPackage,
   AuditResult,
@@ -168,19 +168,18 @@ t.test('a mirror that is not audited', async t => {
   )
 })
 
-t.test('rows are cut', async t => {
-  const high = Array.from({ length: MAX_ROWS + 3 }, (_, i) =>
-    pkg(`p${i}`),
-  )
+t.test('every package gets a row', async t => {
+  const high = Array.from({ length: 53 }, (_, i) => pkg(`p${i}`))
   const md = auditMarkdown(
     result({
       summary: { critical: [], high, medium: [], low: [] },
       total: high.length,
     }),
   )
-  t.match(
-    md,
-    `\n\ntruncated: ${MAX_ROWS} of ${MAX_ROWS + 3} packages; --view=json prints them all\n\n|severity|`,
+  t.equal(
+    md?.split('\n').filter(line => line.startsWith('|high|')).length,
+    53,
   )
-  t.notMatch(md, `p${MAX_ROWS}@`)
+  t.match(md, '|high|p52@1.0.0|')
+  t.notMatch(md, 'truncated:')
 })

@@ -1300,9 +1300,6 @@ const findingDetails = (finding: AuditFinding): string[] => {
   return lines
 }
 
-/** Findings rendered per package; the rest are counted. */
-export const maxFindingsPerPackage = 50
-
 /**
  * A header line per flagged package, most severe first, then its
  * findings, the remediation when there is one, and a route to it:
@@ -1331,8 +1328,7 @@ const formatAuditRows = (
       lines.push(
         `${colorizeBySeverity(severity, severity.padEnd(width), colors)}  ${packageLabel(pkg)}`,
       )
-      const shown = pkg.findings.slice(0, maxFindingsPerPackage)
-      for (const finding of shown) {
+      for (const finding of pkg.findings) {
         const name = `${kindLabel[finding.kind]}${finding.aiFlagged ? ' (AI-flagged)' : ''}`
         lines.push(
           `${indent}${[`${name}: ${finding.severity}`, ...findingRefs(finding, colors)].join('  ')}`,
@@ -1340,12 +1336,6 @@ const formatAuditRows = (
         for (const line of findingDetails(finding)) {
           lines.push(`${indent}  ${line}`)
         }
-      }
-      const hidden = pkg.findings.length - shown.length
-      if (hidden > 0) {
-        lines.push(
-          `${indent}and ${hidden} more finding${hidden === 1 ? '' : 's'}`,
-        )
       }
       for (const line of pkg.remediation ?? []) {
         lines.push(`${indent}${line}`)
@@ -1424,7 +1414,10 @@ export const formatAuditSummary = (
   const lines: string[] = []
   const incomplete = incompleteLines(result)
   if (result.total > 0) {
-    lines.push(...formatAuditRows(result, colors), '')
+    // one push per row: a long report has more rows than a call can
+    // take as arguments
+    for (const row of formatAuditRows(result, colors)) lines.push(row)
+    lines.push('')
     lines.push(
       plural(result.total, 'package') + ' with security issues',
     )

@@ -14,7 +14,6 @@ import {
   findFixTargets,
   formatAuditSummary,
   incompleteReason,
-  maxFindingsPerPackage,
   maxFixRounds,
 } from '../src/audit-helpers.ts'
 import type { DepID } from '@vltpkg/dep-id'
@@ -1763,7 +1762,7 @@ t.test('formatAuditSummary', async t => {
         ],
         [
           many,
-          Array.from({ length: maxFindingsPerPackage + 2 }, (_, i) =>
+          Array.from({ length: 52 }, (_, i) =>
             alert('mildCVE', {
               severity: 'low',
               props: { lastPublish: '', title: `finding ${i}` },
@@ -1775,8 +1774,9 @@ t.test('formatAuditSummary', async t => {
     const plain = formatAuditSummary(result)
     t.matchSnapshot(plain, 'without colors')
     t.strictSame(controlBytes(plain), [])
-    t.match(plain, '  and 2 more findings')
-    t.notMatch(plain, 'finding 50')
+    t.match(plain, 'finding 0\n', 'every finding is printed')
+    t.match(plain, 'finding 51\n', 'every finding is printed')
+    t.notMatch(plain, /more findings?\n/, 'none is counted instead')
 
     const colored = formatAuditSummary(result, { colors: true })
     t.match(
@@ -1790,19 +1790,42 @@ t.test('formatAuditSummary', async t => {
     )
     t.notMatch(colored, 'socket.dev', 'other feed urls are not')
     t.notMatch(colored, 'evil-org', 'checked after normalization')
+  })
 
-    const one = await audit(
-      graph,
-      new Map<Node, unknown[]>([
-        [
-          many,
-          Array.from({ length: maxFindingsPerPackage + 1 }, () =>
-            alert('mildCVE', { severity: 'low' }),
-          ),
+  t.test('more rows than one call takes as arguments', async t => {
+    // two lines per finding: 300,000 rows, past V8's argument limit
+    const findings = Array.from({ length: 150_000 }, (_, i) => ({
+      kind: 'vulnerability' as const,
+      severity: 'low' as const,
+      title: `finding ${i}`,
+    }))
+    const result: AuditResult = {
+      auditLevel: 'low',
+      summary: {
+        critical: [],
+        high: [],
+        medium: [],
+        low: [
+          {
+            name: 'big',
+            version: '1.0.0',
+            severity: 'low',
+            direct: true,
+            pathCount: 1,
+            pathCountTruncated: false,
+            findings,
+          },
         ],
-      ]),
-    )
-    t.match(formatAuditSummary(one), 'and 1 more finding\n')
+      },
+      total: 1,
+      directCount: 1,
+      indirectCount: 0,
+      scannedCount: 1,
+      noData: [],
+      notAudited: [],
+      bundled: [],
+    }
+    t.match(formatAuditSummary(result), 'finding 149999\n')
   })
 
   t.test('truncated path count', async t => {

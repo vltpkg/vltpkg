@@ -144,7 +144,10 @@ low       many@1.0.0
               finding 48
             vulnerability: low
               finding 49
-            and 2 more findings
+            vulnerability: low
+              finding 50
+            vulnerability: low
+              finding 51
             via my-project > many
 
 4 packages with security issues

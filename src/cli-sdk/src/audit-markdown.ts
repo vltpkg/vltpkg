@@ -4,14 +4,7 @@ import {
   packageLabel,
   severityOrder,
 } from './audit-helpers.ts'
-import {
-  doc,
-  kv,
-  MAX_INLINE,
-  table,
-  truncated,
-  val,
-} from './markdown.ts'
+import { doc, kv, MAX_INLINE, table, val } from './markdown.ts'
 import type {
   AuditFinding,
   AuditPackage,
@@ -20,11 +13,8 @@ import type {
 
 /** packages named one by one on a list line */
 const MAX_LIST = 20
-/** rows of the findings table */
-export const MAX_ROWS = 50
 /** findings named per package */
 const MAX_FINDINGS = 5
-const REST = '--view=json prints them all'
 
 const plural = (count: number, one: string) =>
   `${count} ${one}${count === 1 ? '' : 's'}`
@@ -80,7 +70,10 @@ const routeCell = (pkg: AuditPackage): string | undefined => {
 /**
  * The `markdown` view of `vlt audit`, for an agent to read: the verdict
  * first, with what made the audit incomplete, then one table row per
- * package with findings, most severe first, cut to {@link MAX_ROWS}.
+ * package with findings, most severe first. `output.ts` cuts every
+ * markdown view to `MAX_DOC`, keeping whole lines from the top under a
+ * `truncated:` line, so a long table loses its last rows, the least
+ * severe.
  */
 export const auditMarkdown = (
   result: AuditResult,
@@ -94,7 +87,6 @@ export const auditMarkdown = (
     result.total > 0 ?
       `${plural(result.total, 'package')} with security issues (${counts})`
     : '0 packages with security issues'
-  const shown = packages.slice(0, MAX_ROWS)
   return doc(
     kv([
       [
@@ -109,12 +101,10 @@ export const auditMarkdown = (
       ['not audited', names(result.notAudited)],
       ['bundled dependencies not audited in', names(result.bundled)],
     ]),
-    shown.length < packages.length &&
-      truncated(shown.length, packages.length, 'packages', REST),
-    shown.length > 0 &&
+    packages.length > 0 &&
       table(
         ['severity', 'package', 'direct', 'findings', 'fix', 'via'],
-        shown.map(pkg => [
+        packages.map(pkg => [
           pkg.severity,
           val(packageLabel(pkg), MAX_INLINE),
           pkg.direct ? 'yes' : 'no',
