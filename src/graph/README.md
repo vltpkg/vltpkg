@@ -134,6 +134,24 @@ else the nearest one, with the number of `more` direct dependencies
 that lead to it. Each `dependencies` entry says how many versions
 added and removed hang under it (`brings`).
 
+### `narrowLockfileDiff(diff, graphs, options): LockfileDiff`
+
+Cuts a `lockfileDiff` result down to what a filter selected. `graphs`
+are the `{ base, head }` graphs the diff was made from, and
+`options.selected` holds the node ids the filter matched in each of
+them. A package entry is kept when one of its instances was selected
+on its side, a `dependencies` entry when what it resolves to was, a
+`workspaces` entry when its importer was, and a `content` group and
+`devOnly` keep only their members selected on either side. Each kept
+entry says which side kept it (`matched`: `base`, `head` or `both`).
+With `options.importers` (the importers inside a scope, on each side),
+every list of importers is cut down to those. `filter` holds
+`options.scope` and `options.target` as given, the number of package
+entries `kept` `of` all, how many kept entries matched on `head`, and
+the `totals` of what was kept. `differs`, `totals`, `options`,
+`unclassified`, `inconsistencies` and `brings` stay those of the whole
+lockfiles. The diff given is not changed.
+
 ### `routes(graph, id): Route[]`
 
 Why a package is in a lockfile, in the shape `npm explain` prints: for
