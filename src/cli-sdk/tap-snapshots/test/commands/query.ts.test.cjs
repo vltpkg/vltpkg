@@ -108,7 +108,7 @@ exports[`test/commands/query.ts > TAP > query > colors > should use colors when 
 `
 
 exports[`test/commands/query.ts > TAP > query > default query string selection logic > should select the correct workspace based on default query logic 1`] = `
-a
+workspace-a
 
 `
 

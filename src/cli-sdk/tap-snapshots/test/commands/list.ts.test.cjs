@@ -99,7 +99,7 @@ exports[`test/commands/list.ts > TAP > list > colors > should use colors when se
 `
 
 exports[`test/commands/list.ts > TAP > list > default query string selection logic > should select the correct workspace based on default query logic 1`] = `
-a
+workspace-a
 
 `
 
