@@ -1,4 +1,5 @@
 import { isNode } from './node.ts'
+import type { NodeLike } from '@vltpkg/types'
 import type { Node } from './node.ts'
 
 /**
@@ -20,7 +21,24 @@ const defaultMaxVisits = 1000
  */
 const defaultMaxCountVisits = 50_000
 
-export type DependencyPathsOptions = {
+/**
+ * Limits a walk up from a node to part of the graph, e.g. what a
+ * selection of workspaces depends on.
+ */
+export type SubgraphOptions = {
+  /**
+   * Only follow edges from these nodes. Defaults to every node.
+   */
+  within?: ReadonlySet<NodeLike>
+  /**
+   * Where a route starts. Defaults to every importer. An importer
+   * left out is walked through like any other dependent, e.g. a
+   * workspace that a selected workspace depends on.
+   */
+  importers?: ReadonlySet<NodeLike>
+}
+
+export type DependencyPathsOptions = SubgraphOptions & {
   /**
    * Stop after collecting this many paths. Defaults to 5.
    */
@@ -30,6 +48,32 @@ export type DependencyPathsOptions = {
    * found. Defaults to 1000.
    */
   maxVisits?: number
+}
+
+/**
+ * The nodes a walk up from `current` continues to, each once (two edges
+ * can share a `from` node), skipping those `skip` says were already
+ * taken on this route. Empty when `current` is the top of a route: a
+ * route-starting importer, or a node with no dependent to go on to.
+ */
+const parentsOf = (
+  current: Node,
+  { within, importers }: SubgraphOptions,
+  skip: (id: string) => boolean,
+): { top: boolean; parents: Node[] } => {
+  if (importers ? importers.has(current) : current.importer) {
+    return { top: true, parents: [] }
+  }
+  const parents = new Map<string, Node>()
+  let inside = 0
+  for (const { from } of current.edgesIn) {
+    if (within && !within.has(from)) continue
+    inside++
+    if (!skip(from.id) && !parents.has(from.id)) {
+      parents.set(from.id, from)
+    }
+  }
+  return { top: inside === 0, parents: [...parents.values()] }
 }
 
 export type DependencyPaths = {
@@ -45,6 +89,46 @@ export type DependencyPaths = {
 }
 
 /**
+ * The shortest route from a route-starting importer down to `node`, by
+ * a breadth-first walk up that visits each node once, so it is bounded
+ * by the size of the graph whatever its shape. `spent` says the walk
+ * ran out of `maxVisits` first.
+ */
+const shortestRoute = (
+  node: Node,
+  subgraph: SubgraphOptions,
+  maxVisits: number,
+): { route?: string; spent: boolean } => {
+  // each reached node, mapped to the node below it on its route
+  const below = new Map<Node, Node | undefined>([[node, undefined]])
+  const reached = new Set<string>([node.id])
+  let visits = 0
+  // the array iterator reads the length on every step, so nodes pushed
+  // during the loop are visited in turn
+  const queue = [node]
+  for (const current of queue) {
+    if (++visits > maxVisits) return { spent: true }
+    const { top, parents } = parentsOf(current, subgraph, id =>
+      reached.has(id),
+    )
+    if (top) {
+      if (current === node) return { spent: false }
+      const names: string[] = []
+      for (let n: Node | undefined = current; n; n = below.get(n)) {
+        names.push(n.name)
+      }
+      return { route: names.join(' > '), spent: false }
+    }
+    for (const parent of parents) {
+      reached.add(parent.id)
+      below.set(parent, current)
+      queue.push(parent)
+    }
+  }
+  return { spent: false }
+}
+
+/**
  * Every distinct route from an importer down to `node`, each rendered
  * as `'importer > ... > node'`, most direct first.
  *
@@ -52,6 +136,10 @@ export type DependencyPaths = {
  * package is typically pulled in by several dependents, so reporting a
  * single route understates the problem. Acting on one printed parent
  * can leave the package installed via all the others.
+ *
+ * The first route is a shortest one, found by a breadth-first walk
+ * that visits each node once. Further routes come from a depth-first
+ * walk over distinct routes, shortest first among those it found.
  *
  * Returns no paths for anything that isn't a {@link Node}, and for a
  * node that is itself an importer (it has no route to report).
@@ -62,20 +150,31 @@ export type DependencyPaths = {
  * a lockfile-loaded graph can contain -- dead-ends on that check
  * without ever recording a path, so the `maxPaths` early return never
  * fires while the walk enumerates every simple path inside the
- * cluster. `maxVisits` is what actually caps that case.
+ * cluster. `maxVisits` is what actually caps that case, for each of
+ * the two walks.
  */
 export const getDependencyPaths = (
   node: unknown,
   {
     maxPaths = defaultMaxPaths,
     maxVisits = defaultMaxVisits,
+    ...subgraph
   }: DependencyPathsOptions = {},
 ): DependencyPaths => {
   if (!isNode(node) || maxPaths < 1) {
     return { paths: [], truncated: false }
   }
 
-  const paths: string[] = []
+  const shortest = shortestRoute(node, subgraph, maxVisits)
+  // a walk that ran its course without a route proves there is none
+  if (!shortest.route && !shortest.spent) {
+    return { paths: [], truncated: false }
+  }
+  if (shortest.route && maxPaths === 1) {
+    return { paths: [shortest.route], truncated: true }
+  }
+
+  const found: string[] = []
   let visits = 0
 
   // one shared trail and ancestor set, mutated on the way down and
@@ -84,28 +183,21 @@ export const getDependencyPaths = (
   const trail: string[] = [node.name]
   const seen = new Set<string>([node.id])
 
-  const done = () => paths.length >= maxPaths || visits > maxVisits
+  const done = () => found.length >= maxPaths || visits > maxVisits
 
   const walk = (current: Node): void => {
     if (done() || ++visits > maxVisits) return
-
-    // an importer is the top of a route; a node with no inbound edges
-    // is as far up as this branch goes
-    if (current.importer || current.edgesIn.size === 0) {
+    const { top, parents } = parentsOf(current, subgraph, id =>
+      seen.has(id),
+    )
+    if (top) {
       if (trail.length > 1) {
         // trail is leaf-to-root while walking, so reverse to render
-        paths.push([...trail].reverse().join(' > '))
+        found.push([...trail].reverse().join(' > '))
       }
       return
     }
-
-    // see countDependencyPaths: two edges sharing a `from` node would
-    // otherwise yield the same route twice
-    const walked = new Set<string>()
-    for (const edge of current.edgesIn.values()) {
-      const { from } = edge
-      if (seen.has(from.id) || walked.has(from.id)) continue
-      walked.add(from.id)
+    for (const from of parents) {
       trail.push(from.name)
       seen.add(from.id)
       walk(from)
@@ -116,7 +208,14 @@ export const getDependencyPaths = (
   }
 
   walk(node)
-  return { paths, truncated: done() }
+  const depth = (path: string) => path.split(' > ').length
+  const paths = [
+    ...new Set([
+      ...(shortest.route ? [shortest.route] : []),
+      ...found.sort((a, b) => depth(a) - depth(b)),
+    ]),
+  ].slice(0, maxPaths)
+  return { paths, truncated: done() || paths.length >= maxPaths }
 }
 
 export type DependencyPathCount = {
@@ -140,7 +239,10 @@ export type DependencyPathCount = {
  */
 export const countDependencyPaths = (
   node: unknown,
-  { maxVisits = defaultMaxCountVisits }: { maxVisits?: number } = {},
+  {
+    maxVisits = defaultMaxCountVisits,
+    ...subgraph
+  }: SubgraphOptions & { maxVisits?: number } = {},
 ): DependencyPathCount => {
   if (!isNode(node)) return { count: 0, truncated: false }
 
@@ -153,20 +255,18 @@ export const countDependencyPaths = (
   const walk = (current: Node): void => {
     if (++visits > maxVisits) return
 
-    if (current.importer || current.edgesIn.size === 0) {
+    // Two edges can share a `from` node. Because `seen` is restored
+    // after each child, the second such edge would walk the identical
+    // route again and count it twice, so parentsOf lists each parent
+    // once.
+    const { top, parents } = parentsOf(current, subgraph, id =>
+      seen.has(id),
+    )
+    if (top) {
       if (depth > 0) count++
       return
     }
-
-    // Two edges can share a `from` node. Because `seen` is restored
-    // after each child, the second such edge would walk the identical
-    // route again and count it twice, so track the parents already
-    // taken at this level.
-    const walked = new Set<string>()
-    for (const edge of current.edgesIn.values()) {
-      const { from } = edge
-      if (seen.has(from.id) || walked.has(from.id)) continue
-      walked.add(from.id)
+    for (const from of parents) {
       seen.add(from.id)
       depth++
       walk(from)
@@ -187,17 +287,20 @@ export const countDependencyPaths = (
 export type Dependent = {
   /** the dependent package's name */
   name: string
+  /** the dependent itself */
+  node: Node
   /**
-   * The range the dependent declares, e.g. `^1.1.7`. Undefined when
-   * the edge carries no parsable range (a git or file specifier, say),
-   * which means the range tells you nothing about which published
-   * versions are acceptable.
+   * The range the dependent declares, e.g. `^1.1.7`, read through an
+   * alias (`npm:foo@^1.1.7` declares `^1.1.7`). Undefined when the edge
+   * carries no parsable range (a git or file specifier, say), which
+   * means the range tells you nothing about which published versions
+   * are acceptable.
    */
   range?: string
 }
 /**
  * Every package that depends on `node`, with the range each one
- * declares.
+ * declares. With `within`, only the dependents among those nodes.
  *
  * Whether a fix is reachable turns on these ranges: a dependent that
  * declares `^1.1.7` will resolve to a patched `1.1.17` on the next
@@ -206,14 +309,20 @@ export type Dependent = {
  * involved -- but only if the declared range is available, which is
  * why it lives here next to the path walk.
  */
-export const getDependents = (node: unknown): Dependent[] => {
+export const getDependents = (
+  node: unknown,
+  { within }: Pick<SubgraphOptions, 'within'> = {},
+): Dependent[] => {
   if (!isNode(node)) return []
 
   const dependents: Dependent[] = []
   for (const edge of node.edgesIn) {
-    const { semver, range } = edge.spec
+    if (within && !within.has(edge.from)) continue
+    // an alias declares its range on the spec it stands for
+    const { semver, range } = edge.spec.final
     dependents.push({
       name: edge.from.name,
+      node: edge.from,
       // prefer the range as written (`^1.1.7`) over the parsed form,
       // which stringifies to its expanded comparators
       // (`>=1.1.7 <2.0.0-0`) and reads far less like the manifest
