@@ -35,7 +35,7 @@ critical  direct@1.0.0
 high      deep@1.0.0
             vulnerability: high  CVE-2026-0002 (https://nvd.nist.gov/vuln/detail/CVE-2026-0002)  github.com (https://github.com/advisories/GHSA-x)
               affects < 1.0.1 -- patched in 1.0.1
-            reachable: 1.0.1 is allowed by every dependent, run \`vlt update deep\`
+            reachable: 1.0.1 is allowed by every dependent, \`vlt update deep\` installs 1.5.0
             via my-project > mid > deep (and 1 more path)
 
 medium    lodahs@1.0.0

@@ -481,6 +481,14 @@ t.test('checks the fix it recommends', async t => {
     },
   } as unknown as PackageAlert
   const vuln = place(graph.mainImporter, 'vuln', [cve])
+  // another package depends on it too, so `vlt update` is checked
+  const holder = place(graph.mainImporter, 'holder', [])
+  graph.addEdge(
+    'prod',
+    Spec.parse('vuln', '^1.0.0', specOptions),
+    holder,
+    vuln,
+  )
   // a registry package reached only through a git dependency has no
   // registry to look its versions up in
   const [, registry] = splitDepID(vuln.id)
@@ -501,36 +509,61 @@ t.test('checks the fix it recommends', async t => {
   reports.set(target, { alerts: [] } as unknown as PackageReportData)
 
   const asked: string[] = []
+  const packageInfo = {
+    packument: async (spec: Spec) => {
+      asked.push(String(spec))
+      return {
+        name: 'vuln',
+        'dist-tags': { latest: '1.0.2' },
+        versions: {
+          '1.0.0': { name: 'vuln', version: '1.0.0' },
+          '1.0.1': {
+            name: 'vuln',
+            version: '1.0.1',
+            deprecated: 'bad release',
+          },
+          '1.0.2': { name: 'vuln', version: '1.0.2' },
+        },
+      }
+    },
+  }
+  const json = await run({ dir, packageInfo })
+  t.strictSame(asked, [], 'the json view prints no remediation')
+  t.equal(startCalls.length, 1)
+  t.equal(json.result.summary.high[1]?.remediation, undefined)
+  startCalls.length = 0
   const { result } = await run({
     dir,
-    packageInfo: {
-      packument: async spec => {
-        asked.push(String(spec))
-        return {
-          versions: {
-            '1.0.0': {},
-            '1.0.1': { deprecated: 'bad release' },
-            '1.0.2': {},
-          },
-        }
-      },
-    },
+    packageInfo,
+    values: { view: 'human' },
   })
   t.strictSame(
     result.summary.high.map(p => [p.name, p.remediation]),
     [
       ['odd', undefined],
-      ['vuln', ['fix: vlt install vuln@1.0.2']],
+      [
+        'vuln',
+        [
+          'fix: vlt install vuln@1.0.2',
+          'reachable: 1.0.2 is allowed by every other dependent, `vlt update vuln` installs 1.0.2',
+        ],
+      ],
     ],
   )
   t.strictSame(asked, ['vuln@^1.0.0'])
-  t.equal(startCalls.length, 2)
-  t.strictSame(
-    startCalls[1]?.nodes.map(n => [n.id, n.name, n.version]),
-    [[target, 'vuln', '1.0.2']],
-    'the candidate is looked up in the feed',
+  t.equal(
+    startCalls.length,
+    3,
+    'the audit, the candidate, and what vlt update installs',
   )
-  t.equal(startCalls[1]?.revalidate, 'blocking')
+  for (const call of startCalls.slice(1)) {
+    t.strictSame(
+      call.nodes.map(n => [n.id, n.name, n.version]),
+      [[target, 'vuln', '1.0.2']],
+      'looked up in the feed',
+    )
+    t.equal(call.revalidate, 'blocking')
+  }
 })
 
 t.test('workspaces', async t => {

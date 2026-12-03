@@ -2,6 +2,7 @@ import { posix } from 'node:path'
 import { baseDepID } from '@vltpkg/dep-id'
 import { error } from '@vltpkg/error-cause'
 import { actual, getDependencies, GraphModifier } from '@vltpkg/graph'
+import { pickManifest } from '@vltpkg/pick-manifest'
 import { Query } from '@vltpkg/query'
 import { SecurityArchive } from '@vltpkg/security-archive'
 import { Monorepo } from '@vltpkg/workspaces'
@@ -24,6 +25,7 @@ import { createStubVersion } from '../stub-node.ts'
 import { isVerbose } from '../verbose-log.ts'
 import type { DepID } from '@vltpkg/dep-id'
 import type { Graph, Node } from '@vltpkg/graph'
+import type { Packument } from '@vltpkg/types'
 import type {
   PackageReportData,
   SecurityArchiveLike,
@@ -129,36 +131,55 @@ const selectImporters = (
 
 /**
  * Looks fix candidates up: their versions in the registry the package
- * was installed from, and their security data in the feed, as fresh as
- * the audit's own.
+ * was installed from, what an install resolves a range to there, and
+ * their security data in the feed, as fresh as the audit's own.
  */
-const fixLookup = (conf: LoadedConfig): FixLookup => ({
-  versions: async node => {
-    const edge = [...node.edgesIn].find(
-      e => e.spec.final.type === 'registry',
-    )
-    if (!edge) return undefined
-    const { versions } = await conf.options.packageInfo.packument(
-      edge.spec,
-    )
-    return new Map(
-      Object.entries(versions).map(([version, manifest]) => [
-        version,
-        !!manifest.deprecated,
-      ]),
-    )
-  },
-  reports: async wanted => {
-    const stubs = wanted.map(({ node, version }) =>
-      createStubVersion(node, version),
-    )
-    const archive = await SecurityArchive.start({
-      nodes: stubs,
-      revalidate: 'blocking',
-    })
-    return stubs.map(({ id }) => archive.get(id))
-  },
-})
+const fixLookup = (conf: LoadedConfig): FixLookup => {
+  // one packument per package, whatever is asked about it
+  const packuments = new Map<Node, Promise<Packument | undefined>>()
+  const packumentOf = (node: Node) => {
+    let packument = packuments.get(node)
+    if (!packument) {
+      const edge = [...node.edgesIn].find(
+        e => e.spec.final.type === 'registry',
+      )
+      packument =
+        edge ?
+          conf.options.packageInfo.packument(edge.spec)
+        : Promise.resolve(undefined)
+      packuments.set(node, packument)
+    }
+    return packument
+  }
+  return {
+    versions: async node => {
+      const packument = await packumentOf(node)
+      if (!packument) return undefined
+      return new Map(
+        Object.entries(packument.versions).map(
+          ([version, manifest]) => [version, !!manifest.deprecated],
+        ),
+      )
+    },
+    resolve: async (node, range) => {
+      const packument = await packumentOf(node)
+      return (
+        packument &&
+        pickManifest(packument, range, conf.options)?.version
+      )
+    },
+    reports: async wanted => {
+      const stubs = wanted.map(({ node, version }) =>
+        createStubVersion(node, version),
+      )
+      const archive = await SecurityArchive.start({
+        nodes: stubs,
+        revalidate: 'blocking',
+      })
+      return stubs.map(({ id }) => archive.get(id))
+    },
+  }
+}
 
 /**
  * Throws when an audited importer's package.json declares a dependency
@@ -197,6 +218,13 @@ const assertInstalledAsDeclared = (
     }
   }
 }
+
+/** The views that print remediation lines. */
+const remediationViews = new Set<unknown>([
+  'human',
+  'markdown',
+  'inspect',
+])
 
 /** The registry a bare package name resolves through, as Spec does. */
 const defaultRegistry = (conf: LoadedConfig): string | undefined => {
@@ -325,24 +353,31 @@ export const command: CommandFn<AuditResult> = async conf => {
   })
   const flagged = new Set(matched.map(node => baseDepID(node.id)))
 
+  // routes and dependents of a selection stay inside it
+  const subgraph =
+    selected ?
+      { within: nodes, importers: new Set(importers) }
+    : undefined
   const result = buildAuditResult({
     auditLevel,
     importers,
     nodes: audited,
-    // routes and dependents of a selection stay inside it
-    subgraph:
-      selected ?
-        { within: nodes, importers: new Set(importers) }
-      : undefined,
+    subgraph,
     flagged,
     archive: securityArchive,
     defaultRegistry: defaultRegistry(conf),
-    targets: await findFixTargets({
-      nodes: audited,
-      flagged,
-      archive: securityArchive,
-      lookup: fixLookup(conf),
-    }),
+    // remediation is looked up for the views that print it
+    targets:
+      remediationViews.has(conf.values.view) ?
+        await findFixTargets({
+          importers,
+          nodes: audited,
+          subgraph,
+          flagged,
+          archive: securityArchive,
+          lookup: fixLookup(conf),
+        })
+      : undefined,
     warn: message => {
       if (isVerbose(conf.values.loglevel)) stderr(message)
     },

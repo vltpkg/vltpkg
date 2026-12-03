@@ -1,6 +1,7 @@
 import t from 'tap'
 import { baseDepID, joinDepIDTuple } from '@vltpkg/dep-id'
 import { Graph } from '@vltpkg/graph'
+import { parse, parseRange } from '@vltpkg/semver'
 import { Spec } from '@vltpkg/spec'
 import {
   alertKind,
@@ -17,6 +18,7 @@ import {
   maxFixRounds,
 } from '../src/audit-helpers.ts'
 import type { DepID } from '@vltpkg/dep-id'
+import type { Version } from '@vltpkg/semver'
 import type { Node } from '@vltpkg/graph'
 import type {
   PackageAlert,
@@ -137,7 +139,9 @@ type LookupScript = {
   published?: string[]
   deprecated?: string[]
   reports?: Record<string, unknown[] | undefined>
-  fail?: 'versions' | 'reports'
+  /** what a range resolves to; by default the highest version allowed */
+  resolved?: Record<string, string | undefined>
+  fail?: 'versions' | 'reports' | 'resolve'
 }
 
 const defaultPublished = [
@@ -161,6 +165,7 @@ const scriptedLookup = (
     published = defaultPublished,
     deprecated = [],
     reports = {},
+    resolved = {},
     fail,
   }: LookupScript,
   asked: string[] = [],
@@ -173,6 +178,26 @@ const scriptedLookup = (
         deprecated.includes(`${node.name}@${v}`),
       ]),
     )
+  },
+  resolve: async (node, range) => {
+    if (fail === 'resolve') throw new Error('offline')
+    if (range in resolved) return resolved[range]
+    const allowed = parseRange(range)
+    let highest: Version | undefined
+    for (const v of published) {
+      const version = parse(v)
+      if (
+        version &&
+        allowed &&
+        !version.prerelease &&
+        !deprecated.includes(`${node.name}@${v}`) &&
+        version.satisfies(allowed) &&
+        (!highest || version.greaterThan(highest))
+      ) {
+        highest = version
+      }
+    }
+    return highest && String(highest)
   },
   reports: async wanted => {
     if (fail === 'reports') throw new Error('offline')
@@ -251,7 +276,9 @@ const audit = async (
     archive,
     defaultRegistry,
     targets: await findFixTargets({
+      importers,
       nodes,
+      subgraph,
       flagged: flaggedIds,
       archive,
       lookup: scriptedLookup(lookup),
@@ -945,6 +972,21 @@ t.test('remediation', async t => {
     'no command for an invalid package name',
   )
 
+  t.equal(
+    await fix(graph => {
+      const catalog = { ...specOptions, catalog: { pkg: '^1.0.0' } }
+      const node = graph.placePackage(
+        graph.mainImporter,
+        'prod',
+        Spec.parse('pkg', 'catalog:', catalog),
+        { name: 'pkg', version: '1.0.0' },
+      )!
+      return { node, alerts: [cve('CVE-2026-0001')] }
+    }),
+    undefined,
+    'no command that would replace a catalog: spec',
+  )
+
   t.test('comma lists in advisory ranges', async t => {
     // every version the comma lists is affected, not only the last
     t.strictSame(
@@ -1004,6 +1046,7 @@ t.test('remediation', async t => {
         lookup,
       })
       const f = await findFixTargets({
+        importers: graph.importers,
         nodes: graph.nodes.values(),
         flagged: new Set([baseDepID(node.id)]),
         archive: {
@@ -1165,7 +1208,7 @@ t.test('remediation', async t => {
     ])
     t.strictSame(await held('^1.0.0'), [
       'fix: vlt install pkg@1.0.1',
-      'reachable: 1.0.1 is allowed by every other dependent, run `vlt update pkg`',
+      'reachable: 1.0.1 is allowed by every other dependent, `vlt update pkg` installs 1.5.0',
     ])
     t.equal(
       await held('latest'),
@@ -1205,7 +1248,7 @@ t.test('remediation', async t => {
         return { node: node!, alerts: [cve('CVE-2026-0001')] }
       }, lookup)
     t.strictSame(await transitive(['^1.0.0', '1.x']), [
-      'reachable: 1.0.1 is allowed by every dependent, run `vlt update dep`',
+      'reachable: 1.0.1 is allowed by every dependent, `vlt update dep` installs 1.5.0',
     ])
     t.strictSame(await transitive(['^1.0.0'], 'Bad_Name'), [
       'reachable: 1.0.1 is allowed by every dependent',
@@ -1257,6 +1300,86 @@ t.test('remediation', async t => {
     t.equal(onlyPackage(result).remediation, undefined)
   })
 
+  t.test('what vlt update installs is checked', async t => {
+    const update = (
+      lookup: LookupScript,
+      ranges = ['^1.0.0'],
+      alerts = [cve('CVE-2026-0001')],
+    ) =>
+      fix(graph => {
+        let node: Node | undefined
+        ranges.forEach((range, i) => {
+          const parent = place(
+            graph,
+            graph.mainImporter,
+            `parent${i}`,
+            '1.0.0',
+          )
+          if (node) {
+            graph.addEdge(
+              'prod',
+              Spec.parse('dep', range, specOptions),
+              parent,
+              node,
+            )
+          } else {
+            node = place(graph, parent, 'dep', '1.0.0', {
+              spec: range,
+            })
+          }
+        })
+        return { node: node!, alerts }
+      }, lookup)
+    t.strictSame(
+      await update({}, ['^1.0.0', '~1.0.0']),
+      [
+        'reachable: 1.0.1 is allowed by every dependent, `vlt update dep` installs 1.0.2 and 1.5.0',
+      ],
+      'every version it installs',
+    )
+    for (const [reason, lookup] of [
+      [
+        'has findings',
+        { reports: { 'dep@1.5.0': [alert('malware')] } },
+      ],
+      [
+        'has no security data',
+        { reports: { 'dep@1.5.0': undefined } },
+      ],
+      [
+        'is deprecated',
+        {
+          resolved: { '^1.0.0': '1.2.0' },
+          deprecated: ['dep@1.2.0'],
+        },
+      ],
+      ['is older than the fix', { resolved: { '^1.0.0': '1.0.0' } }],
+      ['is not published', { resolved: { '^1.0.0': '1.9.9' } }],
+      ['is not a version', { resolved: { '^1.0.0': 'nope' } }],
+      ['cannot be resolved', { fail: 'resolve' }],
+    ] as [string, LookupScript][]) {
+      t.equal(
+        await update(lookup),
+        undefined,
+        `no line when what it installs ${reason}`,
+      )
+    }
+    t.equal(
+      await update(
+        { resolved: { '^1.0.0': '1.0.2' } },
+        ['^1.0.0'],
+        [
+          cve('CVE-2026-0001', {
+            vulnerableVersionRange: '< 1.0.1; = 1.0.2',
+            firstPatchedVersionIdentifier: '1.0.1',
+          }),
+        ],
+      ),
+      undefined,
+      'no line when what it installs is in an advisory range',
+    )
+  })
+
   t.test('dependents outside the audited subgraph', async t => {
     const graph = newGraph()
     const inside = place(graph, graph.mainImporter, 'inside', '1.0.0')
@@ -1284,7 +1407,7 @@ t.test('remediation', async t => {
       },
     )
     t.strictSame(onlyPackage(result).remediation, [
-      'reachable: 1.0.1 is allowed by every dependent, run `vlt update dep`',
+      'reachable: 1.0.1 is allowed by every dependent, `vlt update dep` installs 1.5.0',
     ])
     t.equal(onlyPackage(result).path, 'my-project > inside > dep')
   })

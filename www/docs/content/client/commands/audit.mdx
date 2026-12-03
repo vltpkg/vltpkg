@@ -148,12 +148,17 @@ has any other finding or no data, there is no remediation.
 A direct dependency gets `fix: vlt install <name>@<version>`, one line
 per workspace that declares it (with `-w <path>`), shown as
 `fix (semver-major):` when the version is outside the caret range of
-the installed one. When other packages depend on it too, a further
-line says whether their declared ranges allow the version. A
+the installed one; there is none when it is declared through an alias,
+`catalog:` or `workspace:`. When other packages depend on it too, a
+further line says whether their declared ranges allow the version. A
 transitive dependency gets that line alone: `reachable:` when every
-dependent allows the version (`vlt update <name>` picks it up), or
-`blocked:` with the dependents that hold it back. Otherwise each
-advisory shows its own patched version.
+dependent allows the version, with the versions `vlt update <name>`
+installs (usually newer, and checked the same way: no line when one of
+them is not), or `blocked:` with the dependents that hold it back.
+Otherwise each advisory shows its own patched version.
+
+Remediation is looked up, in the registry and the security data, only
+for the views that print it: `human` and `markdown`.
 
 ### How counts work
 

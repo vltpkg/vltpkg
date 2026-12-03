@@ -15,6 +15,7 @@ import type {
   PackageReportData,
 } from '@vltpkg/security-archive'
 import type { Range, Version } from '@vltpkg/semver'
+import type { Spec } from '@vltpkg/spec'
 
 const styleText = (
   format: Parameters<typeof utilStyleText>[0],
@@ -426,6 +427,11 @@ export type FixLookup = {
     node: Node,
   ) => Promise<ReadonlyMap<string, boolean> | undefined>
   /**
+   * The version an install resolves `range` to, for the package `node`
+   * is a copy of: what `vlt update` moves a dependent to.
+   */
+  resolve: (node: Node, range: string) => Promise<string | undefined>
+  /**
    * The security report of `version` of the package each `node` is a
    * copy of, in order; undefined where there is none.
    */
@@ -441,12 +447,79 @@ export type FixLookup = {
 export const maxFixRounds = 3
 
 export type FindFixTargetsOptions = {
+  /** the audited importers: the project, or the selected workspaces */
+  importers: Iterable<Node>
   /** the audited packages; importers among them are skipped */
   nodes: Iterable<Node>
+  /** limits dependents to the audited part of the graph */
+  subgraph?: SubgraphOptions
   /** the base ids of the packages the discovery query matched */
   flagged: Set<DepID>
   archive: AuditArchive
   lookup: FixLookup
+}
+
+/** A checked version to recommend for a flagged package. */
+export type FixTarget = {
+  version: Version
+  /**
+   * What `vlt update` installs for the dependents other than the
+   * importers that declare the package, when every one of them allows
+   * `version` and each of these versions was checked like it.
+   */
+  update?: Version[]
+}
+
+/** The packages among `nodes` by base dep id, importers left out. */
+const groupsOf = (nodes: Iterable<Node>): Map<DepID, Node[]> => {
+  const groups = new Map<DepID, Node[]>()
+  for (const node of nodes) {
+    if (node.importer) continue
+    const id = baseDepID(node.id)
+    const group = groups.get(id) ?? []
+    group.push(node)
+    groups.set(id, group)
+  }
+  return groups
+}
+
+/** Who declares each direct dependency, by its base dep id. */
+const declarationsOf = (
+  importers: Iterable<Node>,
+): Map<DepID, Declaration[]> => {
+  const declarations = new Map<DepID, Declaration[]>()
+  for (const importer of importers) {
+    for (const edge of importer.edgesOut.values()) {
+      if (!edge.to) continue
+      const id = baseDepID(edge.to.id)
+      const list = declarations.get(id) ?? []
+      list.push({ importer, name: edge.name, spec: edge.spec })
+      declarations.set(id, list)
+    }
+  }
+  return declarations
+}
+
+/**
+ * The dependents of a package other than the importers that declare
+ * it: their copies stay where they are after a `vlt install` of the
+ * package.
+ */
+const otherDependents = (
+  group: Node[],
+  declared: Declaration[],
+  { within }: SubgraphOptions,
+): Dependent[] => {
+  const declaring = new Set(declared.map(d => d.importer))
+  return group
+    .flatMap(n => getDependents(n, { within }))
+    .filter(d => !declaring.has(d.node))
+}
+
+/** Whether `version` satisfies a declared range. */
+const allows = (range: string, version: Version): boolean => {
+  const parsed = parseRange(range)
+  return !!parsed && version.satisfies(parsed)
 }
 
 /**
@@ -462,36 +535,34 @@ export type FindFixTargetsOptions = {
  * finding, one the feed has no data for, or a lookup that fails ends
  * the search with no fix, so a recommended version is never one the
  * audit would flag.
+ *
+ * When every other dependent allows the version, the versions
+ * `vlt update` would move them to are checked the same way, since they
+ * are usually newer than the one recommended.
  */
 export const findFixTargets = async ({
+  importers,
   nodes,
+  subgraph = {},
   flagged,
   archive,
   lookup,
-}: FindFixTargetsOptions): Promise<Map<DepID, Version>> => {
-  type Search = FixFloor & { id: DepID; node: Node }
+}: FindFixTargetsOptions): Promise<Map<DepID, FixTarget>> => {
+  type Search = FixFloor & { id: DepID; node: Node; group: Node[] }
+  const groups = groupsOf(nodes)
   let searches: Search[] = []
-  const seen = new Set<DepID>()
-  for (const node of nodes) {
-    const id = baseDepID(node.id)
-    if (
-      node.importer ||
-      seen.has(id) ||
-      !flagged.has(id) ||
-      !usesNpmRegistry(node)
-    ) {
-      continue
-    }
-    seen.add(id)
+  for (const [id, group] of groups) {
+    const [node] = group as [Node, ...Node[]]
+    if (!flagged.has(id) || !usesNpmRegistry(node)) continue
     const { findings, vulnerabilities } = reportedAlerts(
       archive.get(id),
     )
     if (!fixable(findings)) continue
     const floor = fixFloor(node.version, vulnerabilities)
-    if (floor) searches.push({ ...floor, id, node })
+    if (floor) searches.push({ ...floor, id, node, group })
   }
 
-  const targets = new Map<DepID, Version>()
+  const found = new Map<DepID, Search & { version: Version }>()
   const published = new Map<
     DepID,
     Promise<ReadonlyMap<string, boolean> | undefined>
@@ -504,6 +575,16 @@ export const findFixTargets = async ({
     }
     return versions
   }
+  /** feed reports for these versions, or none when the lookup fails */
+  const reportsOf = (wanted: { node: Node; version: Version }[]) =>
+    lookup
+      .reports(
+        wanted.map(({ node, version }) => ({
+          node,
+          version: String(version),
+        })),
+      )
+      .catch(() => [])
   for (
     let round = 0;
     round < maxFixRounds && searches.length > 0;
@@ -512,26 +593,19 @@ export const findFixTargets = async ({
     const candidates: (Search & { version: Version })[] = []
     const versions = await Promise.all(searches.map(publishedOf))
     for (const [i, search] of searches.entries()) {
-      const found = versions[i]
-      const version = found && lowestSafe(found, search)
+      const versionsOf = versions[i]
+      const version = versionsOf && lowestSafe(versionsOf, search)
       if (version) candidates.push({ ...search, version })
     }
     if (candidates.length === 0) break
-    const reports = await lookup
-      .reports(
-        candidates.map(({ node, version }) => ({
-          node,
-          version: String(version),
-        })),
-      )
-      .catch(() => [])
+    const reports = await reportsOf(candidates)
     searches = []
     for (const [i, candidate] of candidates.entries()) {
       const report = reports[i]
       if (!report) continue
       const { findings, vulnerabilities } = reportedAlerts(report)
       if (findings.length === 0) {
-        targets.set(candidate.id, candidate.version)
+        found.set(candidate.id, candidate)
         continue
       }
       if (findings.some(f => f.kind !== 'vulnerability')) continue
@@ -547,6 +621,71 @@ export const findFixTargets = async ({
         })
       }
     }
+  }
+
+  const targets = new Map<DepID, FixTarget>()
+  const declarations = declarationsOf(importers)
+  const updates: {
+    id: DepID
+    node: Node
+    version: Version
+    target: FixTarget
+  }[] = []
+  for (const [id, search] of found) {
+    const { node, group, version, ranges } = search
+    const target: FixTarget = { version }
+    targets.set(id, target)
+    const declared = otherDependents(
+      group,
+      declarations.get(id) ?? [],
+      subgraph,
+    ).map(d => d.range)
+    if (
+      declared.length === 0 ||
+      !declared.every(
+        (range): range is string =>
+          range !== undefined && allows(range, version),
+      )
+    ) {
+      continue
+    }
+    const versionsOf = await publishedOf(search)
+    const resolved = await Promise.all(
+      [...new Set(declared)].map(range =>
+        lookup.resolve(node, range).catch(() => undefined),
+      ),
+    )
+    const picks = new Map<string, Version | undefined>(
+      resolved.map(r => [String(r), parseVersion(r)]),
+    )
+    // each must be published, not deprecated, no older than the
+    // recommended version and outside every advisory range
+    const safe = [...picks.values()].filter(
+      (v): v is Version =>
+        !!v &&
+        versionsOf?.get(String(v)) === false &&
+        !v.lessThan(version) &&
+        !ranges.some(range => v.satisfies(range)),
+    )
+    if (safe.length < picks.size) continue
+    for (const pick of safe) {
+      updates.push({ id, node, version: pick, target })
+    }
+  }
+  const updateReports =
+    updates.length > 0 ? await reportsOf(updates) : []
+  const failed = new Set<DepID>()
+  for (const [i, { id }] of updates.entries()) {
+    const report = updateReports[i]
+    if (!report || reportedAlerts(report).findings.length > 0) {
+      failed.add(id)
+    }
+  }
+  for (const { id, version, target } of updates) {
+    if (failed.has(id)) continue
+    target.update = [...(target.update ?? []), version].sort((a, b) =>
+      a.compare(b),
+    )
   }
   return targets
 }
@@ -577,7 +716,9 @@ const crossesMajor = (
  * `target`, one per importer that declares it, the project root first:
  * one command naming several workspaces can change the type of a
  * dependency they declare differently. None when one of them declares
- * it under another name (an alias would gain a second dependency).
+ * it under another name (an alias would gain a second dependency) or
+ * with a `catalog:` or `workspace:` spec, which the command would
+ * replace.
  */
 const installFix = (
   name: string,
@@ -587,7 +728,9 @@ const installFix = (
 ): string[] | undefined => {
   if (
     !isPackageName(name) ||
-    declarations.some(d => d.name !== name)
+    declarations.some(
+      d => d.name !== name || d.spec.type !== 'registry',
+    )
   ) {
     return undefined
   }
@@ -610,14 +753,15 @@ const installFix = (
 
 /**
  * What the dependents of a package say about `target`: `vlt update`
- * reaches it when every one of them allows it, else which of them must
- * change. Undefined when there are none, or when one declares no
- * range, since then nothing can be said for all of them.
+ * reaches it when every one of them allows it and what that installs
+ * was checked, else which of them must change. Undefined when there
+ * are none, when one declares no range, or when what `vlt update`
+ * installs was not checked: then nothing can be said for all of them.
  */
 const dependentsFix = (
   name: string,
   dependents: Dependent[],
-  target: Version,
+  { version, update }: FixTarget,
   every: string,
 ): string | undefined => {
   const ranged = new Map<string, string>()
@@ -628,18 +772,18 @@ const dependentsFix = (
   }
   if (ranged.size === 0) return undefined
   const blocked = [...ranged]
-    .filter(([, range]) => {
-      const parsed = parseRange(range)
-      return !parsed || !target.satisfies(parsed)
-    })
+    .filter(([, range]) => !allows(range, version))
     .map(([entry]) => entry)
     .sort()
-  if (blocked.length === 0) {
-    return isPackageName(name) ?
-        `reachable: ${target} is allowed by ${every}, run \`vlt update ${name}\``
-      : `reachable: ${target} is allowed by ${every}`
+  if (blocked.length > 0) {
+    return `blocked: ${version} is not allowed by ${capList(blocked, 5).join(', ')}`
   }
-  return `blocked: ${target} is not allowed by ${capList(blocked, 5).join(', ')}`
+  if (!isPackageName(name)) {
+    return `reachable: ${version} is allowed by ${every}`
+  }
+  return update ?
+      `reachable: ${version} is allowed by ${every}, \`vlt update ${name}\` installs ${update.join(' and ')}`
+    : undefined
 }
 
 /**
@@ -652,14 +796,11 @@ const dependentsFix = (
 const remediationFor = (
   group: Node[],
   declared: Declaration[],
-  target: Version,
-  { within }: SubgraphOptions,
+  target: FixTarget,
+  subgraph: SubgraphOptions,
 ): string[] | undefined => {
   const [node] = group as [Node, ...Node[]]
-  const declaring = new Set(declared.map(d => d.importer))
-  const dependents = group
-    .flatMap(n => getDependents(n, { within }))
-    .filter(d => !declaring.has(d.node))
+  const dependents = otherDependents(group, declared, subgraph)
   if (declared.length === 0) {
     const line = dependentsFix(
       node.name,
@@ -672,8 +813,8 @@ const remediationFor = (
   const install = installFix(
     node.name,
     declared,
-    target,
-    crossesMajor(node.version, target),
+    target.version,
+    crossesMajor(node.version, target.version),
   )
   if (!install || dependents.length === 0) return install
   const line = dependentsFix(
@@ -741,7 +882,7 @@ export type AuditArchive = {
 }
 
 /** A direct dependency declaration: who declares it, under what name. */
-type Declaration = { importer: Node; name: string }
+type Declaration = { importer: Node; name: string; spec: Spec }
 
 export type BuildAuditOptions = {
   auditLevel: AuditLevel
@@ -767,7 +908,7 @@ export type BuildAuditOptions = {
    * The checked version to recommend, by base dep id, from
    * {@link findFixTargets}. Packages without one get no remediation.
    */
-  targets?: ReadonlyMap<DepID, Version>
+  targets?: ReadonlyMap<DepID, FixTarget>
   /** called for diagnostics, e.g. an alert severity nobody knows */
   warn?: (message: string) => void
 }
@@ -843,25 +984,8 @@ export const buildAuditResult = ({
     bundled: [],
   }
 
-  const declarations = new Map<DepID, Declaration[]>()
-  for (const importer of importers) {
-    for (const edge of importer.edgesOut.values()) {
-      if (!edge.to) continue
-      const id = baseDepID(edge.to.id)
-      const list = declarations.get(id) ?? []
-      list.push({ importer, name: edge.name })
-      declarations.set(id, list)
-    }
-  }
-
-  const groups = new Map<DepID, Node[]>()
-  for (const node of nodes) {
-    if (node.importer) continue
-    const id = baseDepID(node.id)
-    const group = groups.get(id) ?? []
-    group.push(node)
-    groups.set(id, group)
-  }
+  const declarations = declarationsOf(importers)
+  const groups = groupsOf(nodes)
 
   for (const [id, group] of groups) {
     const [node] = group as [Node, ...Node[]]
