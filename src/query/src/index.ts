@@ -254,14 +254,21 @@ export class Query {
    * Helper method to determine if a given query string is using any of
    * the known security selectors. This is useful so that operations can
    * skip hydrating the security archive if it's not needed.
+   * Checks the pseudo-classes of the parsed query.
    */
   static hasSecuritySelectors(query: string): boolean {
-    for (const selector of securitySelectors) {
-      if (query.includes(selector)) {
-        return true
-      }
+    try {
+      let found = false
+      parse(query, { loose: true }).walkPseudos(node => {
+        if (securitySelectors.has(node.value)) {
+          found = true
+          return false
+        }
+      })
+      return found
+    } catch {
+      return false
     }
-    return false
   }
 
   /**
