@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Uploads the repository written by repo.sh to the S3 bucket behind
-# https://pkg.vlt.io:
+# Uploads the repository written by deb/repo.sh and rpm/repo.sh, and
+# vlt.asc, to the S3 bucket behind https://pkg.vlt.io:
 #
 #   publish.sh <repo> <bucket>
 #
