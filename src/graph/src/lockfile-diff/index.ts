@@ -1,0 +1,57 @@
+import { importerPath } from '../lockfile/load-standalone.ts'
+import { complete } from './complete.ts'
+import { redactResult } from './redact.ts'
+import type { LockfileDiff, LockfileSide, Side } from './types.ts'
+
+/**
+ * What differs between two lockfiles. `differs` and `unclassified`
+ * come from a complete comparison of the two files, so a difference
+ * that no entry of the result names is still listed. An absent side
+ * is an empty lockfile with no importers. The result is plain data in
+ * a fixed order, whatever the key order of the lockfiles, and holds no
+ * url credentials.
+ */
+export const lockfileDiff = (
+  base: LockfileSide,
+  head: LockfileSide,
+  sides: { base: Side; head: Side },
+): LockfileDiff => {
+  const absent = { base: sides.base.absent, head: sides.head.absent }
+  const importers = (side: LockfileSide, isAbsent: boolean) =>
+    isAbsent ? [] : [...side.graph.importers]
+  const baseImporters = importers(base, absent.base)
+  const headImporters = importers(head, absent.head)
+  const paths = new Set(
+    [...baseImporters, ...headImporters].map(n => importerPath(n.id)),
+  )
+  const root = paths.delete('.') ? ['.'] : []
+  const count = (records: object) => Object.keys(records).length
+  const { differs, unclassified } = complete(
+    base.data,
+    head.data,
+    absent,
+  )
+  const result: LockfileDiff = {
+    schemaVersion: 1,
+    base: { ...sides.base },
+    head: { ...sides.head },
+    differs,
+    totals: {
+      entries: {
+        base: count(base.data.nodes),
+        head: count(head.data.nodes),
+      },
+      edges: {
+        base: count(base.data.edges),
+        head: count(head.data.edges),
+      },
+      importers: {
+        base: baseImporters.length,
+        head: headImporters.length,
+      },
+    },
+    importers: [...root, ...[...paths].sort()],
+    unclassified,
+  }
+  return redactResult(result)
+}
