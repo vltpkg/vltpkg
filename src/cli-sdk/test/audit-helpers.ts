@@ -670,6 +670,31 @@ t.test('reported packages', async t => {
     'peer@1.0.0: unrecognized severity "weird" on a highCVE alert, using high',
   ])
 
+  t.test(
+    'an alert listed twice counts at its most severe',
+    async t => {
+      for (const order of [
+        ['low', 'critical'],
+        ['critical', 'low'],
+      ] as const) {
+        const result = await audit(
+          graph,
+          new Map<Node, unknown[]>([
+            [
+              b,
+              order.map(severity =>
+                alert('cve', { key: 'same', severity }),
+              ),
+            ],
+          ]),
+        )
+        const pkg = onlyPackage(result)
+        t.equal(pkg.severity, 'critical', order.join(' then '))
+        t.equal(pkg.findings.length, 1)
+      }
+    },
+  )
+
   t.test('workspace importers', async t => {
     const result = await audit(
       graph,

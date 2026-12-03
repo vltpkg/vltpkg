@@ -366,8 +366,8 @@ type Reported = {
 
 /**
  * The alerts of a report that `vlt audit` reports, an alert listed
- * more than once (the same type and key) kept once; and every
- * vulnerability alert, copies included, for the fix.
+ * more than once (the same type and key) kept once, at its most severe
+ * copy; and every vulnerability alert, copies included, for the fix.
  */
 const reportedAlerts = (
   report: PackageReportData | undefined,
@@ -392,9 +392,15 @@ const reportedAlerts = (
       continue
     }
     const key = `${alert.type}\0${alert.key}`
-    if (!byKey.has(key)) {
+    const kept = byKey.get(key)
+    if (!kept) {
       byKey.set(key, reported)
       findings.push(reported)
+    } else if (
+      severityRank[reported.severity] < severityRank[kept.severity]
+    ) {
+      byKey.set(key, reported)
+      findings[findings.indexOf(kept)] = reported
     }
   }
   return { findings, vulnerabilities }
