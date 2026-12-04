@@ -88,10 +88,13 @@ lockfile and the graph `lockfile.loadStandalone` loads from it.
 lockfile with no importers). `differs` comes from a comparison of the
 two files record by record, whatever their key order: top-level keys,
 option entries, node ids and every slot of their tuples, edges and
-importers. A difference that no entry of the result names is listed in
-`unclassified` with its raw values. The result is plain data in a
-fixed order and holds no url credentials. Its types are in the
-`LockfileDiffTypes` namespace.
+importers. `options` lists each option entry that differs, with its
+old and new value. `workspaces` lists the importers added, removed or
+moved, each with its dependencies; a move is inferred from one removed
+and one added importer with the same dependencies. A difference that
+no entry of the result names is listed in `unclassified` with its raw
+values. The result is plain data in a fixed order and holds no url
+credentials. Its types are in the `LockfileDiffTypes` namespace.
 
 ### `reify(options): Promise<ReifyResult>`
 

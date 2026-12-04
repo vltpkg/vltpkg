@@ -1,0 +1,14 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~chalk@4.1.2": [4,"chalk","sha512-h93UASIeCWTn7ymEiL1nAjMwVLecDSwL7ggIiIo5DsSAr8nbkQ0Fm0UCbRHrvHNkUasH5M/GvTZRs3EsV/g0GQ==","https://registry.vlt.io/upstream/npm/chalk/-/chalk-4.1.2.tar.br"],
+    "~npm~has-flag@4.0.0": [4,"has-flag","sha512-2p/OA7RRWnbeKkjezmH1SBbNyBJ/rmrykMJ2EDtw6cktv+wL7TWieMLCgCM5KNmlihPB6pvXIaH0RsgM5D14HQ==","https://registry.vlt.io/upstream/npm/has-flag/-/has-flag-4.0.0.tar.br"],
+    "~npm~supports-color@7.2.0": [4,"supports-color","sha512-UKfuujLkJQSxsCZBIOcwK0g1k18//LjPVAy8YJRzcNKWK2H1Kjio7d1m6N6UUJZVuS7mrWHRTK7EVzinAeNJkg==","https://registry.vlt.io/upstream/npm/supports-color/-/supports-color-7.2.0.tar.br"]
+  },
+  "edges": {
+    "file~_d chalk": "prod 4.1.2 ~npm~chalk@4.1.2",
+    "~npm~chalk@4.1.2 supports-color": "prod ^7.1.0 ~npm~supports-color@7.2.0",
+    "~npm~supports-color@7.2.0 has-flag": "prod ^4.0.0 ~npm~has-flag@4.0.0"
+  }
+}

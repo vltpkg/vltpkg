@@ -33,6 +33,28 @@ const PAIRS: [string | null, string | null][] = [
   ['registry-moved/before.json', 'registry-moved/after-relock.json'],
   ['vltpkg-a56616c7b/before.json', null],
   ['workspaces/ws-depends-on-ws.json', null],
+  ['workspaces/before.json', 'workspaces/ws-added.json'],
+  // adding a workspace with no dependencies left the lockfile as it was
+  ['workspaces/ws-added.json', 'workspaces/ws-added.json'],
+  ['workspaces/ws-renamed.json', 'workspaces/ws-moved.json'],
+  ['workspaces/ws-moved.json', 'workspaces/ws-removed.json'],
+  [
+    'workspaces/before.json',
+    'workspaces/ws-added-existing-deps.json',
+  ],
+  ['root-renamed/lockfile.json', 'root-renamed/lockfile.json'],
+  ['modifiers/before.json', 'modifiers/after.json'],
+  ['modifiers/after.json', 'modifiers/modifier-changed.json'],
+  ['modifiers/modifier-changed.json', 'modifiers/before.json'],
+  ['catalog/before.json', 'catalog/after.json'],
+  ['catalog/after.json', 'catalog/unused-entry-added.json'],
+  [
+    'scoped-registry-added/before.json',
+    'scoped-registry-added/after-relock.json',
+  ],
+  ['vltpkg-a56616c7b/before.json', 'vltpkg-a56616c7b/after.json'],
+  ['vltpkg-5a05caac1/before.json', 'vltpkg-5a05caac1/after.json'],
+  ['vltpkg-5efc8dbac/before.json', 'vltpkg-5efc8dbac/after.json'],
 ]
 
 const read = (path: string | null): LockfileData =>
@@ -264,18 +286,26 @@ process.stdout.write(JSON.stringify({
   t.equal(json, JSON.stringify(PAIRS.map(pair => run(pair))))
 })
 
-/** base and head swapped everywhere */
-const mirror = (v: unknown): unknown =>
-  Array.isArray(v) ? v.map(mirror)
+const swapped = new Map([
+  ['base', 'head'],
+  ['head', 'base'],
+  ['from', 'to'],
+  ['to', 'from'],
+  ['added', 'removed'],
+  ['removed', 'added'],
+])
+
+/** base and head swapped everywhere, and what came and went */
+const mirror = (v: unknown, key?: string): unknown =>
+  Array.isArray(v) ? v.map(x => mirror(x))
   : v && typeof v === 'object' ?
     Object.fromEntries(
       Object.entries(v).map(([k, x]) => [
-        k === 'base' ? 'head'
-        : k === 'head' ? 'base'
-        : k,
-        mirror(x),
+        swapped.get(k) ?? k,
+        mirror(x, k),
       ]),
     )
+  : key === 'change' ? (swapped.get(String(v)) ?? v)
   : v
 
 /**

@@ -1,0 +1,14 @@
+{
+  "lockfileVersion": 1,
+  "options": {
+    "scoped-registries": {
+      "@types": "https://registry.npmjs.org/"
+    }
+  },
+  "nodes": {
+    "~https_c++registry.npmjs.org+~@types+minimist@1.2.5": [0,"@types/minimist","sha512-hov8bUuiLiyFPGyFPE1lwWhmzYbirOXQNNo40+y3zow8aFVTeyn3VWL0VFFfdNddA8S4Vf0Tc062rzyNr7Paag==","https://registry.npmjs.org/@types/minimist/-/minimist-1.2.5.tgz",null,null,null,null,null,null,"minimist"]
+  },
+  "edges": {
+    "file~_d @types/minimist": "prod 1.2.5 ~https_c++registry.npmjs.org+~@types+minimist@1.2.5"
+  }
+}
