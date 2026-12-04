@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, statSync } from 'node:fs'
 import { posix, resolve } from 'node:path'
-import { baseDepID } from '@vltpkg/dep-id'
+import { baseDepID, splitDepID } from '@vltpkg/dep-id'
 import { error } from '@vltpkg/error-cause'
 import { actual, getDependencies, GraphModifier } from '@vltpkg/graph'
 import { PackageInfoClient } from '@vltpkg/package-info'
@@ -26,7 +26,7 @@ import { safeText } from '../safe-text.ts'
 import { createStubVersion } from '../stub-node.ts'
 import { isVerbose } from '../verbose-log.ts'
 import type { DepID } from '@vltpkg/dep-id'
-import type { Graph, Node } from '@vltpkg/graph'
+import type { Edge, Graph, Node } from '@vltpkg/graph'
 import type { Packument } from '@vltpkg/types'
 import type {
   PackageReportData,
@@ -118,42 +118,41 @@ const selectImporters = (
   conf: LoadedConfig,
   graph: Graph,
 ): { importers: Node[]; selected: boolean } => {
+  if (!(
+    'workspace' in conf.values || 'workspace-group' in conf.values
+  )) {
+    return { importers: [...graph.importers], selected: false }
+  }
+  // each value must select something: a mistyped one would quietly
+  // leave its workspace out of the audit, and with no workspaces at all
+  // the root would be audited in their place
   const { monorepo } = conf.options
-  if (
-    monorepo &&
-    ('workspace' in conf.values || 'workspace-group' in conf.values)
-  ) {
-    // each value must select something: a mistyped one would quietly
-    // leave its workspace out of the audit
-    const { workspace = [], 'workspace-group': groups = [] } =
-      conf.values
-    for (const found of [
-      ...workspace.map(w => ({ workspace: [w] })),
-      ...groups.map(g => ({ 'workspace-group': [g] })),
-    ]) {
-      if (monorepo.filter(found).next().done) {
-        throw error('No matching workspaces found', {
-          code: 'EUSAGE',
-          found: Object.values(found)[0],
-        })
-      }
-    }
-    const importers: Node[] = []
-    for (const workspace of monorepo.filter(conf.values)) {
-      const node = graph.nodes.get(workspace.id)
-      /* c8 ignore next - every loaded workspace has a node */
-      if (node) importers.push(node)
-    }
-    if (importers.length === 0) {
+  const { workspace = [], 'workspace-group': groups = [] } =
+    conf.values
+  for (const found of [
+    ...workspace.map(w => ({ workspace: [w] })),
+    ...groups.map(g => ({ 'workspace-group': [g] })),
+  ]) {
+    if (!monorepo || monorepo.filter(found).next().done) {
       throw error('No matching workspaces found', {
         code: 'EUSAGE',
-        found:
-          conf.values.workspace ?? conf.values['workspace-group'],
+        found: Object.values(found)[0],
       })
     }
-    return { importers, selected: true }
   }
-  return { importers: [...graph.importers], selected: false }
+  const importers: Node[] = []
+  for (const workspace of monorepo?.filter(conf.values) ?? []) {
+    const node = graph.nodes.get(workspace.id)
+    /* c8 ignore next - every loaded workspace has a node */
+    if (node) importers.push(node)
+  }
+  if (importers.length === 0) {
+    throw error('No matching workspaces found', {
+      code: 'EUSAGE',
+      found: conf.values.workspace ?? conf.values['workspace-group'],
+    })
+  }
+  return { importers, selected: true }
 }
 
 /**
@@ -313,26 +312,53 @@ const refusal = (
     path: projectRoot,
   })
 
+/** The advice for what only an install from scratch puts right. */
+const reinstallFresh =
+  'remove node_modules and run `vlt install` before running `vlt audit`'
+
+/** How a refusal names each dependency type. */
+const typeNames: Record<Edge['type'], string> = {
+  prod: 'a production dependency',
+  dev: 'a dev dependency',
+  optional: 'an optional dependency',
+  peer: 'a peer dependency',
+  peerOptional: 'an optional peer dependency',
+}
+
+/**
+ * Where the `node_modules` link an edge stands for is, relative to the
+ * project root: a package in the store has its dependencies next to
+ * it, anything else in a `node_modules` directory of its own.
+ */
+const linkPath = ({ from, name }: Edge): string =>
+  posix.join(
+    from.inVltStore() ?
+      from.location.slice(0, -from.name.length - 1)
+    : posix.join(from.location, 'node_modules'),
+    name,
+  )
+
 /**
  * Throws when the install another client changed since vlt made it:
  * the hidden lockfile still describes what vlt installed, and auditing
  * that would report on packages that are no longer there.
  *
  * Every audited importer's package.json must declare its dependencies
- * as the graph has them, each one installed (an optional or peer
- * dependency may be left out, if nothing else is in its place), and
- * each of its `node_modules/<name>` entries must be one the graph has
- * an edge to, still leading to the package the graph placed, the same
- * file (peer dependencies aside). That catches an `npm install` from a
- * lockfile that leaves package.json as it was, and packages another
- * client added next to vlt's.
+ * as the graph has them, spec and type, each one installed (an
+ * optional or peer dependency may be left out, if nothing else is in
+ * its place), and each of its `node_modules/<name>` entries must be one
+ * the graph has an edge to, still leading to the package the graph
+ * placed, the same file (peer dependencies aside). That catches an
+ * `npm install` from a lockfile that leaves package.json as it was, and
+ * packages another client added next to vlt's. Every audited package
+ * but `file:` and workspace ones must be in vlt's store.
  *
  * Declarations are read with the options the graph was loaded with,
  * which hold the registries the install was given on its command line.
  */
 const assertInstalledAsDeclared = (
   conf: LoadedConfig,
-  nodes: Iterable<Node>,
+  nodes: ReadonlySet<Node>,
   modifiers: GraphModifier | undefined,
 ): void => {
   const { projectRoot } = conf.options
@@ -382,6 +408,19 @@ const assertInstalledAsDeclared = (
       ) {
         throw mismatch()
       }
+      // the edge keeps the type it was installed as, which `:prod` and
+      // the other type selectors read. `vlt install` does not always
+      // change it (`-P` on a dev dependency, at the same spec), a fresh
+      // install does
+      if (edge && edge.type !== type) {
+        // a declaration has one of the types an edge has, never the
+        // `implicit` of a save
+        const declaredAs = typeNames[type as Edge['type']]
+        throw refuse(
+          `${manifest} does not match the installed dependencies: ${safeText(name, 214)} is declared as ${declaredAs}, installed as ${typeNames[edge.type]}`,
+          reinstallFresh,
+        )
+      }
       if (edge?.to) continue
       // without a hidden lockfile, a dependency missing from
       // node_modules loads as an edge that leads nowhere
@@ -410,7 +449,12 @@ const assertInstalledAsDeclared = (
       ) {
         continue
       }
-      throw refuse(`${where(name)} is not the package vlt installed`)
+      // `vlt install` puts a directory back, but keeps a link that
+      // leads elsewhere (e.g. `npm link`), taking it for its own
+      throw refuse(
+        `${where(name)} is not the package vlt installed`,
+        reinstallFresh,
+      )
     }
     // `vlt install` leaves entries it does not know where they are
     for (const name of installedNames(modules)) {
@@ -421,6 +465,21 @@ const assertInstalledAsDeclared = (
         )
       }
     }
+  }
+  // vlt puts every package but `file:` and workspace ones in its store.
+  // One elsewhere is a link another tool made, e.g. `npm link`: loaded
+  // with no hidden lockfile, it gets the id its own package.json gives
+  // it, and would be audited as that release
+  for (const node of nodes) {
+    if (node.importer || node.inVltStore()) continue
+    const [type] = splitDepID(node.id)
+    if (type === 'file' || type === 'workspace') continue
+    // named by a link in the audited part of the graph
+    const edge = [...node.edgesIn].find(e => nodes.has(e.from))
+    throw refuse(
+      `${safeText(edge ? linkPath(edge) : node.location, 512)} is not a package vlt installed`,
+      reinstallFresh,
+    )
   }
 }
 

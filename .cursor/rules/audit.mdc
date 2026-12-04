@@ -17,20 +17,32 @@ graph at an unselected workspace) → select importers
 (`--workspace`/`--workspace-group`, like `vlt query`; the audited nodes
 are what the selected importers reach, and routes, counts and
 dependents stay inside them; every `-w`/`--workspace-group` value must
-match, and every view but count names the selection) → refuse an
+match, also with no monorepo, where the CLI entry stops first, and
+every view but count names the selection) → refuse an
 install another client changed (`assertInstalledAsDeclared`, reading
 declarations with `importer.options`, the hidden lockfile's options,
 so registries given only on the install command line parse: an
-importer's package.json declares a dependency the graph lacks, a prod
+importer's package.json declares a dependency the graph lacks, or has
+as another edge type, which the type selectors read (`vlt install -P`
+on a dev dependency at the same spec keeps the `dev` edge, and so does
+a later `vlt install`; that refusal says to remove node_modules and
+install again), a prod
 or dev one whose edge leads nowhere, which is how `actual.load` records
 a dependency missing from node_modules (a modifier exempts the spec,
 never the install; a `-` one the whole declaration; a `""` spec matches
 any registry edge), an optional or peer one vlt left out has something
 in its place, a `node_modules/<name>` entry is not the same file, by
 device and inode, as the node the graph placed (a peer one only when
-something is there), or a directory or link not starting with a dot is
+something is there; `vlt install` keeps a link that leads elsewhere,
+so that refusal says to remove node_modules and install again), or a
+directory or link not starting with a dot is
 one no edge leads to, which `vlt install` does not remove, so that
-refusal says to remove it; a graph that fails to load is a refusal
+refusal says to remove it; any audited node but an importer outside
+vlt's store whose DepID is not `file` (`link:` included) or
+`workspace` is a link another tool made, e.g. `npm link`, which the
+walk `actual.load` falls back to without a hidden lockfile gives the
+id its own package.json names, and saves in a new hidden lockfile, so
+it is refused, named by a link from the audited nodes; a graph that fails to load is a refusal
 too) → `--target` query, if any, without security
 data (`conf.explicit` only, like `vlt update`; security selectors and a
 query that selects nothing are usage errors; `--scope` is ignored with

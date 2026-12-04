@@ -345,7 +345,7 @@ t.test('refuses an install another client changed', async t => {
   mkdirSync(resolve(dir, 'node_modules/ms'))
   await t.rejects(run({ dir, link: false }), {
     message:
-      'node_modules/ms is not the package vlt installed\n\n  run `vlt install` before running `vlt audit`',
+      'node_modules/ms is not the package vlt installed\n\n  remove node_modules and run `vlt install` before running `vlt audit`',
     cause: { code: 'EQUERY', path: dir },
   })
   rmSync(resolve(dir, 'node_modules/ms'), { recursive: true })
@@ -547,6 +547,146 @@ t.test('a dependency declared as ""', async t => {
   declares('github:npm/wrappy')
   await t.rejects(run({ dir }), {
     message: /: wrappy@ is not installed/,
+  })
+})
+
+t.test('refuses a dependency installed as another type', async t => {
+  reset()
+  const dir = installed(t)
+  const declares = (
+    manifest: Record<string, unknown>,
+    type: Graph.Edge['type'],
+    name = 'minimist',
+  ) => {
+    graph = new Graph.Graph({
+      projectRoot: dir,
+      ...specOptions,
+      mainManifest: { ...mainManifest, ...manifest },
+    })
+    graph.placePackage(
+      graph.mainImporter,
+      type,
+      Spec.parse(name, '^1.0.0', specOptions),
+      { name, version: '1.0.0' },
+    )
+  }
+  // `vlt install -P minimist@^1.0.0` on a dev dependency moves it to
+  // dependencies, and the edge stays a dev one: `:prod` would miss it
+  declares({ dependencies: { minimist: '^1.0.0' } }, 'dev')
+  await t.rejects(run({ dir }), {
+    message:
+      'package.json does not match the installed dependencies: minimist is declared as a production dependency, installed as a dev dependency\n\n  remove node_modules and run `vlt install` before running `vlt audit`',
+    cause: { code: 'EQUERY', path: dir },
+  })
+  t.strictSame(startCalls, [], 'never reaches the feed')
+  declares(
+    {
+      peerDependencies: { react: '^1.0.0' },
+      peerDependenciesMeta: { react: { optional: true } },
+    },
+    'peer',
+    'react',
+  )
+  await t.rejects(run({ dir }), {
+    message:
+      /: react is declared as an optional peer dependency, installed as a peer dependency\n/,
+  })
+
+  // a name listed under two types is installed as the one vlt places
+  // it with, as declared
+  declares(
+    {
+      dependencies: { minimist: '^1.0.0' },
+      optionalDependencies: { minimist: '^1.0.0' },
+    },
+    'optional',
+  )
+  await t.resolves(run({ dir }))
+  declares(
+    {
+      devDependencies: { minimist: '^1.0.0' },
+      peerDependencies: { minimist: '^1.0.0' },
+    },
+    'dev',
+  )
+  await t.resolves(run({ dir }))
+})
+
+t.test('refuses a package another tool linked in', async t => {
+  reset()
+  const advice =
+    'remove node_modules and run `vlt install` before running `vlt audit`'
+  // `npm link minimist`: a link to a folder outside vlt's store, which
+  // with no hidden lockfile loads with the id its package.json gives it
+  const linked = (dependencies: Record<string, string>) => {
+    const dir = installed(t, {
+      'package.json': JSON.stringify({
+        ...mainManifest,
+        dependencies,
+      }),
+      local: {
+        'package.json': JSON.stringify({
+          name: 'minimist',
+          version: '1.2.8',
+        }),
+      },
+    })
+    symlinkSync(
+      resolve(dir, 'local'),
+      resolve(dir, 'node_modules/minimist'),
+    )
+    return dir
+  }
+  realLoad = true
+  t.teardown(() => {
+    realLoad = false
+  })
+  for (const [dependencies, what] of [
+    [{ minimist: '^1.2.8' }, 'declared'],
+    [{}, 'undeclared'],
+  ] as const) {
+    await t.rejects(
+      run({ dir: linked(dependencies), link: false }),
+      {
+        message: `node_modules/minimist is not a package vlt installed\n\n  ${advice}`,
+        cause: { code: 'EQUERY' },
+      },
+      what,
+    )
+  }
+  // a `file:` dependency is linked where it is, and not audited
+  const { result } = await run({
+    dir: linked({ minimist: 'file:./local' }),
+    link: false,
+  })
+  t.equal(result.scannedCount, 0)
+  t.match(result.notAudited, [/^minimist@1\.2\.8/])
+  realLoad = false
+
+  // the walk saves where the link led in a new hidden lockfile, and
+  // the next load reads it from there
+  const dir = installed(t)
+  graph = newGraph(dir)
+  const outside = place(graph.mainImporter, 'minimist')
+  outside.location = './local'
+  await t.rejects(run({ dir }), {
+    message: `node_modules/minimist is not a package vlt installed\n\n  ${advice}`,
+  })
+  // named by the link leading to it, wherever that is
+  graph = newGraph(dir)
+  const a = place(graph.mainImporter, 'a')
+  place(a, 'b').location = './local'
+  await t.rejects(run({ dir }), {
+    message: `node_modules/.vlt/${a.id}/node_modules/b is not a package vlt installed\n\n  ${advice}`,
+  })
+  graph = newGraph(dir)
+  graph.addNode(
+    undefined,
+    { name: 'orphan', version: '1.0.0' },
+    Spec.parse('orphan', '^1.0.0', specOptions),
+  ).location = './orphan'
+  await t.rejects(run({ dir }), {
+    message: /^\.\/orphan is not a package vlt installed\n/,
   })
 })
 
@@ -1354,4 +1494,45 @@ t.test('workspaces', async t => {
     Command.views.markdown(result),
     '\nworkspaces: packages/a\n',
   )
+
+  // a package outside the store is named by a link the audit covers
+  const linked = place(ws('a'), 'linked')
+  graph.addEdge(
+    'prod',
+    Spec.parse('linked', '^1.0.0', specOptions),
+    ws('b'),
+    linked,
+  )
+  linked.location = './elsewhere'
+  await t.rejects(
+    run({ dir, values: { workspace: ['packages/b'] }, monorepo }),
+    {
+      message:
+        /^packages\/b\/node_modules\/linked is not a package vlt installed\n/,
+    },
+  )
+})
+
+t.test('workspace selection with no workspaces', async t => {
+  reset()
+  const dir = installed(t)
+  graph = newGraph(dir)
+  place(graph.mainImporter, 'evil', [{ type: 'malware' }])
+  // the root must not be audited in place of what was asked for
+  await t.rejects(
+    run({ dir, values: { workspace: ['packages/a'] } }),
+    {
+      message: 'No matching workspaces found',
+      cause: { code: 'EUSAGE', found: ['packages/a'] },
+    },
+  )
+  await t.rejects(
+    run({ dir, values: { 'workspace-group': ['packages'] } }),
+    { cause: { code: 'EUSAGE', found: ['packages'] } },
+  )
+  await t.rejects(run({ dir, values: { workspace: [] } }), {
+    message: 'No matching workspaces found',
+    cause: { code: 'EUSAGE', found: [] },
+  })
+  t.strictSame(startCalls, [], 'never reaches the feed')
 })

@@ -16,15 +16,23 @@ $ vlt audit [--audit-level=<level>] [--target=<query>] [--view=human | json | co
 Check installed dependencies for malware, known vulnerabilities,
 possible vulnerabilities and typosquats.
 
-The audited graph is the one built by `vlt install`. In a project
-installed by another client, not installed at all, or changed since (a
-`package.json` dependency the graph does not have, a production or dev
-dependency missing from `node_modules`, a `node_modules` entry that is
-not the package vlt installed, or a directory or link there that vlt
-did not install, such as an optional dependency it left out), the
-command errors instead of reporting a clean result. `vlt install`
-leaves entries it does not know in place: remove them, or remove
-`node_modules` and install again.
+The audited graph is the one built by `vlt install`. The command
+errors instead of reporting a clean result in a project installed by
+another client, not installed at all, or changed since:
+
+- a `package.json` dependency the graph does not have, or has as
+  another type (one moved from `devDependencies` to `dependencies`,
+  for example)
+- a production or dev dependency missing from `node_modules`
+- a `node_modules` entry that is not the package vlt installed
+- a directory or link in `node_modules` that vlt did not install, such
+  as an optional dependency it left out
+- a link to a folder outside vlt's store that is not a `file:`,
+  `link:` or workspace dependency, such as one `npm link` made
+
+Each error says what to do. `vlt install` leaves entries it does not
+know in place: remove them, or remove `node_modules` and install
+again.
 
 The `human` and `json` views print every finding; the `markdown` view
 lists up to five per package and says how many more there are. The
