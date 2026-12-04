@@ -9,10 +9,7 @@ import { error } from '@vltpkg/error-cause'
 import { userAgent } from '@vltpkg/user-agent'
 import { XDG } from '@vltpkg/xdg'
 import { asPackageReportData, getItemScore } from './types.ts'
-import {
-  __CODE_SPLIT_SCRIPT_NAME,
-  busyTimeout,
-} from './update-expired.ts'
+import { __CODE_SPLIT_SCRIPT_NAME } from './update-expired.ts'
 import type { UpdateExpiredPayload } from './update-expired.ts'
 import type { DepID } from '@vltpkg/dep-id'
 import type { NodeLike } from '@vltpkg/types'
@@ -28,6 +25,14 @@ export * from './types.ts'
 export { npmRegistryURL, usesNpmRegistry } from './browser.ts'
 
 const SOCKET_API_V0_URL = 'https://api.socket.dev/v0/purl?alerts=true'
+
+/**
+ * How long a connection waits for another process to release the
+ * database, in milliseconds, before it gives up with "database is
+ * locked": two commands started together on a cold cache both create
+ * it and write to it. update-expired.ts keeps its own copy.
+ */
+const busyTimeout = 10_000
 const SOCKET_PUBLIC_API_TOKEN =
   'sktsec_t_--RAN5U4ivauy4w37-6aoKyYPDt5ZbaT5JBVMqiwKo_api'
 

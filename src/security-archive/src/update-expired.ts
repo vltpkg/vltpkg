@@ -13,11 +13,11 @@ import type EventEmitter from 'node:events'
 
 /**
  * How long a connection waits for another process to release the
- * security archive database, in milliseconds, before it gives up with
- * "database is locked": two commands started together on a cold cache
- * both create it and write to it.
+ * security archive database, in milliseconds: the same as index.ts's,
+ * which cannot import it from here, since the bundle swaps this script
+ * for a stub that only exports its name.
  */
-export const busyTimeout = 10_000
+const busyTimeout = 10_000
 
 export const __CODE_SPLIT_SCRIPT_NAME = import.meta.filename
 
