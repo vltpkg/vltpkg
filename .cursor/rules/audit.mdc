@@ -69,9 +69,10 @@ JSON views are `@vltpkg/audit` (`src/audit`: `alerts.ts`, `findings.ts`,
 - **Public API is additive only.** Workspaces are released together
   without per-package version management, so no exported member of
   `@vltpkg/audit`, `@vltpkg/security-archive`, `@vltpkg/query` or
-  `@vltpkg/graph` changes type or meaning. `PackageAlert` and `Insights` keep main's
-  declarations; new fields are optional. The alert-type sets stay
-  private to `@vltpkg/audit`: its `index.ts` does not export them.
+  `@vltpkg/graph` changes type or meaning. `PackageAlert` and
+  `Insights` keep main's declarations; new fields are optional. The
+  alert-type sets stay private to `@vltpkg/audit`: its `index.ts`
+  does not export them.
 - **`--audit-level` follows npm**: it is the exit-code threshold and
   never filters the report. Values: `info` (= `low`), `low` (default),
   `moderate`/`medium`, `high`, `critical`, `none`.
