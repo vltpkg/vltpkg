@@ -3610,7 +3610,7 @@ t.test('global store', async t => {
   })
 })
 
-t.test('a failed extraction rejects', async t => {
+t.test('a missing file: tarball rejects', async t => {
   const track = drainer(t)
   const dir = t.testdir({ 'vlt.json': '{}' })
   const pi = track(
