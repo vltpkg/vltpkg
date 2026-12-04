@@ -19,6 +19,7 @@ export const defaultEditor = () =>
 
 const canonicalCommands = {
   access: 'access',
+  audit: 'audit',
   bugs: 'bugs',
   build: 'build',
   cache: 'cache',
@@ -624,6 +625,28 @@ export const definition = j
       hint: 'query',
       description:
         'Set to select packages using a DSS Query selector.',
+    },
+  })
+
+  .opt({
+    'audit-level': {
+      hint: 'level',
+      default: 'low',
+      validOptions: [
+        'info',
+        'low',
+        'moderate',
+        'medium',
+        'high',
+        'critical',
+        'none',
+      ] as const,
+      description: `The lowest severity of finding that makes
+                    \`vlt audit\` exit with 1. It does not filter the
+                    report. \`medium\` is the same as \`moderate\`,
+                    \`info\` the same as \`low\`, and \`none\` fails on
+                    neither findings nor an incomplete audit (an error
+                    still exits with 1). Defaults to \`low\`.`,
     },
   })
 

@@ -15,8 +15,17 @@ import { id } from './id.ts'
 import { pseudo, pseudoSelectorNames } from './pseudo.ts'
 import { queryError, selectorText } from './error.ts'
 import { ignoreInvalid } from './pseudo/helpers.ts'
+import {
+  malwareAlertTypes,
+  severityLevel,
+  vulnLevel,
+} from './alert-level.ts'
+import type { AlertLevel } from './alert-level.ts'
 import type { EdgeLike, NodeLike } from '@vltpkg/types'
-import type { SecurityArchiveLike } from '@vltpkg/security-archive'
+import type {
+  PackageAlert,
+  SecurityArchiveLike,
+} from '@vltpkg/security-archive'
 import type {
   PostcssNode,
   PostcssNodeWithChildren,
@@ -27,6 +36,7 @@ import type {
   GetAuthHeader,
   HasSkills,
   HostContextsMap,
+  LeveledInsights,
   ParsedSelectorToken,
   ParserState,
   ParserFn,
@@ -62,6 +72,29 @@ const unsupportedName = (state: ParserState) => {
       : name ? `#${name}`
       : undefined,
   })
+}
+
+const levelNames = ['critical', 'high', 'medium', 'low'] as const
+
+/**
+ * The levels at which `grade` puts any of the alerts: the same grading
+ * the matching selector uses, `severityLevel` or `vulnLevel`.
+ */
+const leveled = (
+  alerts: PackageAlert[],
+  grade: (alert: PackageAlert) => AlertLevel | undefined,
+): LeveledInsights => {
+  const levels: LeveledInsights = {
+    low: false,
+    medium: false,
+    high: false,
+    critical: false,
+  }
+  for (const alert of alerts) {
+    const level = grade(alert)
+    if (level !== undefined) levels[levelNames[level]] = true
+  }
+  return levels
 }
 
 const selectors = {
@@ -412,8 +445,8 @@ export class Query {
             i => i.type === 'licenseException',
           ),
         },
-        malware: securityArchiveEntry.alerts.some(
-          i => i.type === 'malware' || i.type === 'gptMalware',
+        malware: securityArchiveEntry.alerts.some(i =>
+          malwareAlertTypes.has(i.type),
         ),
         minified: securityArchiveEntry.alerts.some(
           i => i.type === 'minifiedFile',
@@ -430,20 +463,7 @@ export class Query {
         scripts: securityArchiveEntry.alerts.some(
           i => i.type === 'installScripts',
         ),
-        severity: {
-          low: securityArchiveEntry.alerts.some(
-            i => i.type === 'mildCVE',
-          ),
-          medium: securityArchiveEntry.alerts.some(
-            i => i.type === 'potentialVulnerability',
-          ),
-          high: securityArchiveEntry.alerts.some(
-            i => i.type === 'cve',
-          ),
-          critical: securityArchiveEntry.alerts.some(
-            i => i.type === 'criticalCVE',
-          ),
-        },
+        severity: leveled(securityArchiveEntry.alerts, severityLevel),
         shell: securityArchiveEntry.alerts.some(
           i => i.type === 'shellAccess',
         ),
@@ -482,22 +502,7 @@ export class Query {
         unstable: securityArchiveEntry.alerts.some(
           i => i.type === 'unstableOwnership',
         ),
-        vuln: {
-          low: securityArchiveEntry.alerts.some(
-            i => i.type === 'mildCVE' || i.type === 'gptAnomaly',
-          ),
-          medium: securityArchiveEntry.alerts.some(
-            i =>
-              i.type === 'potentialVulnerability' ||
-              i.type === 'gptSecurity',
-          ),
-          high: securityArchiveEntry.alerts.some(
-            i => i.type === 'cve',
-          ),
-          critical: securityArchiveEntry.alerts.some(
-            i => i.type === 'criticalCVE',
-          ),
-        },
+        vuln: leveled(securityArchiveEntry.alerts, vulnLevel),
       }
 
       setMethodToJSON(node)

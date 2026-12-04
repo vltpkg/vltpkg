@@ -74,14 +74,20 @@ The `:vuln` alias works identically:
 
 #### `:vuln(<level>)`
 
-Filter by severity level:
+Filter by severity level. `:vuln` covers vulnerability alerts, the
+AI-flagged `gptSecurity` and `gptAnomaly` alerts, and any alert that
+carries a CVE id. Each one is graded by the severity the alert states;
+one without a severity takes the level its type implies:
 
-| Level             | Alert types matched                     |
-| ----------------- | --------------------------------------- |
-| `critical` or `0` | `criticalCVE`                           |
-| `high` or `1`     | `cve`                                   |
-| `medium` or `2`   | `potentialVulnerability`, `gptSecurity` |
-| `low` or `3`      | `mildCVE`, `gptAnomaly`                 |
+| Level             | Alert types without a severity                       |
+| ----------------- | ---------------------------------------------------- |
+| `critical` or `0` | `criticalCVE`                                        |
+| `high` or `1`     | `cve`, `highCVE`                                     |
+| `medium` or `2`   | `mediumCVE`, `potentialVulnerability`, `gptSecurity` |
+| `low` or `3`      | `mildCVE`, `gptAnomaly`                              |
+
+The `vuln` insight of a package (in `--view=json` output) is graded
+the same way, as `severity` is for `:severity()`.
 
 Comparators are supported:
 

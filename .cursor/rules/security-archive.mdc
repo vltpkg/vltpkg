@@ -11,7 +11,7 @@ Fetches, caches, and serves Socket.dev security data for the query system.
 
 - `src/security-archive/src/index.ts` — `SecurityArchive` class (extends `LRUCache<DepID, PackageReportData>`)
 - Uses Socket API v0 (`https://api.socket.dev/v0/purl?alerts=true`) with public API token
-- Stores in SQLite DB (XDG data dir) with TTL-based expiration
+- Stores in SQLite DB (XDG cache dir) with TTL-based expiration
 - Eligible packages: origin is `https://registry.npmjs.org/` or the
   `registries.npm` URL (via `usesNpmRegistry`): vlt's public npm mirror
   by default (the built-in reaches `node.options.registries`), or the
@@ -41,6 +41,19 @@ type PackageReportData = {
 }
 ```
 
+## Alerts
+
+- `PackageAlert.severity` is declared with `medium`, but the feed sends
+  `middle`: compare it as a string and accept both (`vlt view`,
+  `:severity()`, `vlt audit`).
+- New alert fields are optional (`action`, `fix`, advisory `props`
+  such as `ghsaId` or `firstPatchedVersionIdentifier`). Exported types
+  only ever gain optional members; see `@audit.mdc`.
+- `refresh({ nodes, revalidate })`: `background` (default) uses expired
+  entries and refreshes them in a detached process; `blocking` (used
+  by `vlt audit`) fetches them before returning and leaves out the ones
+  it could not refresh.
+
 ## Security Pseudo-Selectors (in `src/query/src/pseudo/`)
 
 **Malware/threats**: `:malware`, `:malware(critical|high|medium|low)`, `:obfuscated`, `:eval`, `:shell`, `:scripts`
@@ -67,4 +80,4 @@ vlt build --target=':scripts:not(:malware)'  # default build target
 
 ## Docs
 
-User-facing: `www/docs/src/content/docs/cli/security.mdx`, `cli/selectors.mdx` (Security section)
+User-facing: `www/docs/content/client/security.mdx`, `www/docs/content/client/commands/audit.mdx`, `www/docs/content/client/selectors/security-insights.mdx`

@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import t from 'tap'
@@ -653,6 +655,104 @@ ${JSON.stringify(englishDaysReport)}
     })
   })
 
+  await t.test('quiet', async t => {
+    const dir = t.testdir()
+    const path = resolve(dir, 'quiet.db')
+    const warn = t.capture(console, 'warn').args
+    t.intercept(global, 'fetch', { value: hangingFetch })
+    const archive = new SecurityArchive({
+      path,
+      timeout: 50,
+      quiet: true,
+    })
+    await archive.refresh({ nodes })
+    t.equal(archive.timedOut, true)
+    t.strictSame(warn(), [], 'the caller says it itself')
+  })
+
+  await t.test('another process holding the database', async t => {
+    const dir = t.testdir()
+    const path = resolve(dir, 'locked.db')
+    // it creates the database and holds its lock for a while, as a
+    // second command started at the same time on a cold cache does
+    const holder = spawn(
+      process.execPath,
+      [
+        '-e',
+        `const { DatabaseSync } = require('node:sqlite')
+        const db = new DatabaseSync(process.argv[1])
+        db.exec('BEGIN EXCLUSIVE')
+        process.stdout.write('locked\\n')
+        setTimeout(() => { db.exec('COMMIT'); db.close() }, 300)`,
+        path,
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    )
+    const exited = once(holder, 'exit')
+    await once(holder.stdout, 'data')
+    t.intercept(global, 'fetch', {
+      value: async () =>
+        ({
+          ok: true,
+          status: 200,
+          text: async () => `${JSON.stringify(fooReport)}
+${JSON.stringify(englishDaysReport)}
+`,
+        }) as unknown as Response,
+    })
+    const archive = new SecurityArchive({ path })
+    await archive.refresh({ nodes })
+    t.equal(archive.ok, true, 'waited for it instead of failing')
+    t.equal(countRows(path), 2)
+    await exited
+  })
+
+  await t.test('a database that cannot be written to', async t => {
+    const dir = t.testdir()
+    const path = resolve(dir, 'readonly.db')
+    const warn = t.capture(console, 'warn').args
+    t.intercept(global, 'fetch', {
+      value: async () =>
+        ({
+          ok: true,
+          status: 200,
+          text: async () => `${JSON.stringify(fooReport)}
+${JSON.stringify(englishDaysReport)}
+`,
+        }) as unknown as Response,
+    })
+    const { prepare } = DatabaseSync.prototype
+    t.intercept(DatabaseSync.prototype, 'prepare', {
+      value: function (this: DatabaseSync, sql: string) {
+        if (sql.startsWith('INSERT')) {
+          throw new Error('attempt to write a readonly database')
+        }
+        return prepare.call(this, sql)
+      },
+    })
+    const archive = new SecurityArchive({ path })
+    await archive.refresh({ nodes })
+    t.equal(archive.ok, true, 'what the feed answered is used')
+    t.strictSame(archive.get(fooId), fooReport)
+    t.strictSame(warn(), [
+      [
+        `security-archive: could not save to the cache at ${path}: attempt to write a readonly database`,
+      ],
+    ])
+  })
+
+  await t.test('a database that cannot be used', async t => {
+    // a directory where the database file should be
+    const path = t.testdir({ 'security.db': {} }) + '/security.db'
+    const archive = new SecurityArchive({ path })
+    await t.rejects(archive.refresh({ nodes }), {
+      message: new RegExp(
+        `^Could not use the security data cache at ${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `,
+      ),
+      cause: { path },
+    })
+  })
+
   await t.test('timeout spans retries', async t => {
     const dir = t.testdir()
     const path = resolve(dir, 'timeout-retries.db')
@@ -820,6 +920,111 @@ ${JSON.stringify(englishDaysReport)}
     )
 
     db.close()
+  })
+
+  await t.test('blocking revalidation', async t => {
+    const warn = t.capture(console, 'warn').args
+    const dir = t.testdir()
+    const path = resolve(dir, 'blocking-revalidate.db')
+    const graph = getSimpleReportGraph()
+    const nodes = [...graph.nodes.values()]
+    const fooId = joinDepIDTuple([
+      'registry',
+      'npm',
+      '@ruyadorno/foo@1.0.0',
+    ])
+    const englishDaysId = joinDepIDTuple([
+      'registry',
+      'npm',
+      'english-days@1.0.0',
+    ])
+    const requested: string[][] = []
+    const respond = (reports: object[]) =>
+      t.intercept(global, 'fetch', {
+        value: async (_url: string, init: RequestInit) => {
+          const { components } = JSON.parse(init.body as string) as {
+            components: { purl: string }[]
+          }
+          requested.push(components.map(c => c.purl))
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              reports.map(r => JSON.stringify(r)).join('\n') + '\n',
+          } as unknown as Response
+        },
+      })
+
+    respond([fooReport, englishDaysReport])
+    await SecurityArchive.start({ nodes, path })
+
+    const db = new DatabaseSync(path)
+    const expire = () =>
+      db
+        .prepare('UPDATE cache SET start = ? WHERE depID = ?')
+        .run(
+          Date.now() - SecurityArchive.defaultTtl - 1000,
+          englishDaysId,
+        )
+
+    await t.test('refetches expired entries', async t => {
+      expire()
+      requested.length = 0
+      const englishDaysNewReport = {
+        ...englishDaysReport,
+        alerts: [],
+      }
+      respond([englishDaysNewReport])
+      const archive = await SecurityArchive.start({
+        nodes,
+        path,
+        revalidate: 'blocking',
+      })
+      t.strictSame(
+        requested,
+        [['pkg:npm/english-days@1.0.0']],
+        'should only request the expired entry',
+      )
+      t.strictSame(
+        archive.get(englishDaysId),
+        englishDaysNewReport,
+        'should use the refreshed report',
+      )
+      t.strictSame(archive.get(fooId), fooReport)
+      t.equal(archive.ok, true)
+      const row = db
+        .prepare('SELECT report, start FROM cache WHERE depID = ?')
+        .get(englishDaysId) as { report: string; start: number }
+      t.strictSame(
+        JSON.parse(row.report),
+        englishDaysNewReport,
+        'should persist the refreshed report',
+      )
+      t.ok(
+        row.start > Date.now() - 60_000,
+        'should reset the entry age',
+      )
+    })
+
+    await t.test(
+      'drops expired entries it cannot refresh',
+      async t => {
+        expire()
+        respond([])
+        const archive = await SecurityArchive.start({
+          nodes,
+          path,
+          revalidate: 'blocking',
+        })
+        t.equal(archive.has(englishDaysId), false)
+        t.equal(archive.get(englishDaysId), undefined)
+        t.strictSame(archive.get(fooId), fooReport)
+        t.equal(archive.ok, false)
+      },
+    )
+
+    db.close()
+    t.strictSame(warn(), [])
   })
 
   await t.test('average score calculation', async t => {

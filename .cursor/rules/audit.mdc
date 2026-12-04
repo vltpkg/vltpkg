@@ -1,0 +1,153 @@
+---
+description: vlt audit command behaviour and non-obvious invariants
+globs: src/cli-sdk/src/commands/audit.ts,src/cli-sdk/src/audit-helpers.ts,src/cli-sdk/src/audit-markdown.ts,src/cli-sdk/src/safe-text.ts,src/cli-sdk/test/commands/audit.ts,src/cli-sdk/test/audit-helpers.ts,src/cli-sdk/test/audit-markdown.ts,src/cli-sdk/test/audit-behaviour.ts,src/graph/src/dependency-paths.ts,src/query/src/alert-level.ts
+alwaysApply: false
+---
+# `vlt audit`
+
+A security gate: it must never report "clean, exit 0" for a tree it did
+not check, and never hide a finding. Every rule below serves that.
+
+## Pipeline
+
+`commands/audit.ts`: refuse a project vlt did not install
+(`assertVltInstalled`) → `actual.load` with every workspace (the
+configured monorepo only has the selected ones, which would cut the
+graph at an unselected workspace) → select importers
+(`--workspace`/`--workspace-group`, like `vlt query`; the audited nodes
+are what the selected importers reach, and routes, counts and
+dependents stay inside them; every `-w`/`--workspace-group` value must
+match, also with no monorepo, where the CLI entry stops first, and
+every view but count names the selection) → refuse an
+install another client changed (`assertInstalledAsDeclared`: the
+declaration checks run for the audited importers, the `node_modules`
+entry checks for every importer the audited nodes load from,
+`loadedThrough`: the audited ones, the root, and any workspace whose
+directory holds, or is, that of an audited workspace or `file:`
+dependency, so a narrowed audit refuses what another client put in the
+root's `node_modules` but never the root's own declarations; reading
+declarations with `importer.options`, the hidden lockfile's options,
+so registries given only on the install command line parse: an
+importer's package.json declares a dependency the graph lacks, or has
+as another edge type, which the type selectors read (`vlt install -P`
+on a dev dependency at the same spec keeps the `dev` edge, and so does
+a later `vlt install`; that refusal says to remove node_modules and
+install again), a prod
+or dev one whose edge leads nowhere, which is how `actual.load` records
+a dependency missing from node_modules (a modifier exempts the spec,
+never the install; a `-` one the whole declaration; a `""` spec matches
+any registry edge), an optional or peer one vlt left out has something
+in its place, a `node_modules/<name>` entry is not the same file, by
+device and inode, as the node the graph placed (a peer one only when
+something is there; `vlt install` keeps a link that leads elsewhere,
+so that refusal says to remove node_modules and install again), or a
+directory or link not starting with a dot is
+one no edge leads to, which `vlt install` does not remove, so that
+refusal says to remove it; any audited node but an importer outside
+vlt's store whose DepID is not `file` (`link:` included) or
+`workspace` is a link another tool made, e.g. `npm link`, which the
+walk `actual.load` falls back to without a hidden lockfile gives the
+id its own package.json names, and saves in a new hidden lockfile, so
+it is refused, named by a link from the audited nodes; a graph that fails to load is a refusal
+too) → `--target` query, if any, without security
+data (`conf.explicit` only, like `vlt update`; security selectors and a
+query that selects nothing are usage errors; `--scope` is ignored with
+a warning) → `SecurityArchive.start` for the audited nodes with
+`revalidate: 'blocking'` and `quiet` (the audit prints its own
+warnings) → one DSS query (`auditQuery`) → `findFixTargets` (packument
++ feed lookups, only for the human/markdown views, within
+`fixLookupBudget`, one warning when any fails) →
+`buildAuditResult` → `auditFails` sets the exit code → views. Queries
+take `conf.options.signal`; warnings go through `warn`, which
+`--loglevel=silent` and `error` turn off.
+
+## Rules
+
+- **Public API is additive only.** Workspaces are released together
+  without per-package version management, so no exported member of
+  `@vltpkg/security-archive`, `@vltpkg/query` or `@vltpkg/graph`
+  changes type or meaning. `PackageAlert` and `Insights` keep main's
+  declarations; new fields are optional. The alert-type sets stay
+  private to `audit-helpers.ts`.
+- **`--audit-level` follows npm**: it is the exit-code threshold and
+  never filters the report. Values: `info` (= `low`), `low` (default),
+  `moderate`/`medium`, `high`, `critical`, `none`.
+- **Four kinds of finding** (`alertKinds`): malware, vulnerability,
+  possible vulnerability, typosquat. Malware and vulnerabilities are
+  reported whatever the feed's `action`; the other two honour
+  `action: "ignore"`. Every other alert type is out of scope and never
+  sets a package's severity. `auditQuery` must select every type in
+  `alertKinds` at every level (a test asserts it). An alert listed
+  twice under one type and key counts once, at its most severe copy.
+- **Severity**: malware is always critical. Otherwise the alert's
+  `severity` (`middle` is the feed's spelling of medium); when that is
+  missing or unknown, the level the type name implies, else critical.
+  Unknown input never lowers a grade. Use `Map`s or `switch`, never
+  `in` on plain objects, for feed-supplied keys.
+- **Coverage is classified by the audit, not `SecurityArchive.ok`**:
+  audited (npm registry, has data), no data (npm registry, no data:
+  fails the run, named in the report), not audited (any other origin:
+  listed, does not fail). A not-audited registry package that a bare
+  name led to (an edge whose spec names no registry, through an alias
+  or `registry:`, and has no scoped registry) came from what `registry`
+  or `default-registry-alias` pointed at when it was installed, and
+  makes the audit incomplete (`notAuditedRegistry`, from the DepID's
+  URL or alias). Never decide this from the config or the hidden
+  lockfile's options: a later `vlt install` without the mirror rewrites
+  those and keeps the mirror's nodes. (The scoped-registry exemption
+  reads the edge specs, which the hidden lockfile load parses with the
+  scoped registries the install recorded.) Which registries the feed is asked about
+  stays `usesNpmRegistry`'s call. Packages are keyed by base DepID, so
+  peer contexts count once. Coverage, and whether the audit is
+  incomplete, is shown in every view.
+- **Remediation only when the target is checked**: the lowest published
+  release at or above every first patched version, outside every
+  advisory range and not deprecated (packument), with no finding of
+  its own in the feed (up to `maxFixRounds` candidates). A direct dep
+  whose declared ranges (and every other dependent's) already resolve
+  to checked versions gets `fix: vlt update <name> (installs …)`
+  alone (`updateOnly`). Otherwise one `vlt install <name>@<range>` per
+  declaring importer, where the range is `${savePrefix}${version}`
+  when what it resolves to is checked too, else the version: the
+  command saves exactly what it is given, so printing a bare version
+  would turn the user's range into a pin (`-w` for workspaces; none for
+  aliases, `catalog:`, `workspace:` or a dev+peer declaration;
+  `fix (semver-major):` past the caret range; only `^`, `~`, `>=`, `=`
+  or no `save-prefix`, anything else prints `^`, and a `>=` spec is
+  quoted, since the line is pasted into a shell; no remediation at all
+  for a package a graph modifier governs) plus what other dependents
+  allow; transitive
+  ones `reachable:`/`blocked:` from the dependents' declared ranges
+  (alias ranges read through; keyed by name and range as declared,
+  never by the cut printed form; a dependent with no range keeps
+  `reachable:` out, never `blocked:`).
+  `reachable:` names what `vlt update` installs (`pickManifest` per
+  range with no config options, as an install calls it; the other
+  dependents' ranges plus what the range the `fix:` line saves resolves
+  to), each
+  version checked like the target, or is left out. Under `-w` it says
+  "every dependent in the audited selection" and names no command,
+  since `vlt update` would reach unselected workspaces. Nor does it for
+  a copy that only `npm:` aliases lead to: `vlt update <name>` selects
+  copies by edge name (`#<name>`).
+- **Terminal safety**: every feed string goes through `safeText`, every
+  url through `safeUrl` (refused past 2,048 characters, never cut);
+  ids are printed and linked only when they match their published
+  formats; versions are printed from the parsed semver. Links only go
+  to NVD, GitHub advisories and MITRE CWE; a feed url is linked only
+  when it is a GitHub advisory page.
+- **The JSON view is vlt's own shape** (`auditJSON`), never raw feed
+  objects, and only the agreed fields (`incomplete` first, `bundled`
+  kept; no remediation text, no AI-flagged label). Package names and
+  aliases, in the summary and in `noData`/`notAudited`/`bundled`, are
+  kept up to 214 characters, npm's longest, so two valid names never
+  collapse into one. Once released it is API. The markdown view
+  (`audit-markdown.ts`) starts with the result and what made the audit
+  incomplete.
+- **Failures are said, not swallowed**: a feed timeout warns (without
+  the `:scanned` hint, which would narrow an incomplete audit into a
+  pass), a failed fix lookup warns once, and a cache database that
+  cannot be used throws an error naming its file; one that cannot be
+  written to only warns, and what the feed answered is used. The archive sets a
+  `busy_timeout`, so audits started together on a cold cache wait for
+  each other instead of failing with "database is locked".

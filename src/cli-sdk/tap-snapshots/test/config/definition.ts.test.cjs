@@ -10,6 +10,7 @@ Object {
   "?": "help",
   "access": "access",
   "add": "install",
+  "audit": "audit",
   "b": "build",
   "bugs": "bugs",
   "build": "build",
@@ -123,6 +124,20 @@ Object {
   "arch": Object {
     "description": "CPU architecture to use as the selector when choosing packages based on their \`cpu\` value.",
     "type": "string",
+  },
+  "audit-level": Object {
+    "description": "The lowest severity of finding that makes \`vlt audit\` exit with 1. It does not filter the report. \`medium\` is the same as \`moderate\`, \`info\` the same as \`low\`, and \`none\` fails on neither findings nor an incomplete audit (an error still exits with 1). Defaults to \`low\`.",
+    "hint": "level",
+    "type": "string",
+    "validOptions": Array [
+      "info",
+      "low",
+      "moderate",
+      "medium",
+      "high",
+      "critical",
+      "none",
+    ],
   },
   "bail": Object {
     "description": "When running scripts across multiple workspaces, stop on the first failure.",
@@ -248,6 +263,7 @@ Object {
     "type": "string",
     "validOptions": Array [
       "access",
+      "audit",
       "bugs",
       "build",
       "cache",
@@ -801,6 +817,7 @@ Array [
   "allow-stage-publish",
   "allow-staged-publish",
   "arch",
+  "audit-level",
   "bail",
   "before",
   "brotli-tarballs",

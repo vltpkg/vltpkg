@@ -25,6 +25,14 @@ export * from './types.ts'
 export { npmRegistryURL, usesNpmRegistry } from './browser.ts'
 
 const SOCKET_API_V0_URL = 'https://api.socket.dev/v0/purl?alerts=true'
+
+/**
+ * How long a connection waits for another process to release the
+ * database, in milliseconds, before it gives up with "database is
+ * locked": two commands started together on a cold cache both create
+ * it and write to it. update-expired.ts keeps its own copy.
+ */
+const busyTimeout = 10_000
 const SOCKET_PUBLIC_API_TOKEN =
   'sktsec_t_--RAN5U4ivauy4w37-6aoKyYPDt5ZbaT5JBVMqiwKo_api'
 
@@ -71,6 +79,11 @@ export type SecurityArchiveOptions = LRUCache.OptionsBase<
    * unscanned and a warning is printed.
    */
   timeout?: number
+  /**
+   * Print no warnings, for a caller that reports what went wrong
+   * itself, e.g. from {@link SecurityArchive.timedOut}.
+   */
+  quiet?: boolean
 }
 
 /**
@@ -90,6 +103,7 @@ export class SecurityArchive
   #path: string
   #retries: number
   #timeout: number
+  #quiet: boolean
   #nodesByName = new Map<string, Set<NodeLike>>()
   #nodesByID = new Map<DepID, NodeLike>()
 
@@ -147,6 +161,7 @@ export class SecurityArchive
     this.#path =
       options.path ?? new XDG('vlt').cache('security-archive.db')
     this.#retries = options.retries ?? 3
+    this.#quiet = options.quiet ?? false
     this.#timeout =
       asTimeout(options.timeout) ??
       asTimeout(process.env.VLT_SECURITY_ARCHIVE_TIMEOUT) ??
@@ -207,12 +222,35 @@ export class SecurityArchive
     }
   }
 
+  #warn(message: string) {
+    // eslint-disable-next-line no-console
+    if (!this.#quiet) console.warn(message)
+  }
+
+  /**
+   * Runs a database step, naming the database file in what it throws:
+   * a locked, unreadable or corrupt cache is not a failed fetch.
+   */
+  #useDatabase<T>(step: () => T): T {
+    try {
+      return step()
+    } catch (err) {
+      // node:sqlite throws errors
+      const { message } = err as Error
+      throw error(
+        `Could not use the security data cache at ${this.#path}: ${message}`,
+        { path: this.#path, cause: err },
+      )
+    }
+  }
+
   /**
    * Opens a connection to the database at the given path.
    */
   #openDatabase(): DatabaseSync {
     mkdirSync(dirname(this.#path), { recursive: true })
     const db = new DatabaseSync(this.#path)
+    db.exec(`PRAGMA busy_timeout = ${busyTimeout}`)
     db.exec(
       'CREATE TABLE IF NOT EXISTS cache ' +
         '(depID TEXT PRIMARY KEY, report TEXT, ttl INTEGER, start INTEGER) ' +
@@ -230,7 +268,11 @@ export class SecurityArchive
   /**
    * Loads all valid items found in the database into the in-memory cache.
    */
-  #loadItemsFromDatabase(db: DatabaseSync, nodes: NodeLike[]): void {
+  #loadItemsFromDatabase(
+    db: DatabaseSync,
+    nodes: NodeLike[],
+    blocking: boolean,
+  ): void {
     const depIDs: string[] = []
     for (const node of nodes) {
       depIDs.push(`'${baseDepID(node.id)}'`)
@@ -265,7 +307,8 @@ export class SecurityArchive
     // Spawn a detached process to revalidate expired entries in the
     // background so that cli commands (vlt ls, vlt query) don't hang
     // waiting for stale-while-revalidate requests to complete.
-    this.#spawnUpdateExpired()
+    // A blocking refresh fetches them itself instead.
+    if (!blocking) this.#spawnUpdateExpired()
   }
 
   /**
@@ -344,16 +387,20 @@ export class SecurityArchive
   /**
    * Queues up all required packages that are missing from the archive.
    */
-  #queueUpRequiredPackages(): Set<Record<'purl', string>> {
+  #queueUpRequiredPackages(
+    blocking: boolean,
+  ): Set<Record<'purl', string>> {
     const queue = new Set<Record<'purl', string>>()
     for (const node of this.#nodesByID.values()) {
       const normalizedId = baseDepID(node.id)
-      // only queue npm-ecosystem registry refs missing from the archive
-      // also skips any pkg marked as expired
+      const missing = !this.has(normalizedId)
+      const expired = this.#expired.has(normalizedId)
+      // only queue npm-ecosystem registry refs missing from the archive,
+      // expired ones are left to the background revalidation unless
+      // the refresh is a blocking one
       if (
         usesNpmRegistry(node) &&
-        !this.has(normalizedId) &&
-        !this.#expired.has(normalizedId)
+        (blocking ? missing || expired : missing && !expired)
       ) {
         const purl = `pkg:npm/${node.name}@${node.version}`
         queue.add({ purl })
@@ -411,8 +458,7 @@ export class SecurityArchive
     } catch (err) {
       if (!signal.aborted) throw err
       this.timedOut = true
-      // eslint-disable-next-line no-console
-      console.warn(
+      this.#warn(
         `security-archive: timed out after ${this.#timeout}ms fetching security data; ${queue.size} package(s) left unscanned (use :scanned to exclude them). Set VLT_SECURITY_ARCHIVE_TIMEOUT=<ms> to wait longer.`,
       )
     }
@@ -454,8 +500,7 @@ export class SecurityArchive
           }),
         )
       } else {
-        // eslint-disable-next-line no-console
-        console.warn(
+        this.#warn(
           `security-archive: failed to find node for ${scope}${data.name}@${data.version} found in the response.`,
         )
       }
@@ -514,12 +559,16 @@ export class SecurityArchive
    * Any entry that is missing from the persisted cached values are going
    * to be requested in a batch-request to the remote socket.dev API.
    */
-  async refresh({ nodes }: SecurityArchiveRefreshOptions) {
+  async refresh({
+    nodes,
+    revalidate = 'background',
+  }: SecurityArchiveRefreshOptions) {
+    const blocking = revalidate === 'blocking'
     // should start by clearing the current in-memory cache
     this.clear()
     this.timedOut = false
 
-    const db = this.#openDatabase()
+    const db = this.#useDatabase(() => this.#openDatabase())
 
     // indexes nodes by name and id for quick lookup
     this.#nodesByName.clear()
@@ -535,16 +584,35 @@ export class SecurityArchive
     }
 
     try {
-      this.#loadItemsFromDatabase(db, nodes)
+      this.#useDatabase(() =>
+        this.#loadItemsFromDatabase(db, nodes, blocking),
+      )
 
-      const queue = this.#queueUpRequiredPackages()
+      const queue = this.#queueUpRequiredPackages(blocking)
+      const refreshed = new Set<DepID>()
       // only reach for the remote API if there are packages queued up
       if (queue.size > 0) {
         const res = await this.#fetchRemoteData(queue)
         // on timeout nothing is loaded nor cached
         if (res !== undefined) {
           const ids = this.#loadFromNDJSON(res)
-          this.#storeNewItemsToDatabase(db, ids)
+          for (const id of ids) refreshed.add(id)
+          // what the feed answered is used either way: a cache that
+          // cannot be written to only costs the next run a request
+          try {
+            this.#storeNewItemsToDatabase(db, ids)
+          } catch (err) {
+            this.#warn(
+              `security-archive: could not save to the cache at ${this.#path}: ${(err as Error).message}`,
+            )
+          }
+        }
+      }
+
+      // a blocking refresh only keeps expired entries it could refresh
+      if (blocking) {
+        for (const id of this.#expired) {
+          if (!refreshed.has(id)) this.delete(id)
         }
       }
 

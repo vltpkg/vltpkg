@@ -15,6 +15,7 @@ USAGE
 COMMANDS
 
                  access       <command> [<a... Manage package access and team permissions
+                 audit        [--audit-leve... Check installed dependencies for security issues
 
                  bugs         [<spec>]         Open the bug tracker for a package
   b,             build        <selector>       Build packages with lifecycle scripts
@@ -165,10 +166,11 @@ Print the full help output for the CLI, or help for a specific command
 `
 
 exports[`test/commands/help.ts > TAP > markdown view > index 1`] = `
-vlt {{VERSION}}: 42 commands. Run \`vlt help <command>\` for the usage and options of one.
+vlt {{VERSION}}: 43 commands. Run \`vlt help <command>\` for the usage and options of one.
 
 \`\`\`text
 access <command> [<args>]: Manage package access and team permissions
+audit [--audit-level=<level>]: Check installed dependencies for security issues
 bugs [<spec>]: Open the bug tracker for a package
 build (b) <selector>: Build packages with lifecycle scripts
 cache [add|ls|info|clean|delete|delete-before|delete-all|verify|prune-store]: Manage the package cache

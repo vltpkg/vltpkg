@@ -496,6 +496,59 @@ t.test('cveId matching', async t => {
   )
 })
 
+t.test('graded by the severity each alert states', async t => {
+  const alerts: Record<string, unknown[]> = {
+    a: [{ type: 'mediumCVE', severity: 'middle' }],
+    b: [{ type: 'highCVE', severity: 'high' }],
+    c: [{ type: 'gptAnomaly', severity: 'middle' }],
+    d: [{ type: 'gptSecurity', severity: 'low' }],
+  }
+  const names = async (query: string) => {
+    const graph = getSimpleGraph()
+    const state: ParserState = {
+      comment: '',
+      current: parse(query).first.first,
+      initial: {
+        edges: new Set(graph.edges.values()),
+        nodes: new Set(graph.nodes.values()),
+      },
+      partial: {
+        edges: new Set(graph.edges.values()),
+        nodes: new Set(graph.nodes.values()),
+      },
+      collect: { edges: new Set(), nodes: new Set() },
+      cancellable: async () => {},
+      walk: async i => i,
+      securityArchive: asSecurityArchiveLike(
+        new Map(
+          Object.entries(alerts).map(([name, list]) => {
+            const id = joinDepIDTuple([
+              'registry',
+              '',
+              `${name}@1.0.0`,
+            ])
+            return [id, { id, alerts: list }]
+          }),
+        ),
+      ),
+      importers: new Set(graph.importers),
+      retries: 0,
+      signal: new AbortController().signal,
+      specificity: { idCounter: 0, commonCounter: 0 },
+    }
+    const res = await vuln(state)
+    return [...res.partial.nodes].map(n => n.name).sort()
+  }
+  t.strictSame(
+    await names(':vuln'),
+    ['a', 'b', 'c'],
+    'medium and above, whatever the type name',
+  )
+  t.strictSame(await names(':vuln(medium)'), ['a', 'c'])
+  t.strictSame(await names(':vuln(high)'), ['b'])
+  t.strictSame(await names(':vuln(low)'), ['d'])
+})
+
 t.test('missing security archive', async t => {
   const getState = (query: string) => {
     const ast = parse(query)

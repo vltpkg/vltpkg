@@ -11,6 +11,16 @@ export type SecurityArchiveRefreshOptions = {
    * security archive should have.
    */
   nodes: NodeLike[]
+  /**
+   * What to do with cached entries whose ttl has expired.
+   *
+   * - `background` (default): use them, and refresh them in a detached
+   *   process so the command does not wait for the network.
+   * - `blocking`: fetch them again before returning. Entries that could
+   *   not be refreshed are left out of the archive, so the caller sees
+   *   them as packages without security data.
+   */
+  revalidate?: 'background' | 'blocking'
 }
 
 /**
@@ -52,10 +62,26 @@ export type PackageAlertProps = {
   lastPublish: string
   cveId?: `CVE-${string}`
   cwes?: { id: `CWE-${string}` }[]
+  /** Advisory title, on vulnerability alerts. */
+  title?: string
+  /** Advisory id, on vulnerability alerts. */
+  ghsaId?: string
+  /** Advisory page, on vulnerability alerts. */
+  url?: string
+  cvss?: { score: number; vectorString: string }
+  vulnerableVersionRange?: string
+  firstPatchedVersionIdentifier?: string
+  /** CISA Known Exploited Vulnerabilities entries, when there are any. */
+  kevs?: unknown[]
+  /** The package probably meant, on typosquat alerts. */
+  alternatePackage?: string
 }
 
 /**
  * A known alert for a given package.
+ *
+ * `severity` is declared with `medium`, but the feed spells that level
+ * `middle`: compare it as a string and accept both.
  */
 export type PackageAlert = {
   key: string
@@ -63,6 +89,10 @@ export type PackageAlert = {
   severity: 'low' | 'medium' | 'high' | 'critical'
   category: string
   props?: PackageAlertProps
+  /** The feed's policy verdict: `error`, `warn`, `monitor` or `ignore`. */
+  action?: string
+  /** Present only when a fix exists. */
+  fix?: { type: string; description: string }
 }
 
 /**

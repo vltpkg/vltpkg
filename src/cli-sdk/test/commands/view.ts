@@ -595,6 +595,28 @@ t.test('human formatting edge cases', async t => {
     t.ok(output.includes('[LOW]'))
   })
 
+  t.test('the feed spells medium as middle', async t => {
+    const result = {
+      packument: mockPackument,
+      manifest: mockManifest,
+      security: {
+        ...mockSecurity,
+        alerts: [
+          {
+            key: 'med',
+            type: 'mediumCVE',
+            // the declared type lists `medium`, the feed sends `middle`
+            severity: 'middle' as 'medium',
+            category: 'vulnerability',
+          },
+        ],
+      },
+    }
+    const output = Command.views.human(result, {}, {} as LoadedConfig)
+    t.ok(output.includes('[MEDIUM]'))
+    t.notOk(output.includes('[MIDDLE]'))
+  })
+
   t.test('fallback name and version', async t => {
     const result = {
       packument: {

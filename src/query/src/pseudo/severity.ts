@@ -12,6 +12,7 @@ import {
   removeNode,
   removeQuotes,
 } from './helpers.ts'
+import { severityLevel } from '../alert-level.ts'
 import type { ParserState } from '../types.ts'
 import type { PostcssNode } from '@vltpkg/dss-parser'
 
@@ -26,25 +27,7 @@ export type SeverityKinds =
   | 'low'
   | undefined
 
-export type SeverityAlertTypes =
-  | 'criticalCVE'
-  | 'cve'
-  | 'potentialVulnerability'
-  | 'mildCVE'
-  | undefined
-
 export type SeverityComparator = '>' | '<' | '>=' | '<=' | undefined
-
-const kindsMap = new Map<SeverityKinds, SeverityAlertTypes>([
-  ['critical', 'criticalCVE'],
-  ['high', 'cve'],
-  ['medium', 'potentialVulnerability'],
-  ['low', 'mildCVE'],
-  ['0', 'criticalCVE'],
-  ['1', 'cve'],
-  ['2', 'potentialVulnerability'],
-  ['3', 'mildCVE'],
-])
 
 // Map numerical values to their respective kinds for comparison operations
 const kindLevelMap = new Map<SeverityKinds, number>([
@@ -58,7 +41,7 @@ const kindLevelMap = new Map<SeverityKinds, number>([
   ['3', 3],
 ])
 
-const kinds = new Set(kindsMap.keys())
+const kinds = new Set(kindLevelMap.keys())
 
 export const isSeverityKind = (
   value?: string,
@@ -146,6 +129,14 @@ export const severity = async (state: ParserState) => {
   }
 
   const { kind, comparator } = internals
+  // the level to compare against: none for an empty argument
+  // (`:severity("")`, `:severity(">")`), which matches nothing
+  const kindLevel = kindLevelMap.get(kind)
+  if (kindLevel === undefined) {
+    for (const node of state.partial.nodes) removeNode(state, node)
+    removeDanglingEdges(state)
+    return state
+  }
 
   for (const node of state.partial.nodes) {
     const report = state.securityArchive.get(node.id)
@@ -161,32 +152,12 @@ export const severity = async (state: ParserState) => {
 
     if (report) {
       if (comparator) {
-        // retrieve the value to compare against
-        const kindLevel = kindLevelMap.get(kind)
-        // the kindLevel value has already been validated at this point
-        // and thus can never return an undefined value but ts doesn't
-        // know about that, so we have the extra check here
-        /* c8 ignore next - impossible */
-        if (kindLevel == null) break
-
         // Check each alert to find any that match our comparison criteria
         for (const alert of report.alerts) {
-          // Get the numerical value of the alert type
-          const alertType = alert.type
-
-          // retrieve a key to the current alert level to be compared against
-          const currentAlertLevelKey = [...kindsMap.entries()].find(
-            ([_, alertValue]) => alertValue === alertType,
-          )?.[0]
+          const currentAlertLevel = severityLevel(alert)
 
           // perform the comparison based on the user-provided kindLevel
-          if (currentAlertLevelKey) {
-            const currentAlertLevel = kindLevelMap.get(
-              currentAlertLevelKey,
-            )
-            /* c8 ignore next - impossible but ts doesn't know */
-            if (currentAlertLevel == null) continue
-
+          if (currentAlertLevel != null) {
             switch (comparator) {
               case '>':
                 if (currentAlertLevel > kindLevel) {
@@ -212,10 +183,10 @@ export const severity = async (state: ParserState) => {
           }
         }
       } else {
-        // Original exact match behavior
-        const alertName = kindsMap.get(kind)
+        // Exact match on the requested level, again from each alert's
+        // own severity rather than a single type name per level.
         exclude = !report.alerts.some(
-          alert => alert.type === alertName,
+          alert => severityLevel(alert) === kindLevel,
         )
       }
     }

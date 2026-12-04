@@ -82,6 +82,25 @@ t.test('expect-results validation', async t => {
   t.equal(values['expect-results'], '>=5000')
 })
 
+t.test('audit-level validation', async t => {
+  t.equal(definition.parse([]).values['audit-level'], 'low')
+  // npm's levels, plus vlt's spelling of moderate
+  for (const level of [
+    'info',
+    'low',
+    'moderate',
+    'medium',
+    'high',
+    'critical',
+    'none',
+  ]) {
+    const { values } = definition.parse(['--audit-level', level])
+    t.equal(values['audit-level'], level)
+  }
+  t.throws(() => definition.parse(['--audit-level', 'foobar']))
+  t.throws(() => definition.parse(['--audit-level', 'CRITICAL']))
+})
+
 t.test('default view depends on stdout TTY status', t => {
   t.test('tty true', async t => {
     delete process.env.VLT_VIEW
