@@ -221,6 +221,21 @@ export type LockfileNode = [
   typeTarget?: string | null,
 ]
 
+/** The names of the slots of a {@link LockfileNode}, in order. */
+export const LOCKFILE_NODE_FIELDS = [
+  'flags',
+  'name',
+  'integrity',
+  'resolved',
+  'location',
+  'manifest',
+  'rawManifest',
+  'platform',
+  'bins',
+  'buildState',
+  'typeTarget',
+] as const
+
 /**
  * Lockfile edges are stored as a record object where the key
  * is `${from.id} ${spec.name}` and the value is

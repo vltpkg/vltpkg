@@ -145,7 +145,7 @@ t.test('tuple slots', async t => {
       unclassified: [
         {
           kind: 'tuple',
-          key: `${foo} slot 2`,
+          key: `${foo} integrity`,
           base: 'sha512-a',
           head: 'sha512-b',
         },
@@ -159,6 +159,21 @@ t.test('tuple slots', async t => {
     ),
     { differs: false, unclassified: [] },
     'objects compared whatever their key order',
+  )
+  t.strictSame(
+    slots(
+      [0, 'foo', null, null, null, { name: 'foo', version: '1.0.0' }],
+      [0, 'foo', null, null, null, { name: 'foo', version: '1.0.1' }],
+    ).unclassified,
+    [
+      {
+        kind: 'tuple',
+        key: `${foo} manifest`,
+        base: '{"name":"foo","version":"1.0.0"}',
+        head: '{"name":"foo","version":"1.0.1"}',
+      },
+    ],
+    'a slot by its name',
   )
   t.strictSame(
     slots([0, 'foo', null, null], [0, 'foo']),
@@ -182,7 +197,7 @@ t.test('tuple slots', async t => {
       unclassified: [
         {
           kind: 'tuple',
-          key: `${foo} slot 2`,
+          key: `${foo} integrity`,
           base: 'null',
           head: 'sha512-b',
         },
@@ -309,7 +324,9 @@ t.test('what options and workspaces entries claim', async t => {
   const claimed = (
     a: Record<string, unknown>,
     b: Record<string, unknown>,
-    entries: Partial<Pick<LockfileDiff, 'options' | 'workspaces'>>,
+    entries: Partial<
+      Pick<LockfileDiff, 'options' | 'workspaces' | 'content'>
+    >,
     absent = both,
   ) =>
     complete(
@@ -319,6 +336,7 @@ t.test('what options and workspaces entries claim', async t => {
       claimsOf(lock(a), lock(b), absent, {
         options: [],
         workspaces: [],
+        content: [],
         ...entries,
       }),
     ).unclassified
@@ -487,5 +505,56 @@ t.test('what options and workspaces entries claim', async t => {
       { kind: 'importer', key: root, base: 'present' },
     ],
     'the root of a lockfile that is gone has no entry here',
+  )
+})
+
+t.test('what content entries claim', async t => {
+  const claimed = (
+    a: unknown[],
+    b: unknown[],
+    content: LockfileDiff['content'],
+  ) => {
+    const x = lock({ nodes: { [foo]: a, [bar]: a } })
+    const y = lock({ nodes: { [foo]: b, [bar]: b } })
+    return complete(
+      x,
+      y,
+      both,
+      claimsOf(x, y, both, { options: [], workspaces: [], content }),
+    ).unclassified.map(d => d.key)
+  }
+  const fooRef = { name: 'foo', version: '1.0.0', id: foo }
+  const barRef = { name: 'bar', version: '1.0.0', id: bar }
+  t.strictSame(
+    claimed(
+      [0, 'foo', 'sha512-a', null, null, { name: 'foo' }],
+      [0, 'foo', 'sha512-b', null, null, { name: 'bar' }],
+      [
+        {
+          field: 'integrity',
+          change: 'changed',
+          members: [{ ...fooRef, from: 'sha512-a', to: 'sha512-b' }],
+        },
+      ],
+    ),
+    [`${bar} integrity`, `${bar} manifest`, `${foo} manifest`],
+    'the slot of a member, not the same slot at another id',
+  )
+  t.strictSame(
+    claimed(
+      [4, 'foo', null, 'https://r.example/foo/-/foo-1.0.0.tar.br'],
+      [0, 'foo', null, 'https://r.example/foo/-/foo-1.0.0.tgz'],
+      [
+        {
+          field: 'format',
+          change: 'changed',
+          from: 'tar.br',
+          to: 'tgz',
+          members: [fooRef, barRef],
+        },
+      ],
+    ),
+    [],
+    'a format change claims the flags and the url',
   )
 })

@@ -1,3 +1,4 @@
+import type { DepID } from '@vltpkg/dep-id'
 import type { DependencyTypeShort } from '@vltpkg/types'
 import type { Graph } from '../graph.ts'
 import type {
@@ -47,8 +48,9 @@ export type Unclassified = {
   /**
    * The raw key: a top-level key, an option path (`section`,
    * `section key` or `catalogs <catalog> <dep>`), a node id, a slot of
-   * a node (`<id> slot <i>`, or `<id> padding` for `null` slots that
-   * one side leaves out), an edge key or an importer id.
+   * a node (`<id> <field>`, `<id> slot <i>` past the known slots, or
+   * `<id> padding` for `null` slots that one side leaves out), an edge
+   * key or an importer id.
    */
   key: string
   base?: string
@@ -118,6 +120,77 @@ export type WorkspaceChange =
       slots: WorkspaceSlot[]
     }
 
+/**
+ * What a content change is about:
+ * - a slot of the record, as stored: `name`, `integrity`, `location`,
+ *   `platform`, `bins`, `typeTarget`, and `flags` for any other bit,
+ *   or flags that are not a number
+ * - a flag bit: `dev`, `optional`, and `format` (the Brotli bit: the
+ *   artifact is the `tar.br` tarball, else the `tgz` one)
+ * - the url the record loads to (the stored one, else the one rebuilt
+ *   from the id and that side's options): `origin`, the part of a
+ *   registry url before the package's own part; `resolved`, the url,
+ *   when it differs in more than its origin and an extension that
+ *   follows `format`; `commit`, the commit a git url pins
+ */
+export type ContentField =
+  | 'name'
+  | 'integrity'
+  | 'origin'
+  | 'format'
+  | 'resolved'
+  | 'commit'
+  | 'dev'
+  | 'optional'
+  | 'flags'
+  | 'location'
+  | 'platform'
+  | 'bins'
+  | 'typeTarget'
+
+/** A record whose content changed, with its own values if any. */
+export type ContentMember = PackageRef & {
+  id: DepID
+  from?: unknown
+  to?: unknown
+}
+
+/**
+ * One cause of content changes at ids on both sides, and the records
+ * it changed. `origin`, `format`, `dev`, `optional` and `flags` groups
+ * hold their values once; any other field's values are on each member.
+ * A value is left out when its side has none, and objects have their
+ * keys sorted. Sorted by `field`, `change`, values, then `storedOnly`;
+ * members by `id`.
+ */
+export type ContentChange = {
+  field: ContentField
+  change: 'added' | 'removed' | 'changed'
+  from?: unknown
+  to?: unknown
+  /**
+   * The files differ and both load to the same value: an explicit
+   * `resolved` equal to the rebuilt one, a `typeTarget` equal to the
+   * derived one, or bin paths equal but for a leading `./`.
+   */
+  storedOnly?: true
+  members: ContentMember[]
+}
+
+/**
+ * Something one lockfile says that does not agree with itself:
+ * - `name`: a registry record stores a name (`found`) that is not
+ *   the name in its id
+ * Sorted by `side`, then `id`.
+ */
+export type Inconsistency = {
+  side: 'base' | 'head'
+  kind: 'name'
+  id: DepID
+  package: PackageRef
+  found: string
+}
+
 /** What differs between two lockfiles. */
 export type LockfileDiff = {
   schemaVersion: 1
@@ -130,6 +203,8 @@ export type LockfileDiff = {
   importers: string[]
   /** sorted by `kind`, then `key` */
   unclassified: Unclassified[]
+  /** what one side says that disagrees with itself, base then head */
+  inconsistencies: Inconsistency[]
   /**
    * every option entry that differs, as stored (defaults and unused
    * registries included), sorted by section, then entry
@@ -137,4 +212,6 @@ export type LockfileDiff = {
   options: OptionsChange[]
   /** importers added, removed or moved, with their dependencies */
   workspaces: WorkspaceChange[]
+  /** what the records of ids on both sides say, grouped by cause */
+  content: ContentChange[]
 }

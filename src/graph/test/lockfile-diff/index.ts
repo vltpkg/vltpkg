@@ -87,8 +87,10 @@ t.test('a reinstall that changed nothing', async t => {
     },
     importers: ['.'],
     unclassified: [],
+    inconsistencies: [],
     options: [],
     workspaces: [],
+    content: [],
   })
 })
 
@@ -114,10 +116,20 @@ t.test('the same packages, written by another version', async t => {
     { kind: 'edge', key: `${peer} react`, head: react },
     { kind: 'node', key: use, base: 'present' },
     { kind: 'node', key: peer, head: 'present' },
+  ])
+  t.strictSame(result.content, [
     {
-      kind: 'tuple',
-      key: `~${npm}~@types+minimist@1.2.5 slot 10`,
-      head: 'minimist',
+      field: 'typeTarget',
+      change: 'added',
+      storedOnly: true,
+      members: [
+        {
+          name: '@types/minimist',
+          version: '1.2.5',
+          id: `~${npm}~@types+minimist@1.2.5`,
+          to: 'minimist',
+        },
+      ],
     },
   ])
 })
@@ -129,19 +141,22 @@ t.test('only typeTarget added (vltpkg e771c55ea)', async t => {
   const nodes = after.nodes as Record<string, unknown[]>
   const ids = Object.keys(before.nodes).sort()
   t.equal(ids.length, 26)
+  t.equal(result.differs, true)
+  t.strictSame(result.unclassified, [])
+  t.match(result.content, [
+    { field: 'typeTarget', change: 'added', storedOnly: true },
+  ])
+  t.equal(result.content.length, 1, 'one stored-only group')
   t.strictSame(
-    result.unclassified,
-    ids.map(id => ({
-      kind: 'tuple',
-      key: `${id} slot 10`,
-      head: nodes[id]?.[10],
-    })),
+    result.content[0]?.members.map(m => [m.id, m.to]),
+    ids.map(id => [id, nodes[id]?.[10]]),
   )
-  t.equal(
-    result.unclassified[0]?.key,
-    '~npm~@types+debug@4.1.13 slot 10',
-  )
-  t.equal(result.unclassified[0]?.head, 'debug')
+  t.strictSame(result.content[0]?.members[0], {
+    name: '@types/debug',
+    version: '4.1.13',
+    id: '~npm~@types+debug@4.1.13',
+    to: 'debug',
+  })
 })
 
 t.test('a lockfile where there was none', async t => {
@@ -414,5 +429,172 @@ t.test('a workspace added (vltpkg a56616c7b)', async t => {
       },
     ],
     'the dependency edits of a workspace on both sides are left',
+  )
+})
+
+t.test('content changes at ids on both sides', async t => {
+  const projectRoot = t.testdir()
+  // a registry move: the url origin, the artifact format and its
+  // integrity, each one group
+  const moved = diff(
+    projectRoot,
+    fixture('registry-moved/before.json'),
+    fixture('registry-moved/after-relock.json'),
+  )
+  t.strictSame(moved.unclassified, [])
+  t.strictSame(
+    moved.content.map(g => [g.field, g.members.length]),
+    [
+      ['format', 2],
+      ['integrity', 2],
+      ['origin', 2],
+    ],
+  )
+
+  // nine workspaces removed: the integrity left out of the records
+  // that stay is one group
+  const removed = diff(
+    projectRoot,
+    fixture('vltpkg-5a05caac1/before.json'),
+    fixture('vltpkg-5a05caac1/after.json'),
+  )
+  t.match(removed.content, [
+    {
+      field: 'dev',
+      change: 'changed',
+      from: true,
+      to: false,
+      members: [{ id: '~npm~@types+node@22.19.11' }],
+    },
+    {
+      field: 'integrity',
+      change: 'removed',
+      members: [
+        { id: '~npm~@eslint+js@9.39.3' },
+        { id: '~npm~@types+node@22.19.11' },
+      ],
+    },
+  ])
+  t.equal(removed.content.length, 2)
+  t.notOk(
+    removed.unclassified.some(d => d.kind === 'tuple'),
+    'no record slot is left',
+  )
+
+  // one integrity replaced
+  const before = fixture('upgrade-patch/after.json')
+  const after = fixture('upgrade-patch/after.json')
+  ;(after.nodes as Record<string, unknown[]>)[
+    '~npm~debug@4.3.7'
+  ]![2] = `sha512-${'A'.repeat(86)}==`
+  const replaced = diff(projectRoot, before, after)
+  t.strictSame(replaced.unclassified, [])
+  t.match(replaced.content, [
+    {
+      field: 'integrity',
+      change: 'changed',
+      members: [{ name: 'debug' }],
+    },
+  ])
+})
+
+t.test('a single edit at an id on both sides', async t => {
+  const projectRoot = t.testdir()
+  const id = '~npm~@esbuild+aix-ppc64@0.21.5'
+  const flip = (bit: number) => (r: unknown[]) => {
+    r[0] = Number(r[0]) ^ bit
+  }
+  const edits: [string, (r: unknown[]) => void, string[]][] = [
+    [
+      'integrity',
+      r => {
+        r[2] = 'sha512-edit=='
+      },
+      ['integrity'],
+    ],
+    [
+      'resolved',
+      r => {
+        r[3] = 'https://edit.example/pkg/-/pkg-1.0.0.tgz'
+      },
+      ['origin', 'resolved'],
+    ],
+    ['flag dev', flip(2), ['dev']],
+    ['flag optional', flip(1), ['optional']],
+    ['flag format', flip(4), ['format']],
+    ['flag unknown', flip(8), ['flags']],
+    [
+      'platform',
+      r => {
+        r[7] = { os: ['edit'] }
+      },
+      ['platform'],
+    ],
+    [
+      'bins',
+      r => {
+        r[8] = { ...(r[8] as object), edit: 'x.js' }
+      },
+      ['bins'],
+    ],
+    [
+      'typeTarget',
+      r => {
+        r[10] = 'edit'
+      },
+      ['typeTarget'],
+    ],
+    [
+      'location',
+      r => {
+        r[4] = './node_modules/edit'
+      },
+      ['location'],
+    ],
+  ]
+  for (const [kind, edit, fields] of edits) {
+    const head = fixture('reinstall-no-change/lockfile.json')
+    const record = (head.nodes as Record<string, unknown[]>)[id]!
+    edit(record)
+    for (let i = 0; i < record.length; i++) record[i] ??= null
+    const result = diff(
+      projectRoot,
+      fixture('reinstall-no-change/lockfile.json'),
+      head,
+    )
+    t.strictSame(result.unclassified, [], kind)
+    t.strictSame(
+      result.content.map(g => [g.field, g.members.map(m => m.id)]),
+      fields.map(f => [f, [id]]),
+      kind,
+    )
+  }
+})
+
+t.test("a stored name that is not the id's", async t => {
+  const before = fixture('upgrade-patch/after.json')
+  const after = fixture('upgrade-patch/after.json')
+  ;(after.nodes as Record<string, unknown[]>)['~npm~ms@2.1.3']![1] =
+    'not-ms'
+  const result = diff(t.testdir(), before, after)
+  t.strictSame(result.unclassified, [])
+  t.match(result.content, [
+    {
+      field: 'name',
+      members: [{ name: 'ms', from: 'ms', to: 'not-ms' }],
+    },
+  ])
+  t.strictSame(result.inconsistencies, [
+    {
+      side: 'head',
+      kind: 'name',
+      id: '~npm~ms@2.1.3',
+      package: { name: 'ms', version: '2.1.3' },
+      found: 'not-ms',
+    },
+  ])
+  t.strictSame(
+    diff(t.testdir(), after, before).inconsistencies.map(i => i.side),
+    ['base'],
   )
 })
