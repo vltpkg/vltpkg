@@ -1,0 +1,12 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~minimist@1.2.8": [4,"minimist","sha512-BzFrjnfotYgXbBhOzSrrd/kxrCCVpSLIJ5KFEWVC+SCBIvf9hI2v+XFdAbNg72252RoPIb/5s8IuQNgDH1eYkA==","https://registry.vlt.io/upstream/npm/minimist/-/minimist-1.2.8.tar.br"],
+    "~npm~mri@1.1.6": [0,"mri","sha512-oi1b3MfbyGa7FJMP9GmLTttni5JoICpYBRlq+x5V16fZbLsnL9N3wFqqIm/nIG43FjUFkFh9Epzp/kzUGUnJxQ==","https://registry.vlt.io/upstream/npm/mri/-/mri-1.1.6.tgz"]
+  },
+  "edges": {
+    "file~_d minimist": "prod 1.2.8 ~npm~minimist@1.2.8",
+    "file~_d foo": "prod npm:mri@1.1.6 ~npm~mri@1.1.6"
+  }
+}

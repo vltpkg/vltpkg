@@ -25,6 +25,7 @@
     "@vltpkg/run": "workspace:*",
     "@vltpkg/satisfies": "workspace:*",
     "@vltpkg/security-archive": "workspace:*",
+    "@vltpkg/semver": "workspace:*",
     "@vltpkg/spec": "workspace:*",
     "@vltpkg/types": "workspace:*",
     "@vltpkg/vlt-json": "workspace:*",

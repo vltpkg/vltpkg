@@ -1625,6 +1625,7 @@
     "workspace~src+graph @vltpkg/run": "prod workspace:* workspace~src+run",
     "workspace~src+graph @vltpkg/satisfies": "prod workspace:* workspace~src+satisfies",
     "workspace~src+graph @vltpkg/security-archive": "prod workspace:* workspace~src+security-archive",
+    "workspace~src+graph @vltpkg/semver": "prod workspace:* workspace~src+semver",
     "workspace~src+graph @vltpkg/spec": "prod workspace:* workspace~src+spec",
     "workspace~src+graph @vltpkg/types": "prod workspace:* workspace~src+types",
     "workspace~src+graph @vltpkg/vlt-json": "prod workspace:* workspace~src+vlt-json",

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import t from 'tap'
 import type { Test } from 'tap'
+import type { DepID } from '@vltpkg/dep-id'
 import {
   diffContent,
   tarball,
@@ -476,6 +477,51 @@ t.test('the stored name', async t => {
         field: 'name',
         change: 'changed',
         members: [{ ...refs[nanoid], from: 'nanoid', to: 'nano-id' }],
+      },
+    ],
+  )
+})
+
+t.test('two instances compared under other ids', async t => {
+  const path = 'format-drift/before.json'
+  const projectRoot = t.testdir()
+  const side = (data: LockfileData) => ({
+    data,
+    graph: loadStandalone(data, { projectRoot }),
+  })
+  const reg = '~https_c++registry.npmjs.org+~'
+  const types = `${reg}@types+minimist@1.2.5`
+  const use = `${reg}use-sync-external-store@1.2.0`
+  const base = side(fixture(path))
+  const head = side(fixture(path))
+  head.data.nodes[types]![2] = 'sha512-b=='
+  const node = (s: typeof base, id: string) =>
+    s.graph.nodes.get(id as DepID)!
+  t.match(
+    diffContent(base, head, [
+      {
+        base: node(base, use),
+        head: node(head, use),
+        changes: [
+          { field: 'integrity', from: 'sha512-a==', to: 'x' },
+        ],
+      },
+    ]),
+    [
+      {
+        field: 'integrity',
+        change: 'changed',
+        members: [
+          { name: '@types/minimist', id: types, to: 'sha512-b==' },
+          {
+            name: 'use-sync-external-store',
+            version: '1.2.0',
+            base: use,
+            head: use,
+            from: 'sha512-a==',
+            to: 'x',
+          },
+        ],
       },
     ],
   )

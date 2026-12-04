@@ -1,0 +1,41 @@
+{
+  "lockfileVersion": 1,
+  "options": {"catalog":{"tap":"^21.5.0"}},
+  "nodes": {
+    "~npm~@astrojs+vercel@8.2.11~peer.27": [0,"@astrojs/vercel","sha512-PGtWHvHYMkT8ftSR3yuR7oyf/oPvOv8AfhCFlSQg318hfpalSEPND9mjbdQGpMeZz3KtvvOnHyYwqmu5V8MSHg=="],
+    "~npm~@esbuild+linux-x64@0.25.12": [1,"@esbuild/linux-x64","sha512-uqZMTLr/zR/ed4jIGnwSLkaHmPjOjJvnm6TVVitAa08SLS9Z0VM8wIRx7gWbJB5/J54YuIMInDquWyYvQLZkgw==",null,null,null,null,{"engines":{"node":">=18"},"os":["linux"],"cpu":["x64"]}],
+    "~npm~@esbuild+linux-x64@0.27.7": [1,"@esbuild/linux-x64","sha512-hzznmADPt+OmsYzw1EE33ccA+HPdIqiCRq7cQeL1Jlq2gb1+OyWBkMCrYGBJ+sxVzve2ZJEVeePbLM2iEIZSxA==",null,null,null,null,{"engines":{"node":">=18"},"os":["linux"],"cpu":["x64"]}],
+    "~npm~@radix-ui+number@1.1.2": [0,"@radix-ui/number","sha512-ceTwaxc4I5IOi97DgCotl3pqiyRGvffcc0oOsE2dQYaJOFIDsDt4VWG6xEbg1QePv9QWausCEIppud/tJ1wNig=="],
+    "~npm~@radix-ui+react-scroll-area@1.2.14~peer.27": [0,"@radix-ui/react-scroll-area","sha512-bBODCWZK7JTbQLHs0uIP4f73wIWatakK4OS33UzkR1x897wu0PuO658a3f+6P2GEGyDzGYMuHRatMVoAk9WZTw=="],
+    "~npm~@tapjs+run@4.5.8~peer.10": [2,"@tapjs/run","sha512-CZFa9qBEcMjZIbDX12rbuGFGQ3Ct7N/Bn7Lk3/kQWe9tR/l05oFvp7zn/2YyjkRvZv2a5YxvhHZ7Hv3Mk5tr0w==",null,null,null,null,null,{"tap-run":"dist/esm/index.js"}],
+    "~npm~astro@5.18.2": [0,"astro","sha512-TnFwLnAXty5MXKPDGuKXqK4AMBXG+FH6RUdK7Oyc3gyfNoFIthT+4eRbzOK43bdRlLaZuxgciDSjgtggZ3OtGQ==",null,null,null,null,null,{"astro":"astro.js"}],
+    "~npm~c8@10.1.3~peer.10": [2,"c8","sha512-LvcyrOAaOnrrlMpW22n690PUvxiq4Uf9WMhQwNJ9vgagkL/ph1+D4uvjvDA5XCbykrc0sx+ay6pVi9YZ1GnhyA==",null,null,null,null,null,{"c8":"bin/c8.js"}],
+    "~npm~cliui@8.0.1": [2,"cliui","sha512-BSeNnyus75C4//NQ9gQt1/csTXyo/8Sb+afLAkzAptFuMsod9HFokGNudZpi/oQV73hnVK+sR+5PVRMd+Dr7YQ=="],
+    "~npm~cookie@1.1.1": [0,"cookie","sha512-ei8Aos7ja0weRpFzJnEA9UHJ/7XQmqglbRwnf2ATjcB9Wq874VKH9kfjjirM6UhU2/E5fFYadylyhFldcqSidQ=="],
+    "~npm~esbuild@0.25.12": [0,"esbuild","sha512-bbPBYYrtZbkt6Os6FiTLCTFxvq4tt3JKall1vRwshA3fdVztsLAatFaZobhkBC8/BrPetoa0oksYoKXoG4ryJg==",null,null,null,null,null,{"esbuild":"bin/esbuild"}],
+    "~npm~esbuild@0.27.7": [0,"esbuild","sha512-IxpibTjyVnmrIQo5aqNpCgoACA/dTKLTlhMHihVHhdkxKyPO1uBBthumT0rdHmcsk9uMonIWS0m4FljWzILh3w==",null,null,null,null,null,{"esbuild":"bin/esbuild"}],
+    "~npm~p-limit@3.1.0": [2,"p-limit","sha512-TYOanM3wGwNGsZN2cVTYPArw454xnXj5qmWF1bEoAc4+cU/ol7GVh7odevjp1FNHduHc3KZMcFduxU5Xc6uJRQ=="],
+    "~npm~p-limit@6.2.0": [0,"p-limit","sha512-kuUqqHNUqoIWp/c467RI4X6mmyuojY5jGutNU0wVTmEOOfcuwLqyMVoAi9MKi2Ak+5i9+nhmrK4ufZE8069kHA=="],
+    "~npm~p-locate@5.0.0": [2,"p-locate","sha512-LaNjtRWUBY++zB5nE/NwcaoMylSPk+S+ZHNB1TzdbMJMny6dynpAGt7X/tl/QYq3TIeE6nxHppbo2LGymrG5Pw=="],
+    "~npm~tap@21.7.4": [2,"tap","sha512-Snv6jL5USfHTW9PmlEWuqaxoxVpmQYYOlFzUS/p1vOrNUeg6FCSWQFQuLNwljV1DYFy0jATq+gAy6vAVdXeR3A==",null,null,null,null,null,{"tap":"dist/esm/run.mjs"}],
+    "~npm~yargs@17.7.3": [2,"yargs","sha512-GZtjxm/J/4TSxuL3FNYjCmLktBTnIw/rVmKSIyKeYAZpmJB2ig9VauCC5xsa82GNKVKDAqpOn3KVzNt0zmrU0g=="]
+  },
+  "edges": {
+    "workspace~infra+benchmark tap": "dev catalog: ~npm~tap@21.7.4",
+    "workspace~infra+build esbuild": "prod ^0.27.1 ~npm~esbuild@0.27.7",
+    "workspace~www+docs @astrojs/vercel": "prod ^8.2.11 ~npm~@astrojs+vercel@8.2.11~peer.27",
+    "workspace~www+docs @radix-ui/react-scroll-area": "prod ^1.2.10 ~npm~@radix-ui+react-scroll-area@1.2.14~peer.27",
+    "workspace~www+docs astro": "prod ^5.16.4 ~npm~astro@5.18.2",
+    "~npm~@astrojs+vercel@8.2.11~peer.27 esbuild": "prod ^0.25.0 ~npm~esbuild@0.25.12",
+    "~npm~@radix-ui+react-scroll-area@1.2.14~peer.27 @radix-ui/number": "prod 1.1.2 ~npm~@radix-ui+number@1.1.2",
+    "~npm~@tapjs+run@4.5.8~peer.10 c8": "prod ^10.1.3 ~npm~c8@10.1.3~peer.10",
+    "~npm~astro@5.18.2 cookie": "prod ^1.1.1 ~npm~cookie@1.1.1",
+    "~npm~astro@5.18.2 p-limit": "prod ^6.2.0 ~npm~p-limit@6.2.0",
+    "~npm~c8@10.1.3~peer.10 yargs": "prod ^17.7.2 ~npm~yargs@17.7.3",
+    "~npm~esbuild@0.25.12 @esbuild/linux-x64": "optional 0.25.12 ~npm~@esbuild+linux-x64@0.25.12",
+    "~npm~esbuild@0.27.7 @esbuild/linux-x64": "optional 0.27.7 ~npm~@esbuild+linux-x64@0.27.7",
+    "~npm~p-locate@5.0.0 p-limit": "prod ^3.0.2 ~npm~p-limit@3.1.0",
+    "~npm~tap@21.7.4 @tapjs/run": "prod 4.5.8 ~npm~@tapjs+run@4.5.8~peer.10",
+    "~npm~yargs@17.7.3 cliui": "prod ^8.0.1 ~npm~cliui@8.0.1"
+  }
+}

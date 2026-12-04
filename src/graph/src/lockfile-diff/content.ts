@@ -17,6 +17,7 @@ import {
 import type {
   ContentChange,
   ContentField,
+  ContentMember,
   LockfileSide,
   PackageRef,
 } from './types.ts'
@@ -155,18 +156,37 @@ export const compareContent = (
   return changes
 }
 
+/** Two instances of one version under other ids, compared. */
+export type ComparedPair = {
+  base: Node
+  head: Node
+  changes: FieldChange[]
+}
+
 /**
- * The content changes of the ids on both sides, grouped by cause. A
- * record is compared when its tuple differs or it loads another url.
+ * The content changes of the ids on both sides, and of `pairs`,
+ * grouped by cause. A record is compared when its tuple differs or it
+ * loads another url.
  */
 export const diffContent = (
   base: LockfileSide,
   head: LockfileSide,
+  pairs: ComparedPair[] = [],
 ): ContentChange[] => {
   const groups = new Map<
     string,
     { order: string[]; group: ContentChange }
   >()
+  const compared = pairs.map(
+    ({
+      base: x,
+      head: y,
+      changes,
+    }): [ContentMember, FieldChange[]] => [
+      { ...refOf(x), base: x.id, head: y.id },
+      changes,
+    ],
+  )
   const headNodes = head.data.nodes as Record<string, LockfileNode>
   for (const [id, xt] of Object.entries(base.data.nodes)) {
     const yt =
@@ -178,8 +198,13 @@ export const diffContent = (
     if (stable(xt) === stable(yt) && x.resolved === y.resolved) {
       continue
     }
-    const ref = memberOf(x, y)
-    for (const c of compareContent(x, xt, y, yt)) {
+    compared.push([
+      { ...memberOf(x, y), id: x.id },
+      compareContent(x, xt, y, yt),
+    ])
+  }
+  for (const [member, changes] of compared) {
+    for (const c of changes) {
       const { field, storedOnly, ...values } = c
       const change =
         !('from' in values) ? 'added'
@@ -209,12 +234,13 @@ export const diffContent = (
         groups.set(key, entry)
       }
       entry.group.members.push({
-        ...ref,
-        id: x.id,
+        ...member,
         ...(shared ? undefined : values),
       })
     }
   }
+  const at = (m: ContentMember) =>
+    'id' in m ? m.id : `${m.base} ${m.head}`
   return [...groups.values()]
     .sort((a, b) =>
       a.order.reduce(
@@ -223,7 +249,7 @@ export const diffContent = (
       ),
     )
     .map(({ group }) => {
-      group.members.sort((a, b) => byCodeUnit(a.id, b.id))
+      group.members.sort((a, b) => byCodeUnit(at(a), at(b)))
       return group
     })
 }

@@ -337,6 +337,7 @@ t.test('what options and workspaces entries claim', async t => {
         options: [],
         workspaces: [],
         content: [],
+        packages: [],
         ...entries,
       }),
     ).unclassified
@@ -520,7 +521,12 @@ t.test('what content entries claim', async t => {
       x,
       y,
       both,
-      claimsOf(x, y, both, { options: [], workspaces: [], content }),
+      claimsOf(x, y, both, {
+        options: [],
+        workspaces: [],
+        content,
+        packages: [],
+      }),
     ).unclassified.map(d => d.key)
   }
   const fooRef = { name: 'foo', version: '1.0.0', id: foo }
@@ -556,5 +562,260 @@ t.test('what content entries claim', async t => {
     ),
     [],
     'a format change claims the flags and the url',
+  )
+  t.strictSame(
+    claimed(
+      [0, 'foo', 'sha512-a'],
+      [0, 'foo', 'sha512-b'],
+      [
+        {
+          field: 'integrity',
+          change: 'changed',
+          members: [
+            { name: 'foo', version: '1.0.0', base: foo, head: bar },
+          ],
+        },
+      ],
+    ),
+    [`${bar} integrity`, `${foo} integrity`],
+    'a member of two instances claims no slot of an id',
+  )
+})
+
+t.test('what package entries claim', async t => {
+  const id = (spec: string) =>
+    joinDepIDTuple(['registry', 'npm', spec])
+  const ms1 = id('ms@1.0.0')
+  const ms2 = id('ms@2.0.0')
+  const d1 = id('d@1.0.0')
+  const d2 = id('d@1.1.0')
+  const h1 = id('h@1.0.0')
+  const h2 = id('h@1.1.0')
+  const e = id('e@1.0.0')
+  const f = id('f@1.0.0')
+  const p = id('p@1.0.0')
+  const q = id('q@1.0.0')
+  const peer = (n: number) =>
+    joinDepIDTuple(['registry', 'npm', 'foo@1.0.0', `peer.${n}`])
+  const shared = {
+    [e]: [0, 'e', null, 'https://r.example/e/-/e-1.0.0.tgz'],
+    [f]: [0, 'f'],
+    [p]: [0, 'p'],
+    [q]: [0, 'q'],
+    [peer(3)]: [0, 'foo'],
+  }
+  const lone = id('lone@1.0.0')
+  const base = lock({
+    options: { registry: 'https://a.example/' },
+    nodes: {
+      ...shared,
+      [ms1]: [0, 'ms'],
+      [d1]: [0, 'd'],
+      [h1]: [0, 'h'],
+      [peer(1)]: [0, 'foo'],
+      [lone]: [0, 'lone'],
+    },
+    edges: {
+      [`${ms1} same`]: `prod ^1 ${e}`,
+      [`${ms1} spec`]: `prod ^1 ${e}`,
+      [`${ms1} gone`]: `prod ^1 ${e}`,
+      [`${ms1} d`]: `prod ^1 ${d1}`,
+      [`${ms1} both`]: `prod ^1 ${d1}`,
+      [`${ms1} other`]: `prod ^1 ${e}`,
+      [`${ms1} wrong`]: `prod ^1 ${e}`,
+      [`${ms1} typo`]: `prod ^1 ${e}`,
+      [`${ms1} bad`]: 'garbage',
+      [`${ms1} w`]: 'prod workspace:* workspace~a',
+      [`${peer(1)} e`]: `prod ^1 ${e}`,
+      [`${peer(1)} g`]: `prod ^1 ${e}`,
+      [`${lone} e`]: `prod ^1 ${e}`,
+      [`${p} foo`]: `prod * ${peer(1)}`,
+      [`${p} d`]: `prod * ${d1}`,
+      [`${q} d`]: `prod * ${d1}`,
+      [`${p} h`]: `prod * ${h1}`,
+      [`${p} spec`]: `prod ^1 ${e}`,
+      [`${p} bad`]: 'garbage',
+      [`${root} foo`]: `prod * ${peer(1)}`,
+      [`${root} d`]: `prod * ${d1}`,
+      [`${id('ghost@1.0.0')} foo`]: `prod * ${peer(1)}`,
+      nospace: `prod * ${peer(1)}`,
+    },
+  })
+  const head = lock({
+    options: { registry: 'https://b.example/' },
+    nodes: {
+      ...shared,
+      [ms2]: [0, 'ms'],
+      [d2]: [0, 'd'],
+      [h2]: [0, 'h'],
+      [peer(2)]: [0, 'foo'],
+    },
+    edges: {
+      [`${ms2} same`]: `prod ^1 ${e}`,
+      [`${ms2} spec`]: `prod ^2 ${e}`,
+      [`${ms2} new`]: 'optional ^1 MISSING',
+      [`${ms2} d`]: `prod ^1 ${d2}`,
+      [`${ms2} both`]: `prod ^2 ${d2}`,
+      [`${ms2} other`]: `prod ^1 ${f}`,
+      [`${ms2} wrong`]: `prod ^1 ${f}`,
+      [`${ms2} typo`]: `prod ^2 ${e}`,
+      [`${ms2} w`]: 'prod workspace:* workspace~a',
+      [`${peer(2)} e`]: `prod ^1 ${e}`,
+      [`${peer(3)} g`]: `prod ^1 ${e}`,
+      [`${p} foo`]: `prod * ${peer(2)}`,
+      [`${p} d`]: `prod * ${d2}`,
+      [`${q} d`]: `prod * ${d2}`,
+      [`${p} h`]: `prod * ${h2}`,
+      [`${p} spec`]: `prod ^2 ${e}`,
+      [`${p} bad`]: 'garbage too',
+      [`${root} foo`]: `prod * ${peer(2)}`,
+      [`${root} d`]: `prod * ${d2}`,
+      [`${id('ghost@1.0.0')} foo`]: `prod * ${peer(2)}`,
+      nospace: `prod * ${peer(2)}`,
+    },
+  })
+  const full = (name: string, spec = '^1') => ({
+    type: 'prod' as const,
+    spec,
+    target: { name, version: '1.0.0' },
+  })
+  const packages: LockfileDiff['packages'] = [
+    // a move with no version entry to take its ids from
+    { name: 'zz', moves: [{ from: '1.0.0', to: '2.0.0' }] },
+    {
+      name: 'd',
+      versions: [
+        { version: '1.0.0', on: 'base', base: [d1] },
+        { version: '1.1.0', on: 'head', head: [d2] },
+      ],
+      moves: [
+        {
+          from: '1.0.0',
+          to: '1.1.0',
+          consumers: [
+            { name: 'ms', version: '2.0.0', was: '1.0.0' },
+            {
+              name: 'ms',
+              version: '2.0.0',
+              was: '1.0.0',
+              as: 'both',
+            },
+            { name: 'p', version: '1.0.0' },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'foo',
+      versions: [
+        {
+          version: '1.0.0',
+          on: 'both',
+          base: [peer(1), peer(3)],
+          head: [peer(2), peer(3)],
+        },
+      ],
+    },
+    {
+      name: 'h',
+      versions: [
+        { version: '1.0.0', on: 'base', base: [h1] },
+        { version: '1.1.0', on: 'head', head: [h2] },
+      ],
+      moves: [
+        {
+          from: '1.0.0',
+          to: '1.1.0',
+          base: h1,
+          head: h2,
+          importers: 0,
+        },
+      ],
+    },
+    {
+      name: 'ms',
+      versions: [
+        { version: '1.0.0', on: 'base', base: [ms1] },
+        { version: '2.0.0', on: 'head', head: [ms2] },
+      ],
+      moves: [
+        {
+          from: '1.0.0',
+          to: '2.0.0',
+          dependencies: [
+            {
+              name: 'spec',
+              from: { type: 'prod', spec: '^1' },
+              to: { type: 'prod', spec: '^2' },
+            },
+            {
+              name: 'both',
+              from: { type: 'prod', spec: '^1' },
+              to: { type: 'prod', spec: '^2' },
+            },
+            { name: 'gone', from: full('e') },
+            {
+              name: 'new',
+              to: { type: 'optional', spec: '^1', unresolved: true },
+            },
+            { name: 'other', from: full('e'), to: full('f') },
+            { name: 'wrong', from: full('e'), to: full('e') },
+            {
+              name: 'typo',
+              from: { type: 'prod', spec: '^0' },
+              to: { type: 'prod', spec: '^2' },
+            },
+          ],
+        },
+      ],
+    },
+  ]
+  const claimed = (pkgs: LockfileDiff['packages']) =>
+    complete(
+      base,
+      head,
+      both,
+      claimsOf(base, head, both, {
+        options: [],
+        workspaces: [],
+        content: [],
+        packages: pkgs,
+      }),
+    ).unclassified.map(d => `${d.kind} ${d.key}`)
+
+  t.strictSame(
+    claimed(packages),
+    [
+      // a slot change that does not say what the record says
+      `edge ${ms1} wrong`,
+      `edge ${ms2} wrong`,
+      `edge ${ms1} typo`,
+      `edge ${ms2} typo`,
+      // not an edge record
+      'edge nospace',
+      `edge ${ms1} bad`,
+      `edge ${p} bad`,
+      // nothing names the source
+      `edge ${id('ghost@1.0.0')} foo`,
+      `edge ${lone} e`,
+      `node ${lone}`,
+      // only an instance on both sides has the slot
+      `edge ${peer(1)} g`,
+      `edge ${peer(3)} g`,
+      // a move that does not name the source
+      `edge ${p} h`,
+      `edge ${q} d`,
+      // an importer's dependency at another version, and a spec edit
+      `edge ${root} d`,
+      `edge ${p} spec`,
+      'option registry',
+    ].sort(),
+  )
+  t.strictSame(
+    claimed([]).filter(k => k.startsWith('node')),
+    [d1, d2, h1, h2, lone, ms1, ms2, peer(1), peer(2)]
+      .map(id => `node ${id}`)
+      .sort(),
+    'node ids are claimed by the version entry that lists them',
   )
 })
