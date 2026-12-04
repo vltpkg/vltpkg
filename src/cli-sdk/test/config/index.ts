@@ -1020,6 +1020,47 @@ t.test('write invalid config with no backup', async t => {
 })
 
 t.test(
+  'edit user config file when its directory does not exist',
+  async t => {
+    const dir = t.testdir({
+      'vlt.json': '{}',
+      '.git': {},
+    })
+    const f = resolve(dir, 'xdg/vlt/vlt.json')
+    t.chdir(dir)
+    let editCalled = false
+    const { Config } = await t.mockImport<
+      typeof import('../../src/config/index.ts')
+    >('../../src/config/index.ts', {
+      '@vltpkg/xdg': {
+        XDG: class XDG {
+          config() {
+            return f
+          }
+          cache() {
+            return dir + '/default/cache'
+          }
+          data() {
+            return dir + '/default/data'
+          }
+        },
+      },
+    })
+    const conf = await Config.load(dir, [], true)
+    await conf.editConfigFile('user', filename => {
+      editCalled = true
+      t.equal(filename, f)
+      t.equal(readFileSync(f, 'utf8'), '{\n  "config": {}\n}\n')
+      writeFileSync(filename, '{"config":{"color":true}}')
+    })
+    t.equal(editCalled, true)
+    t.strictSame(JSON.parse(readFileSync(f, 'utf8')), {
+      config: { color: true },
+    })
+  },
+)
+
+t.test(
   'deleting fields works if the config file has array records somehow',
   async t => {
     const { Config } = await t.mockImport<

@@ -39,7 +39,7 @@ import type { Validator, WhichConfig } from '@vltpkg/vlt-json'
 import { find, load, reload, save, unload } from '@vltpkg/vlt-json'
 import { Monorepo, workspaceCache } from '@vltpkg/workspaces'
 import type { Jack, OptionsResults, Unwrap } from 'jackspeak'
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, resolve } from 'node:path'
 import { PathScurry } from 'path-scurry'
@@ -944,6 +944,7 @@ export class Config {
     const file = find(which)
     const backup = await readFile(file, 'utf8').catch(() => undefined)
     if (!backup) {
+      await mkdir(dirname(file), { recursive: true })
       await writeFile(
         file,
         JSON.stringify({ config: {} }, null, 2) + '\n',
