@@ -147,6 +147,13 @@ that selection too. Every view but `count` names the selected
 workspaces, and a value that matches no workspace is an error, also
 next to ones that do.
 
+In a narrowed audit, the errors for an install another client changed
+compare the `package.json` of the audited workspaces only, and check
+the `node_modules` of the audited workspaces, of the root, and of any
+workspace whose folder holds, or is, the folder of an audited
+workspace or `file:` dependency, since Node loads from there what a
+package's own `node_modules` lacks.
+
 ## What gets reported
 
 Security data comes from [Socket](https://socket.dev) and four kinds

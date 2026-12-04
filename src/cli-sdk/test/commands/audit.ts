@@ -1513,6 +1513,140 @@ t.test('workspaces', async t => {
   )
 })
 
+t.test('a narrowed audit checks what it loads from', async t => {
+  reset()
+  const manifest = (name: string) =>
+    JSON.stringify({ name, version: '1.0.0' })
+  const dir = installed(t, {
+    'vlt.json': JSON.stringify({
+      workspaces: {
+        packages: ['packages/*'],
+        plugins: ['packages/a/plugins/*'],
+      },
+    }),
+    packages: {
+      a: {
+        'package.json': manifest('a'),
+        plugins: { one: { 'package.json': manifest('one') } },
+      },
+      ab: { 'package.json': manifest('ab') },
+      b: { 'package.json': manifest('b') },
+      c: { 'package.json': manifest('c') },
+      d: { 'package.json': manifest('d') },
+    },
+  })
+  t.chdir(dir)
+  unload()
+  const monorepo = Monorepo.load(dir)
+  t.strictSame(
+    [...monorepo].map(ws => ws.path).sort(),
+    [
+      'packages/a',
+      'packages/a/plugins/one',
+      'packages/ab',
+      'packages/b',
+      'packages/c',
+      'packages/d',
+    ],
+    'a workspace nested in another',
+  )
+  // the root declares what it does not have: an install made before
+  // that edit, which only the root's own audit is about
+  graph = new Graph.Graph({
+    projectRoot: dir,
+    ...specOptions,
+    mainManifest: {
+      ...mainManifest,
+      dependencies: { abbrev: '1.1.1' },
+    },
+    monorepo,
+  })
+  const ws = (path: string) =>
+    graph.nodes.get(joinDepIDTuple(['workspace', path]))!
+  // c depends on the nested workspace, not on the one it is nested in
+  graph.addEdge(
+    'prod',
+    Spec.parse('one', 'workspace:*', specOptions),
+    ws('packages/c'),
+    ws('packages/a/plugins/one'),
+  )
+  // b depends on d's directory through `file:`, not as a workspace
+  const fileSpec = Spec.parse('d', 'file:../d', specOptions)
+  const fileDep = graph.addNode(
+    joinDepIDTuple(['file', 'packages/d']),
+    { name: 'd', version: '1.0.0' },
+    fileSpec,
+  )
+  fileDep.location = './packages/d'
+  graph.addEdge('prod', fileSpec, ws('packages/b'), fileDep)
+  linkInstall(dir, graph)
+  const audit = async (workspace: string) =>
+    (
+      await run({
+        dir,
+        values: { workspace: [workspace] },
+        monorepo,
+        link: false,
+      })
+    ).exitCode
+  const refusal = (where: string) => ({
+    message: `${where} is not a package vlt installed\n\n  remove it, or remove node_modules and run \`vlt install\`, before running \`vlt audit\``,
+    cause: { code: 'EQUERY', path: dir },
+  })
+  await t.rejects(run({ dir, monorepo, link: false }), {
+    message: /^package\.json does not match .*abbrev@1\.1\.1/,
+  })
+  const all = [
+    'packages/a',
+    'packages/a/plugins/one',
+    'packages/ab',
+    'packages/b',
+    'packages/c',
+    'packages/d',
+  ]
+  for (const w of all) t.equal(await audit(w), 0, `${w} as installed`)
+
+  // `npm install --no-save` at the root: every workspace loads from the
+  // root's node_modules
+  mkdirSync(resolve(dir, 'node_modules/minimist'))
+  for (const w of all) {
+    await t.rejects(audit(w), refusal('node_modules/minimist'), w)
+  }
+  rmSync(resolve(dir, 'node_modules/minimist'), { recursive: true })
+
+  // in a workspace's node_modules: what is nested in it loads from it,
+  // also when reached through another workspace, the rest does not
+  mkdirSync(resolve(dir, 'packages/a/node_modules/minimist'))
+  for (const w of [
+    'packages/a',
+    'packages/a/plugins/one',
+    'packages/c',
+  ]) {
+    await t.rejects(
+      audit(w),
+      refusal('packages/a/node_modules/minimist'),
+      w,
+    )
+  }
+  for (const w of ['packages/ab', 'packages/b']) {
+    t.equal(await audit(w), 0, `${w} beside it`)
+  }
+  rmSync(resolve(dir, 'packages/a/node_modules/minimist'), {
+    recursive: true,
+  })
+
+  // a `file:` dependency loads from the node_modules of its directory
+  mkdirSync(resolve(dir, 'packages/d/node_modules/minimist'))
+  for (const w of ['packages/b', 'packages/d']) {
+    await t.rejects(
+      audit(w),
+      refusal('packages/d/node_modules/minimist'),
+      w,
+    )
+  }
+  t.equal(await audit('packages/c'), 0)
+})
+
 t.test('workspace selection with no workspaces', async t => {
   reset()
   const dir = installed(t)

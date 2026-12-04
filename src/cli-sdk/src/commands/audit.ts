@@ -339,6 +339,30 @@ const linkPath = ({ from, name }: Edge): string =>
   )
 
 /**
+ * The importers whose `node_modules` the audited packages load from:
+ * the audited ones, the root, and every workspace whose directory
+ * holds, or is, the directory of an audited workspace or `file:`
+ * dependency. Node looks for a name in each `node_modules` from a
+ * package's directory up, so those packages also load what is there,
+ * and packages in vlt's store fall through to the root's.
+ */
+const loadedThrough = (
+  graph: Graph,
+  nodes: ReadonlySet<Node>,
+): Node[] => {
+  const dirs = [...nodes]
+    .filter(node => !node.inVltStore())
+    .map(node => posix.normalize(node.location))
+  return [...graph.importers].filter(importer => {
+    const at = posix.normalize(importer.location)
+    return (
+      importer.mainImporter ||
+      dirs.some(dir => dir === at || dir.startsWith(`${at}/`))
+    )
+  })
+}
+
+/**
  * Throws when the install another client changed since vlt made it:
  * the hidden lockfile still describes what vlt installed, and auditing
  * that would report on packages that are no longer there.
@@ -346,26 +370,28 @@ const linkPath = ({ from, name }: Edge): string =>
  * Every audited importer's package.json must declare its dependencies
  * as the graph has them, spec and type, each one installed (an
  * optional or peer dependency may be left out, if nothing else is in
- * its place), and each of its `node_modules/<name>` entries must be one
- * the graph has an edge to, still leading to the package the graph
- * placed, the same file (peer dependencies aside). That catches an
- * `npm install` from a lockfile that leaves package.json as it was, and
- * packages another client added next to vlt's. Every audited package
- * but `file:` and workspace ones must be in vlt's store.
+ * its place). Each `node_modules/<name>` entry of every importer the
+ * audited packages load from (`loadedThrough`, so also the root's in
+ * an audit narrowed to some workspaces) must be one the graph has an
+ * edge to, still leading to the package the graph placed, the same
+ * file (peer dependencies aside). That catches an `npm install` from a
+ * lockfile that leaves package.json as it was, and packages another
+ * client added next to vlt's. Every audited package but `file:` and
+ * workspace ones must be in vlt's store.
  *
  * Declarations are read with the options the graph was loaded with,
  * which hold the registries the install was given on its command line.
  */
 const assertInstalledAsDeclared = (
   conf: LoadedConfig,
+  graph: Graph,
   nodes: ReadonlySet<Node>,
   modifiers: GraphModifier | undefined,
 ): void => {
   const { projectRoot } = conf.options
   const refuse = (what: string, advice?: string) =>
     refusal(projectRoot, what, advice)
-  for (const importer of nodes) {
-    if (!importer.importer) continue
+  for (const importer of loadedThrough(graph, nodes)) {
     const manifest = posix.join(importer.location, 'package.json')
     const modules = resolve(
       projectRoot,
@@ -378,9 +404,13 @@ const assertInstalledAsDeclared = (
         'node_modules',
         safeText(name, 214),
       )
-    let declared: ReturnType<typeof getDependencies>
+    // what an importer the audit only loads from declares does not
+    // change what is in its node_modules, checked below
+    let declared: ReturnType<typeof getDependencies> = new Map()
     try {
-      declared = getDependencies(importer, importer.options)
+      if (nodes.has(importer)) {
+        declared = getDependencies(importer, importer.options)
+      }
     } catch (err) {
       throw refuse(
         `${manifest} declares a dependency vlt cannot read: ${errorText(err)}`,
@@ -577,7 +607,7 @@ export const command: CommandFn<AuditResult> = async conf => {
     selected ?
       reachableFrom(importers)
     : new Set(graph.nodes.values())
-  assertInstalledAsDeclared(conf, nodes, modifiers)
+  assertInstalledAsDeclared(conf, graph, nodes, modifiers)
 
   const edges = new Set(
     [...graph.edges].filter(edge => nodes.has(edge.from)),

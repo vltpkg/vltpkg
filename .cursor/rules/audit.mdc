@@ -19,7 +19,13 @@ are what the selected importers reach, and routes, counts and
 dependents stay inside them; every `-w`/`--workspace-group` value must
 match, also with no monorepo, where the CLI entry stops first, and
 every view but count names the selection) → refuse an
-install another client changed (`assertInstalledAsDeclared`, reading
+install another client changed (`assertInstalledAsDeclared`: the
+declaration checks run for the audited importers, the `node_modules`
+entry checks for every importer the audited nodes load from,
+`loadedThrough`: the audited ones, the root, and any workspace whose
+directory holds, or is, that of an audited workspace or `file:`
+dependency, so a narrowed audit refuses what another client put in the
+root's `node_modules` but never the root's own declarations; reading
 declarations with `importer.options`, the hidden lockfile's options,
 so registries given only on the install command line parse: an
 importer's package.json declares a dependency the graph lacks, or has
