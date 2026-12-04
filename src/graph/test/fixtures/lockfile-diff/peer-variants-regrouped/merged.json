@@ -1,0 +1,32 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~immer@10.1.1": [0,"immer","sha512-s2MPrmjovJcoMaHtx6K11Ra7oD05NT97w1IC5zpMkT6Atjr7H8LjaDd81iIxUYpMKSRRNMJE703M1Fhr/TctHw==","https://registry.vlt.io/upstream/npm/immer/-/immer-10.1.1.tgz"],
+    "~npm~js-tokens@4.0.0": [4,"js-tokens","sha512-gjmoC1aleDsl2ENRGkAQE/UzGDYb7xI9FT5ex44S8OqV+wKh9VVbaAGdUrdUZPqj79LY5+RM4ehb1mbIGWgtbw==","https://registry.vlt.io/upstream/npm/js-tokens/-/js-tokens-4.0.0.tar.br"],
+    "~npm~loose-envify@1.4.0": [4,"loose-envify","sha512-Un04HvnLulLlWEfy5pdgxg4zMTbGEmOHBnyM5egfZkpZgR5KM2JKW8KOaz3t/cilVGHwUvxTS5rXUHrXww0yWQ==","https://registry.vlt.io/upstream/npm/loose-envify/-/loose-envify-1.4.0.tar.br",null,null,null,null,{  "loose-envify": "cli.js"}],
+    "~npm~minimist@1.2.8": [4,"minimist","sha512-BzFrjnfotYgXbBhOzSrrd/kxrCCVpSLIJ5KFEWVC+SCBIvf9hI2v+XFdAbNg72252RoPIb/5s8IuQNgDH1eYkA==","https://registry.vlt.io/upstream/npm/minimist/-/minimist-1.2.8.tar.br"],
+    "~npm~react@18.2.0": [0,"react","sha512-/3IjMdb2L9QbBdWiW5e3P2/npwMBaU9mHCSCUzNln0ZCYbcfTsGbTJrU/kGemdH2IWmB2ioZ+zkxtmq6g09fGQ==","https://registry.vlt.io/upstream/npm/react/-/react-18.2.0.tgz"],
+    "~npm~use-sync-external-store@1.2.2~peer.cfd4f98475f2f654": [0,"use-sync-external-store","sha512-PElTlVMwpblvbNqQ82d2n6RjStvdSoNe9FG28kNfz3WiXilJm4DdNkEzRhCZuIDwY8U08WVihhGR5iRqAwfDiw==","https://registry.vlt.io/upstream/npm/use-sync-external-store/-/use-sync-external-store-1.2.2.tgz"],
+    "~npm~zustand@4.5.5~peer.581514067416abc6": [0,"zustand","sha512-+0PALYNJNgK6hldkgDq2vLrw5f6g/jCInz52n9RTpropGgeAf/ioFUCdtsjCqu4gNhW9D01rUQBROoRjdzyn2Q==","https://registry.vlt.io/upstream/npm/zustand/-/zustand-4.5.5.tgz"]
+  },
+  "edges": {
+    "workspace~packages+a immer": "prod 10.1.1 ~npm~immer@10.1.1",
+    "workspace~packages+a react": "prod 18.2.0 ~npm~react@18.2.0",
+    "workspace~packages+a zustand": "prod 4.5.5 ~npm~zustand@4.5.5~peer.581514067416abc6",
+    "workspace~packages+b immer": "prod 10.1.1 ~npm~immer@10.1.1",
+    "workspace~packages+b react": "prod 18.2.0 ~npm~react@18.2.0",
+    "workspace~packages+b zustand": "prod 4.5.5 ~npm~zustand@4.5.5~peer.581514067416abc6",
+    "workspace~packages+c immer": "prod 10.1.1 ~npm~immer@10.1.1",
+    "workspace~packages+c minimist": "prod 1.2.8 ~npm~minimist@1.2.8",
+    "workspace~packages+c react": "prod 18.2.0 ~npm~react@18.2.0",
+    "workspace~packages+c zustand": "prod 4.5.5 ~npm~zustand@4.5.5~peer.581514067416abc6",
+    "~npm~loose-envify@1.4.0 js-tokens": "prod ^3.0.0 || ^4.0.0 ~npm~js-tokens@4.0.0",
+    "~npm~react@18.2.0 loose-envify": "prod ^1.1.0 ~npm~loose-envify@1.4.0",
+    "~npm~use-sync-external-store@1.2.2~peer.cfd4f98475f2f654 react": "peer ^16.8.0 || ^17.0.0 || ^18.0.0 ~npm~react@18.2.0",
+    "~npm~zustand@4.5.5~peer.581514067416abc6 @types/react": "peerOptional >=16.8 MISSING",
+    "~npm~zustand@4.5.5~peer.581514067416abc6 immer": "peerOptional >=9.0.6 ~npm~immer@10.1.1",
+    "~npm~zustand@4.5.5~peer.581514067416abc6 react": "peerOptional >=16.8 ~npm~react@18.2.0",
+    "~npm~zustand@4.5.5~peer.581514067416abc6 use-sync-external-store": "prod 1.2.2 ~npm~use-sync-external-store@1.2.2~peer.cfd4f98475f2f654"
+  }
+}

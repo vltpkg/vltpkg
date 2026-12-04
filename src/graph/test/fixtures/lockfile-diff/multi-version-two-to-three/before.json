@@ -1,0 +1,14 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~minimist@1.2.8": [4,"minimist","sha512-BzFrjnfotYgXbBhOzSrrd/kxrCCVpSLIJ5KFEWVC+SCBIvf9hI2v+XFdAbNg72252RoPIb/5s8IuQNgDH1eYkA==","https://registry.vlt.io/upstream/npm/minimist/-/minimist-1.2.8.tar.br"],
+    "~npm~ms@0.7.2": [0,"ms","sha512-5NnE67nQSQDJHVahPJna1PQ/zCXMnQop3yUCxjKPNzCxuyPSKWTQ/5Gu5CZmjetwGLWRA+PzeF5thlbOdbQldA==","https://registry.vlt.io/upstream/npm/ms/-/ms-0.7.2.tgz"],
+    "~npm~ms@2.1.2": [4,"ms","sha512-qLlz+PMF0SfcG+iFtCR1WheDA+7QxohpUTY554W0zxyJOMCRvcBRqT50yo8I3229RmX8ZAOtzJK+8KRN4eoeAg==","https://registry.vlt.io/upstream/npm/ms/-/ms-2.1.2.tar.br"]
+  },
+  "edges": {
+    "workspace~packages+a ms": "prod 0.7.2 ~npm~ms@0.7.2",
+    "workspace~packages+b ms": "prod 2.1.2 ~npm~ms@2.1.2",
+    "workspace~packages+c minimist": "prod 1.2.8 ~npm~minimist@1.2.8"
+  }
+}
