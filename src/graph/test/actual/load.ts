@@ -243,6 +243,54 @@ t.test('a link: target with no manifest file', async t => {
   t.equal(graph.mainImporter.edgesOut.get('x')?.to, node)
 })
 
+t.test(
+  'a link to a folder with no package.json is skipped',
+  async t => {
+    const projectRoot = t.testdir({
+      'vlt.json': JSON.stringify({
+        workspaces: { packages: ['./packages/*'] },
+      }),
+      'package.json': JSON.stringify({
+        name: 'my-project',
+        version: '1.0.0',
+        dependencies: { x: '^1.0.0' },
+      }),
+      packages: {
+        a: {
+          'package.json': JSON.stringify({
+            name: 'a',
+            version: '1.0.0',
+          }),
+          node_modules: { b: t.fixture('symlink', '../../b') },
+        },
+        // leftover workspace folder, no package.json
+        b: { node_modules: {} },
+      },
+      stale: { 'index.js': '' },
+      node_modules: { x: t.fixture('symlink', '../stale') },
+    })
+    t.chdir(projectRoot)
+    unload('project')
+    for (const loadManifests of [true, false]) {
+      const graph = load({
+        scurry: new PathScurry(projectRoot),
+        packageJson: new PackageJson(),
+        monorepo: Monorepo.maybeLoad(projectRoot),
+        projectRoot,
+        loadManifests,
+        ...configData,
+      })
+      t.equal(graph.nodes.size, 2, 'only the importers are loaded')
+      const a = [...graph.importers].find(n => n.name === 'a')
+      t.equal(a?.edgesOut.has('b'), false, 'stale link is skipped')
+      const x = graph.mainImporter.edgesOut.get('x')
+      t.ok(x, 'declared dep has an edge')
+      t.equal(x?.to, undefined, 'declared dep is missing')
+      t.equal(graph.extraneousDependencies.size, 0)
+    }
+  },
+)
+
 t.test('getPathBasedId', async t => {
   t.matchSnapshot(
     [
