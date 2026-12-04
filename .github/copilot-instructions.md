@@ -18,6 +18,7 @@ Following is a list of each workspace along with a brief description:
 
 ### Reusable internal packages from `src/*`
 
+- src/audit, `@vltpkg/audit` - The security audit behind `vlt audit`
 - src/cache, `@vltpkg/cache` - Cache system
 - src/cache-unzip, `@vltpkg/cache-unzip` - Handles unzipping cache
   entries for optimization

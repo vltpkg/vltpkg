@@ -21,7 +21,8 @@ published as `@vltpkg/*`, the built vlt CLI itself is published as
 - **CLI:** `src/cli-sdk` (framework — see
   `.cursor/rules/cli-sdk-workspace.mdc`), `src/init`, `src/vlx`,
   `src/run`
-- **Utilities:** `src/keychain`, `src/security-archive` (see
+- **Utilities:** `src/keychain`, `src/audit` (see
+  `.cursor/rules/audit.mdc`), `src/security-archive` (see
   `.cursor/rules/security-archive.mdc`), `src/semver`, `src/git`,
   `src/git-scp-url`, `src/error-cause`, `src/output`, `src/xdg`,
   `src/url-open`, `src/promise-spawn`, `src/cmd-shim`,

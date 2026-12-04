@@ -13,12 +13,11 @@ import { Query } from '@vltpkg/query'
 import * as SecurityArchiveModule from '@vltpkg/security-archive'
 import { Spec } from '@vltpkg/spec'
 import { PathScurry } from 'path-scurry'
-import { alertKinds, auditQuery } from '../src/audit-helpers.ts'
+import { auditQuery } from '@vltpkg/audit'
+// not exported: the alert types the audit reports
+import { alertKinds } from '../../audit/src/alerts.ts'
 import type { DepID } from '@vltpkg/dep-id'
-import type {
-  AuditResult,
-  SeverityLevel,
-} from '../src/audit-helpers.ts'
+import type { AuditResult, SeverityLevel } from '@vltpkg/audit'
 import type { Test } from 'tap'
 import type { LoadedConfig } from '../src/config/index.ts'
 
