@@ -3610,13 +3610,21 @@ t.test('global store', async t => {
   })
 })
 
-t.test('a failed extraction rejects', async t => {
+t.test('a missing file: tarball rejects', async t => {
   const track = drainer(t)
   const dir = t.testdir({ 'vlt.json': '{}' })
   const pi = track(
     new PackageInfoClient({ projectRoot: dir, cache: dir }),
   )
-  await t.rejects(pi.extract('file:./missing.tgz', dir + '/target'))
+  const err = {
+    message: `cannot access ${pathResolve(dir, 'missing.tgz')}`,
+    cause: { code: 'ERESOLVE', spec: { name: 'x' } },
+  }
+  await t.rejects(
+    pi.extract('x@file:./missing.tgz', dir + '/target'),
+    err,
+  )
+  await t.rejects(pi.manifest('x@file:./missing.tgz'), err)
 })
 
 t.test('extraction failures', async t => {

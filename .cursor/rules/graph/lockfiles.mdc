@@ -33,7 +33,7 @@ type LockfileData = {
 
 Flags: 0=prod, 1=optional, 2=dev, 3=devOptional
 
-`file` nodes store no location. On load a directory is linked in place (location = its path); a path that is a regular file, a `file:` tarball, gets the store location so reify extracts it (`loadObject()`, not `load-nodes.ts`, which the browser build shares).
+`file` nodes store no location. On load a directory is linked in place (location = its path); a path that is a regular file, a `file:` tarball, or a missing path ending in `.tgz`/`.tar.gz`/`.tar` (npm-package-arg's rule), gets the store location so reify extracts it (`loadObject()`, not `load-nodes.ts`, which the browser build shares).
 
 Options stored: `modifiers`, `catalog`, `catalogs`, `scoped-registries`, `jsr-registries`, `registry`, `registries`, `git-hosts`, `git-host-archives`
 
