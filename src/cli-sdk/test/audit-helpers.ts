@@ -1927,7 +1927,7 @@ t.test('formatAuditSummary', async t => {
     t.equal(
       formatAuditSummary(result),
       [
-        'audit incomplete: packages from https://mirror.example/npm are not audited; set `registries.npm` to it if it only mirrors the public npm registry, or run `vlt update` to install them again from the registry configured now',
+        'audit incomplete: packages from https://mirror.example/npm are not audited; set `registries.npm` to it and run `vlt install` if it only mirrors the public npm registry, or run `vlt update` to install them again from the registry configured now',
         '1 package audited',
         '2 packages not audited (not from the npm registry or `registries.npm`):',
         '  local@1.0.0',

@@ -246,12 +246,12 @@ usually higher for the same tree.
   `scoped-registries` is listed as not audited without making the
   audit incomplete.
 - Set a registry that only mirrors the public npm registry as
-  `registries.npm` to audit its packages. A single URL that serves
-  private packages and proxies npm has no complete audit either way:
-  as `registry` its npm packages are not audited, and as
-  `registries.npm` its private packages have no security data. Serve
-  the private packages from their own URL with `scoped-registries`,
-  and the npm ones through `registries.npm`.
+  `registries.npm`, and run `vlt install` again, to audit its
+  packages. A single URL that serves private packages and proxies npm
+  has no complete audit either way: as `registry` its npm packages are
+  not audited, and as `registries.npm` its private packages have no
+  security data. Serve the private packages from their own URL with
+  `scoped-registries`, and the npm ones through `registries.npm`.
 - Dependencies bundled inside another package's tarball are not part
   of the graph. Packages that bundle dependencies are listed.
 

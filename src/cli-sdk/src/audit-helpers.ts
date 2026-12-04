@@ -1587,7 +1587,7 @@ const incompleteLines = (result: AuditResult): string[] => [
   : []),
   ...(result.notAuditedRegistry ?
     [
-      `audit incomplete: packages from ${result.notAuditedRegistry} are not audited; set \`registries.npm\` to it if it only mirrors the public npm registry, or run \`vlt update\` to install them again from the registry configured now`,
+      `audit incomplete: packages from ${result.notAuditedRegistry} are not audited; set \`registries.npm\` to it and run \`vlt install\` if it only mirrors the public npm registry, or run \`vlt update\` to install them again from the registry configured now`,
     ]
   : []),
 ]
