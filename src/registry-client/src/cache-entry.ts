@@ -115,12 +115,11 @@ export type CacheEntryOptions = {
    */
   integrity?: Integrity
   /**
-   * Whether to trust the integrity, or calculate the actual value.
-   *
-   * This indicates that we just accept whatever the integrity is as the actual
-   * integrity for saving back to the cache, because it's coming directly from
-   * the registry that we fetched a packument from, and is an initial gzipped
-   * artifact request.
+   * Accept `integrity` as the body's actual integrity instead of hashing
+   * it. Set for entries decoded from the cache, whose integrity was
+   * checked or recorded before they were stored (`cache-unzip` may have
+   * un-gzipped the body in place since), and when a caller passes
+   * `trustIntegrity` to `RegistryClient.request()`.
    */
   trustIntegrity?: boolean
 

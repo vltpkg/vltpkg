@@ -214,9 +214,11 @@ export type RegistryClientRequestOptions = Omit<
   integrity?: Integrity
 
   /**
-   * Set to true if the integrity should be trusted implicitly without
-   * a recalculation, for example if it comes from a trusted registry that
-   * also serves the tarball itself.
+   * Set to true only when this exact url and `integrity` pair was already
+   * verified earlier in this process (see `PackageInfoClient`'s trusted
+   * integrities), so the body is not hashed again. The server-sent
+   * `integrity` header is dropped unless this is set. Trust is never
+   * inferred from the registry that serves the item.
    */
   trustIntegrity?: boolean
 
