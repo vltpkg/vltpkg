@@ -204,7 +204,10 @@ export const main = async (
       '(depID TEXT PRIMARY KEY, report TEXT, ttl INTEGER, start INTEGER) ' +
       'WITHOUT ROWID',
   )
-  db.exec('PRAGMA journal_mode = WAL')
+  // a busy database can fail this at once; the mode is kept in the file
+  try {
+    db.exec('PRAGMA journal_mode = WAL')
+  } catch {}
   db.exec('PRAGMA synchronous = NORMAL')
 
   const dbWrite = db.prepare(
@@ -215,7 +218,10 @@ export const main = async (
     dbWrite.run(depID, report, start, entryTtl)
   }
 
-  db.exec('PRAGMA optimize')
+  // a busy database can fail this at once; the next run optimizes
+  try {
+    db.exec('PRAGMA optimize')
+  } catch {}
   db.close()
   return true
 }

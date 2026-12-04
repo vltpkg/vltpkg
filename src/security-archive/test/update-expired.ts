@@ -703,4 +703,66 @@ ${JSON.stringify({
     t.equal(rows.length, 1, 'should have one entry')
     db.close()
   })
+
+  await t.test('a busy database', async t => {
+    const dir = t.testdir()
+    const dbPath = resolve(dir, 'busy.db')
+    const englishDaysId = joinDepIDTuple([
+      'registry',
+      'npm',
+      'english-days@1.0.0',
+    ])
+    t.intercept(global, 'fetch', {
+      value: async () =>
+        ({
+          ok: true,
+          status: 200,
+          text: async () =>
+            `${JSON.stringify(englishDaysUpdatedReport)}\n`,
+        }) as unknown as Response,
+    })
+    const { exec, close } = DatabaseSync.prototype
+    t.intercept(DatabaseSync.prototype, 'exec', {
+      value: function (this: DatabaseSync, sql: string) {
+        if (
+          sql === 'PRAGMA journal_mode = WAL' ||
+          sql === 'PRAGMA optimize'
+        ) {
+          throw Object.assign(new Error('database is locked'), {
+            code: 'ERR_SQLITE_ERROR',
+            errcode: 5,
+          })
+        }
+        exec.call(this, sql)
+      },
+    })
+    const closed = t.capture(
+      DatabaseSync.prototype,
+      'close',
+      function (this: DatabaseSync) {
+        close.call(this)
+      },
+    )
+
+    const payload: UpdateExpiredPayload = {
+      dbPath,
+      retries: 3,
+      timeout: SecurityArchive.defaultTimeout,
+      ttl: SecurityArchive.defaultTtl,
+      expired: [
+        {
+          depID: baseDepID(englishDaysId),
+          name: 'english-days',
+          version: '1.0.0',
+        },
+      ],
+    }
+
+    t.equal(await main(payloadStream(payload)), true)
+    t.equal(closed().length, 1, 'should close the connection')
+    const db = new DatabaseSync(dbPath)
+    const rows = db.prepare('SELECT depID FROM cache').all()
+    t.equal(rows.length, 1, 'should write the refreshed entry')
+    db.close()
+  })
 })
