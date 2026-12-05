@@ -23,4 +23,8 @@ export type {
   FixLookup,
   FixTarget,
 } from './result.ts'
-export { safeText } from './safe-text.ts'
+export { auditGraph, auditProject } from './pipeline.ts'
+export type {
+  AuditGraphOptions,
+  AuditProjectOptions,
+} from './pipeline.ts'

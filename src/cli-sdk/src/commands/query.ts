@@ -1,6 +1,7 @@
 import {
   actual,
   asNode,
+  assertVltInstalled,
   hasSkills,
   humanReadableOutput,
   jsonOutput,
@@ -15,7 +16,6 @@ import { SecurityArchive } from '@vltpkg/security-archive'
 import { commandUsage } from '../config/usage.ts'
 import { createHostContextsMap } from '../query-host-contexts.ts'
 import { createGetAuthHeader } from '../query-auth.ts'
-import { assertVltInstalled } from '../is-vlt-installed.ts'
 import type {
   HumanReadableOutputGraph,
   JSONOutputGraph,
