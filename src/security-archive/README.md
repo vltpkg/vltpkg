@@ -42,10 +42,13 @@ if (archive.ok) {
 ## Options
 
 - `path`: sqlite db location. Defaults to the vlt XDG cache dir.
+- `quiet`: no warnings (read `timedOut` instead) and no background
+  refresh of expired entries, which are still served. Defaults to
+  `false`.
 - `retries`: retry attempts on failed API requests. Defaults to `3`.
 - `timeout`: max ms to wait for the API, retries included. Defaults to
   `VLT_SECURITY_ARCHIVE_TIMEOUT` env or `30000`. Must be a positive
-  integer, other values are ignored. On timeout a warning is printed,
-  missing packages stay unscanned, `ok` is `false`, `timedOut` is
-  `true` and nothing is cached.
+  integer, other values are ignored. On timeout a warning is printed
+  unless `quiet`, missing packages stay unscanned, `ok` is `false`,
+  `timedOut` is `true` and nothing is cached.
 - `ttl`: ms to cache newly fetched entries for. Defaults to 3 hours.
