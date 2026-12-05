@@ -87,7 +87,7 @@ const errorText = (err: unknown): string =>
   safeText(err instanceof Error ? err.message : err, 256)
 
 /** How long the fix lookups may take in all, in milliseconds. */
-export const fixLookupBudget = 30_000
+const fixLookupBudget = 30_000
 
 /**
  * Looks fix candidates up: their versions in the registry the package
