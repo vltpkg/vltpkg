@@ -23,6 +23,9 @@ Check first
     git github:npm/abbrev-js#v4.0.0  git commit  1f98768 → 7dad0ef
     git github:npm/abbrev-js#v4.0.0  integrity replaced  sha512-JIxpwMbnj8XPsNXKo/nfokfO6e+oIHr5xHXrUJ1eHWVdbTsj+yBbKVrl40iW+AyX4OWQoLMFPp777Ws7i6CTsg== → sha512-C25dU/tOOQctivf9JwXqSUn/b7tulFyi3v675PzS731KlfEd3K/6V30kwkQCoihKb5NM6XyYoKzzyx2D4QM/Cw==
     git github:npm/abbrev-js#v4.0.0  resolved  https://codeload.github.com/npm/abbrev-js/legacy.tar.gz/1f9876814876b6a2b24d72639bd55a2c9ff2763d → https://codeload.github.com/npm/abbrev-js/legacy.tar.gz/7dad0ef8d3f10af8ebd462c3853b73247b5c00d5
+
+Direct dependencies
+    abbrev (git github:npm/abbrev-js) 1f98768 → 7dad0ef  other commit, prod  root
 `
 
 exports[`test/commands/diff/text.ts > TAP > fixtures > a modifier added 1`] = `
@@ -134,6 +137,9 @@ changed 1 package
 Check first
     option catalog: mri (missing) → "1.2.0"
     option catalog: ms "2.1.2" → "2.1.3"
+
+Direct dependencies
+    ms 2.1.2 → 2.1.3  patch, prod  root
 `
 
 exports[`test/commands/diff/text.ts > TAP > fixtures > file and remote packages added 1`] = `
@@ -143,6 +149,11 @@ added 4 packages
 
 Check first
     option registries: acme (missing) → "https://***@npm.example.com/"
+
+Direct dependencies
+  + local-a (file local-a)  prod, spec file:./local-a  root  +1 package
+  + local-b (file local-b)  prod, spec link:./local-b  root
+  + ms-tarball (remote https://***@registry.npmjs.org/ms/-/ms-2.1.2.tgz?token=***)  prod, spec https://***@registry.npmjs.org/ms/-/ms-2.1.2.tgz?token=***  root
 `
 
 exports[`test/commands/diff/text.ts > TAP > fixtures > nothing changed 1`] = `
@@ -168,6 +179,9 @@ Workspaces
   - src/gui (@vltpkg/gui)        1 dependency: @eslint/js 9.39.3 (dev)
   - src/server (@vltpkg/server)  2 dependencies: @types/mime-types 3.0.1 (dev), @vltpkg/gui (workspace src/gui)
   - src/vsr                      2 dependencies: @types/node 22.19.11 (dev), @vltpkg/gui (workspace src/gui) (dev)
+
+Direct dependencies
+  - @vltpkg/server (workspace src/server)  prod, spec workspace:*  src/cli-sdk
 `
 
 exports[`test/commands/diff/text.ts > TAP > fixtures > vltpkg 5efc8dbac: a registry migration 1`] = `
@@ -188,18 +202,31 @@ no packages added, removed or changed
 
 Workspaces
   + src/project (@vltpkg/project)  10 dependencies: @eslint/js 9.39.5 (dev), @types/node 22.20.1 (dev), eslint 9.39.5 (dev), path-scurry 2.0.2, prettier 3.9.6 (dev), promise-call-limit 3.0.2, tap 21.8.0 (dev), typedoc 0.27.9 (dev), typescript 5.7.3 (dev), typescript-eslint 8.67.0 (dev)
+
+Direct dependencies
+  + @vltpkg/project (workspace src/project)  prod, spec workspace:*  src/cli-sdk
+  - promise-call-limit 3.0.2 (stays locked)  prod, spec catalog:     src/cli-sdk
 `
 
 exports[`test/commands/diff/text.ts > TAP > fixtures > vltpkg f274da884..e771c55ea: stored-only 1`] = `
 vlt-lock.json  f274da8 → e771c55
 no packages added, removed or changed
 26 → 26 lockfile entries, 45 workspaces
+
+Also
+    26 records stored differently and loading the same (types target) (--all lists them)
 `
 
 exports[`test/commands/diff/text.ts > TAP > fixtures > vltpkg f9956d13 1`] = `
 vlt-lock.json  f9956d13~1 (18d8636) → f9956d1
 added 6 packages, removed 4 packages, and changed 13 packages
 80 → 82 lockfile entries, 2 workspaces
+
+Direct dependencies
+    @astrojs/check 0.9.9 → 0.9.10  patch, prod  www/docs  +6 -4 packages
+
+Also
+    9 packages re-keyed: other instance ids, same version, artifact and dependencies (--all lists them)
 `
 
 exports[`test/commands/diff/text.ts > TAP > layout > a cell wraps with a hanging indent 1`] = `
@@ -249,6 +276,10 @@ Workspaces
   + packages/none (@x/none)              no dependencies
   - packages/old                         3 dependencies: a (unresolved) (peer), b (c@1.0.0), d (git github:x/d#aaaaaaa) (optional)
     packages/from → packages/to (@x/to)  moved (inferred from its dependencies)
+
+Direct dependencies
+    debug 4.3.4 → 4.3.7  patch, prod, spec 4.3.4 → 4.3.7  root
+      ms (prod)  spec 2.1.2 → ^2.1.3
 `
 
 exports[`test/commands/diff/text.ts > TAP > rows of results the fixtures do not give > folded 1`] = `
@@ -271,6 +302,9 @@ Workspaces
   + packages/none (@x/none)              no dependencies
   - packages/old                         3 dependencies: a (unresolved) (peer), b (c@1.0.0), d (git github:x/d#aaaaaaa) (optional)
     packages/from → packages/to (@x/to)  moved (inferred from its dependencies)
+
+Direct dependencies
+    debug 4.3.4 → 4.3.7  patch, prod, spec 4.3.4 → 4.3.7  root
 `
 
 exports[`test/commands/diff/text.ts > TAP > text from a lockfile, a ref or a path prints as data > must match snapshot 1`] = `
@@ -315,4 +349,8 @@ Check first
     unknown flag bits in stored flags 12  2 of 7 new versions: has-flag@4.0.0, supports-color@7.2.0
     git github:npm/abbrev-js#v4.0.0  unknown flag bits in stored flags 8
     ansi-styles@4.3.0  url https://mirror.example/ansi-styles-4.3.0.tgz is not where its registry serves it
+
+Direct dependencies
+  + abbrev (git github:npm/abbrev-js) v4.0.0  prod, spec github:npm/abbrev-js#v4.0.0  root
+  + chalk 4.1.2                               prod, spec 4.1.2                        root  +5 packages
 `

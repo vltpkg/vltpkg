@@ -1,6 +1,11 @@
 import type { LockfileDiff, LockfileDiffTypes } from '@vltpkg/graph'
 import { styleText } from 'node:util'
 import { escapeUntrusted as esc } from './escape.ts'
+import {
+  alsoSection,
+  directSection,
+  peerVariants,
+} from './text-direct.ts'
 
 type ContentField = LockfileDiffTypes.ContentField
 type ContentMember = LockfileDiffTypes.ContentMember
@@ -42,9 +47,9 @@ export type TextDocument = {
 }
 
 /** a fold names its members when it has this many or fewer */
-const NAMES = 10
+export const NAMES = 10
 
-const FIELD_WORDS: Record<ContentField, string> = {
+export const FIELD_WORDS: Record<ContentField, string> = {
   name: 'stored name',
   integrity: 'integrity',
   origin: 'registry url',
@@ -73,7 +78,7 @@ export const cmp = (a: string, b: string) =>
   : 0
 
 /** a commit as its first 7 characters, any other version as it is */
-const short = (version: string) =>
+export const short = (version: string) =>
   /^[0-9a-f]{40,64}$/.test(version) ?
     version.slice(0, 7)
   : esc(version)
@@ -117,18 +122,27 @@ const sentence = ({
   return msg.join('') || 'no packages added, removed or changed'
 }
 
-const counts = ({ totals, packages }: LockfileDiff) => {
+const counts = (diff: LockfileDiff) => {
+  const { totals, packages } = diff
   const { entries, importers } = totals
   const other = packages.reduce(
     (n, p) => n + (p.replacements?.length ?? 0),
     0,
   )
   const same = totals.changed - other
+  let more = 0
+  let fewer = 0
+  for (const { n } of peerVariants(diff)) {
+    if (n > 0) more += n
+    else fewer -= n
+  }
   return (
     `${entries.base} → ${entries.head} lockfile entries, ` +
     (importers.base === importers.head ?
       plural(importers.head, 'workspace')
     : `${importers.base} → ${importers.head} workspaces`) +
+    (more ? `, ${plural(more, 'more peer variant')}` : '') +
+    (fewer ? `, ${plural(fewer, 'fewer peer variant')}` : '') +
     (other && same ?
       `, changed: ${other} to another version, ${same} at the same version`
     : '')
@@ -353,7 +367,8 @@ const checkFirst = (diff: LockfileDiff, all: boolean) => {
   return rows
 }
 
-const pathText = (path: string) => (path === '.' ? 'root' : esc(path))
+export const pathText = (path: string) =>
+  path === '.' ? 'root' : esc(path)
 
 const named = (path: string, name: string | undefined) =>
   name === undefined ?
@@ -406,6 +421,8 @@ export const lockfileDiffDocument = (
   const sections = [
     { title: 'Check first', rows: checkFirst(diff, all) },
     { title: 'Workspaces', rows: diff.workspaces.map(workspaceRow) },
+    directSection(diff, { all }),
+    alsoSection(diff, { all }),
   ]
   return { header, sections: sections.filter(s => s.rows.length) }
 }
@@ -441,11 +458,15 @@ const wrap = (
 export const lockfileDiffText = (
   diff: LockfileDiff,
   options: TextOptions = {},
+): string => renderText(lockfileDiffDocument(diff, options), options)
+
+/** a text document laid out in columns, its sections in order */
+export const renderText = (
+  { header, sections }: TextDocument,
+  { all = false, color = false, columns }: TextOptions = {},
 ): string => {
-  const { all = false, color = false, columns } = options
   const paint = (format: 'bold' | 'green' | 'red', text: string) =>
     color ? styleText(format, text, { validateStream: false }) : text
-  const { header, sections } = lockfileDiffDocument(diff, options)
   const out = header.flatMap(line => wrap('', line, 2, columns))
   for (const { title, rows } of sections) {
     out.push('', paint('bold', title))

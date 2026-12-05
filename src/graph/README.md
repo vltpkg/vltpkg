@@ -126,11 +126,13 @@ Each version entry says, per side, which importers depend on one of
 its instances (`direct`) and which reach one, through workspaces too
 (`reach`), both as indexes into `sets`, and whether only dev, or only
 optional, dependencies reach it (`devOnly`, `optionalOnly`, derived
-from the edges, never from the stored flags). A version on one side
-only says the direct dependency it hangs under (`via`): the nearest
-one an edit touched, else the nearest one, with the number of `more`
-direct dependencies that lead to it. Each `dependencies` entry says
-how many versions added and removed hang under it (`brings`).
+from the edges, never from the stored flags). The top-level `devOnly`
+lists, per side, the versions on both sides that only dev dependencies
+reach on that side alone. A version on one side only says the direct
+dependency it hangs under (`via`): the nearest one an edit touched,
+else the nearest one, with the number of `more` direct dependencies
+that lead to it. Each `dependencies` entry says how many versions
+added and removed hang under it (`brings`).
 
 ### `routes(graph, id): Route[]`
 

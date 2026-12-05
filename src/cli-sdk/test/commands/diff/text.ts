@@ -543,6 +543,21 @@ t.test('header', async t => {
     line3(2, { base: 0, head: 1 }),
     '2 → 2 lockfile entries, 0 → 1 workspaces',
   )
+  const variants = (base: string, head: string) =>
+    lockfileDiffDocument(
+      pair(
+        `peer-variants-regrouped/${base}.json`,
+        `peer-variants-regrouped/${head}.json`,
+      ),
+    ).header[2]
+  t.equal(
+    variants('before', 'after'),
+    '8 → 12 lockfile entries, 4 workspaces, 1 more peer variant',
+  )
+  t.equal(
+    variants('after', 'regrouped'),
+    '12 → 11 lockfile entries, 4 workspaces, 1 fewer peer variant',
+  )
 })
 
 t.test('document', async t => {
@@ -553,12 +568,14 @@ t.test('document', async t => {
   )
   t.strictSame(
     lockfileDiffDocument(removed).sections.map(s => s.title),
-    ['Check first', 'Workspaces'],
+    ['Check first', 'Workspaces', 'Direct dependencies'],
   )
   t.strictSame(
-    lockfileDiffDocument({ ...removed, content: [] }).sections.map(
-      s => s.title,
-    ),
+    lockfileDiffDocument({
+      ...removed,
+      content: [],
+      dependencies: [],
+    }).sections.map(s => s.title),
     ['Workspaces'],
     'an empty section is left out',
   )
@@ -566,7 +583,7 @@ t.test('document', async t => {
     lockfileDiffDocument({ ...removed, workspaces: [] }).sections.map(
       s => s.title,
     ),
-    ['Check first'],
+    ['Check first', 'Direct dependencies'],
   )
 })
 
@@ -576,6 +593,7 @@ t.test('layout', async t => {
   )
   const long = `packages/${'x'.repeat(48)}`
   result.workspaces = [ws('a'), ws(long), ws('bb')]
+  result.dependencies = []
   t.strictSame(
     lockfileDiffText(result).split('\n').slice(4),
     [
