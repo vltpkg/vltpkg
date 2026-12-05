@@ -39,6 +39,10 @@ export { assertQuery } from './filter-nodes-by-query.ts'
 import { load as actualLoad } from './actual/load.ts'
 import type { LoadOptions as ActualLoadOptions } from './actual/load.ts'
 export const actual = { load: actualLoad }
+export {
+  assertVltInstalled,
+  isVltInstalled,
+} from './actual/is-vlt-installed.ts'
 
 import {
   load as lockfileLoad,
