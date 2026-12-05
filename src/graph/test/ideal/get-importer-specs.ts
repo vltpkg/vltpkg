@@ -947,6 +947,51 @@ t.test(
   },
 )
 
+t.test(
+  'transientAdd from a file: symlink to a directory',
+  async t => {
+    const projectRoot = t.testdir({
+      'vlt.json': '{}',
+      real: {
+        'package.json': JSON.stringify({
+          name: 'real',
+          version: '1.0.0',
+          dependencies: { foo: '^1.0.0' },
+        }),
+      },
+      sym: t.fixture('symlink', 'real'),
+    })
+    t.chdir(projectRoot)
+    unload('project')
+    const scurry = new PathScurry(projectRoot)
+    const packageJson = new PackageJson()
+    const graph = new Graph({
+      projectRoot,
+      mainManifest: { dependencies: { real: 'file:./sym' } },
+    })
+    const id = joinDepIDTuple(['file', 'sym'])
+    const node = graph.placePackage(
+      graph.mainImporter,
+      'prod',
+      Spec.parse('real', 'file:./sym'),
+      { name: 'real', version: '1.0.0' },
+      id,
+    )
+    if (node) node.location = 'sym'
+    const specs = getImporterSpecs({
+      add: new Map() as AddImportersDependenciesMap,
+      graph,
+      remove: new Map() as RemoveImportersDependenciesMap,
+      scurry,
+      packageJson,
+    })
+    t.strictSame(
+      [...(specs.transientAdd.get(id)?.keys() ?? [])],
+      ['foo'],
+    )
+  },
+)
+
 t.test('skips link: targets for transient processing', async t => {
   const projectRoot = t.testdir({
     'package.json': JSON.stringify({

@@ -167,9 +167,7 @@ export const getImporterSpecs = (
 
     // check if this is a file type dependency that is a directory
     const nodePath = options.scurry.cwd.resolve(node.location)
-    const stat = nodePath.lstatSync()
-
-    if (stat?.isDirectory()) {
+    if (nodePath.realpathSync()?.lstatSync()?.isDirectory()) {
       // load the manifest for this directory (throw if it does not exist)
       const manifest = options.packageJson.read(nodePath.fullpath())
 
