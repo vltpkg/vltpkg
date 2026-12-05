@@ -13,17 +13,12 @@ import { Query } from '@vltpkg/query'
 import * as SecurityArchiveModule from '@vltpkg/security-archive'
 import { Spec } from '@vltpkg/spec'
 import { PathScurry } from 'path-scurry'
-import { auditQuery } from '@vltpkg/audit'
-// not exported: the alert types the audit reports
-import { alertKinds } from '../../audit/src/alerts.ts'
+import { alertKinds, auditQuery } from '../src/alerts.ts'
+import { auditFails } from '../src/result.ts'
 import type { DepID } from '@vltpkg/dep-id'
-import type { AuditResult, SeverityLevel } from '@vltpkg/audit'
+import type { SeverityLevel } from '../src/alerts.ts'
+import type { AuditResult } from '../src/result.ts'
 import type { Test } from 'tap'
-import type { LoadedConfig } from '../src/config/index.ts'
-
-t.teardown(() => {
-  process.exitCode = 0
-})
 
 const specOptions = {
   registry: 'https://registry.npmjs.org/',
@@ -45,9 +40,9 @@ const archive = {
   clear: () => {},
 }
 
-const Command = await t.mockImport<
-  typeof import('../src/commands/audit.ts')
->('../src/commands/audit.ts', {
+const { auditProject } = await t.mockImport<
+  typeof import('../src/pipeline.ts')
+>('../src/pipeline.ts', {
   '@vltpkg/graph': t.createMock(Graph, {
     actual: { load: () => graph },
   }),
@@ -107,27 +102,17 @@ const atEveryLevel = async (t: Test) => {
     exitCode: typeof process.exitCode
   }[] = []
   for (const level of levels) {
-    const values: Record<string, unknown> = {
-      view: 'json',
-      'audit-level': level,
-    }
-    process.exitCode = 0
-    const result = await Command.command({
-      options: {
-        projectRoot: dir,
-        packageJson: new PackageJson(),
-        scurry: new PathScurry(dir),
-        ...specOptions,
-        'default-registry-alias': 'npm',
-        signal: new AbortController().signal,
-      },
-      positionals: [],
-      values,
-      get: (key: string) => values[key],
-      explicit: values,
-    } as unknown as LoadedConfig)
-    runs.push({ result, exitCode: process.exitCode })
-    process.exitCode = 0
+    const result = await auditProject({
+      projectRoot: dir,
+      packageJson: new PackageJson(),
+      scurry: new PathScurry(dir),
+      ...specOptions,
+      'default-registry-alias': 'npm',
+      signal: new AbortController().signal,
+      auditLevel: level,
+      warn: () => {},
+    })
+    runs.push({ result, exitCode: auditFails(result) ? 1 : 0 })
   }
   const [first] = runs
   for (const { result } of runs) {

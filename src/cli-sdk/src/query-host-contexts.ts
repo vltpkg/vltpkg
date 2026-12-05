@@ -2,10 +2,13 @@ import { homedir } from 'node:os'
 import { parse, posix } from 'node:path'
 import { readProjectFolders } from '@vltpkg/project'
 import { reloadConfig } from './reload-config.ts'
-import { actual, createVirtualRoot } from '@vltpkg/graph'
+import {
+  actual,
+  createVirtualRoot,
+  isVltInstalled,
+} from '@vltpkg/graph'
 import { SecurityArchive } from '@vltpkg/security-archive'
 import { error } from '@vltpkg/error-cause'
-import { isVltInstalled } from './is-vlt-installed.ts'
 import type { PathBase, PathScurry } from 'path-scurry'
 import type { EdgeLike, NodeLike } from '@vltpkg/types'
 import type { LoadedConfig } from './config/index.ts'

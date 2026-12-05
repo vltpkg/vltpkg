@@ -1,6 +1,6 @@
 ---
 description: vlt audit command behaviour and non-obvious invariants
-globs: src/audit/src/**/*.ts,src/audit/test/**/*.ts,src/cli-sdk/src/commands/audit.ts,src/cli-sdk/src/audit-markdown.ts,src/cli-sdk/test/commands/audit.ts,src/cli-sdk/test/audit-markdown.ts,src/cli-sdk/test/audit-behaviour.ts,src/graph/src/dependency-paths.ts,src/query/src/alert-level.ts
+globs: src/audit/src/**/*.ts,src/audit/test/**/*.ts,src/cli-sdk/src/commands/audit.ts,src/cli-sdk/src/audit-markdown.ts,src/cli-sdk/test/commands/audit.ts,src/cli-sdk/test/audit-markdown.ts,src/graph/src/dependency-paths.ts,src/query/src/alert-level.ts
 alwaysApply: false
 ---
 # `vlt audit`
@@ -10,8 +10,9 @@ not check, and never hide a finding. Every rule below serves that.
 
 ## Pipeline
 
-`commands/audit.ts`: refuse a project vlt did not install
-(`assertVltInstalled`) → `actual.load` with every workspace (the
+`auditProject` (`src/audit/src/pipeline.ts`; `commands/audit.ts`
+calls it): refuse a project vlt did not install (`assertVltInstalled`
+from `@vltpkg/graph`) → `actual.load` with every workspace (the
 configured monorepo only has the selected ones, which would cut the
 graph at an unselected workspace) → select importers
 (`--workspace`/`--workspace-group`, like `vlt query`; the audited nodes
@@ -52,17 +53,20 @@ it is refused, named by a link from the audited nodes; a graph that fails to loa
 too) → `--target` query, if any, without security
 data (`conf.explicit` only, like `vlt update`; security selectors and a
 query that selects nothing are usage errors; `--scope` is ignored with
-a warning) → `SecurityArchive.start` for the audited nodes with
-`revalidate: 'blocking'` and `quiet` (the audit prints its own
-warnings) → one DSS query (`auditQuery`) → `findFixTargets` (packument
-+ feed lookups, only for the human/markdown views, within
-`fixLookupBudget`, one warning when any fails) →
-`buildAuditResult` → `auditFails` sets the exit code → views. Queries
-take `conf.options.signal`; warnings go through `warn`, which
-`--loglevel=silent` and `error` turn off. The classification,
-`findFixTargets`, `buildAuditResult`, `auditFails` and the human and
-JSON views are `@vltpkg/audit` (`src/audit`: `alerts.ts`, `findings.ts`,
-`result.ts`, `human-view.ts`, `safe-text.ts`).
+a warning) → `auditGraph`: `SecurityArchive.start` for the audited
+nodes with `revalidate: 'blocking'` and `quiet` (the audit prints its
+own warnings) → one DSS query (`auditQuery`) → `findFixTargets`
+(`fixLookup`: packument + feed lookups, only with `remediation`,
+which the command sets for the human/markdown views, within
+`fixLookupBudget`, one warning when any fails) → `buildAuditResult`
+→ `auditFails` sets the exit code → views. Queries take the `signal`
+option. Warnings go through the `warn` callback, which the command
+turns off at `--loglevel=silent` and `error`, and diagnostics through
+`verbose`: the library never writes to stderr. `commands/audit.ts`
+keeps the arguments, the exit code and the views (markdown:
+`audit-markdown.ts`); the rest is `@vltpkg/audit` (`src/audit`:
+`pipeline.ts`, `alerts.ts`, `findings.ts`, `result.ts`,
+`human-view.ts`, `safe-text.ts`, `stub-version.ts`).
 
 ## Rules
 
