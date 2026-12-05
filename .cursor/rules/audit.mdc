@@ -57,7 +57,7 @@ a warning) → `auditGraph`: `SecurityArchive.start` for the audited
 nodes with `revalidate: 'blocking'` and `quiet` (the audit prints its
 own warnings) → one DSS query (`auditQuery`) → `findFixTargets`
 (`fixLookup`: packument + feed lookups, only with `remediation`,
-which the command sets for the human/markdown views, within
+which the command sets for the human, markdown and inspect views, within
 `fixLookupBudget`, one warning when any fails) → `buildAuditResult`
 → `auditFails` sets the exit code → views. Queries take the `signal`
 option. Warnings go through the `warn` callback, which the command
