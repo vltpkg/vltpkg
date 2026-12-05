@@ -61,7 +61,10 @@
     "typecheck": "tsc --noEmit"
   },
   "tap": {
-    "extends": "../../tap-config.yaml"
+    "extends": "../../tap-config.yaml",
+    "serial": [
+      "test/lockfile-diff/scale.ts"
+    ]
   },
   "prettier": "../../.prettierrc.js",
   "module": "./src/index.ts",

@@ -379,8 +379,9 @@ const mirror = (v: unknown, key?: string): unknown =>
  * What the mirror is compared on. A pairing by name is one-way (the new
  * version inside the caret range of the old one), and so is a
  * consumer's range that the new version is `outside` of: each name
- * pairing is counted as a removal and an addition instead. What the
- * records of a version new on head say is told for head only.
+ * pairing is counted as a removal and an addition instead, also in
+ * what the edit it hangs under brings. What the records of a version
+ * new on head say is told for head only.
  */
 const symmetric = (result: LockfileDiff) => {
   const r = structuredClone(result)
@@ -395,6 +396,21 @@ const symmetric = (result: LockfileDiff) => {
       r.totals.changed -= named.length
       r.totals.added += named.length
       r.totals.removed += named.length
+      for (const { on, version, via } of p.versions ?? []) {
+        const end = named.some(x =>
+          on === 'base' ? x.from === version : x.to === version,
+        )
+        if (!end || !via?.edit) continue
+        for (const d of r.dependencies) {
+          const s = on === 'base' ? d.from : d.to
+          if (
+            d.name === via.name &&
+            s?.target?.version === via.version
+          ) {
+            d.brings[on === 'base' ? 'removed' : 'added']++
+          }
+        }
+      }
       p.replacements = p.replacements?.filter(
         x => x.pairedBy !== 'name',
       )
@@ -426,6 +442,30 @@ const canonical = (result: object) => {
     importers: (result as { importers: unknown }).importers,
   }
 }
+
+t.test('what the edits bring is no more than the totals', async t => {
+  for (const pair of PAIRS) {
+    const result = run(pair)
+    // entries with the same name and target bring the same
+    const sum = (side: 'from' | 'to', count: 'added' | 'removed') => {
+      const brings = new Map<string, number>()
+      for (const d of result.dependencies) {
+        const target = d[side]?.target
+        if (target)
+          brings.set(`${d.name} ${target.version}`, d.brings[count])
+      }
+      return [...brings.values()].reduce((a, b) => a + b, 0)
+    }
+    t.ok(
+      sum('to', 'added') <= result.totals.added,
+      `${pair[0]} ${pair[1]}`,
+    )
+    t.ok(
+      sum('from', 'removed') <= result.totals.removed,
+      `${pair[0]} ${pair[1]}`,
+    )
+  }
+})
 
 t.test('swapped sides give the mirror', async t => {
   for (const pair of PAIRS) {
