@@ -10,10 +10,11 @@ import { error } from '@vltpkg/error-cause'
 import { asError } from '@vltpkg/types'
 import { commandUsage } from '../config/usage.ts'
 import type { CommandFn, CommandUsage } from '../index.ts'
-import type { Views } from '../view.ts'
+import type { ViewOptions, Views } from '../view.ts'
 import type { ParsedConfig } from '../config/index.ts'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import assert from 'node:assert'
+import { styleText } from 'node:util'
 import { actual } from '@vltpkg/graph'
 import { Query } from '@vltpkg/query'
 import { createHostContextsMap } from '../query-host-contexts.ts'
@@ -278,20 +279,30 @@ export const usage: CommandUsage = () => {
 
 export const views = {
   json: result => result,
-  human: results => {
-    const item = (result: CommandResultSingle) => {
-      let output = `${result.name}: v${result.newVersion}`
-      if (result.committed) {
-        output += ` +commit`
-      }
-      if (result.tag) {
-        output += ` +tag`
-      }
-      return output
-    }
-    return Array.isArray(results) ?
-        results.map(item).join('\n')
-      : item(results)
+  human: (results, { colors }: ViewOptions = {}) => {
+    const style = (format: 'bold' | 'yellow', s: string) =>
+      colors ? styleText(format, s, { validateStream: false }) : s
+    const lines = (r: CommandResultSingle) => [
+      `🔖 ${style('bold', r.name)} ${r.oldVersion} → ${style('yellow', r.newVersion)}`,
+      ...(r.committed ?
+        [
+          `📝 Committed ${r.committed.map(f => relative(process.cwd(), f)).join(', ')}`,
+        ]
+      : []),
+      ...(r.tag ? [`🏷️ Tagged ${style('bold', r.tag)}`] : []),
+    ]
+    if (!Array.isArray(results)) return lines(results).join('\n')
+    if (results.length === 1) return results.flatMap(lines).join('\n')
+    return results
+      .flatMap((r, i) => {
+        const last = i === results.length - 1
+        const [first, ...rest] = lines(r)
+        return [
+          `${last ? '└─' : '├─'} ${first}`,
+          ...rest.map(line => `${last ? ' ' : '│'}    ${line}`),
+        ]
+      })
+      .join('\n')
   },
 } as const satisfies Views<CommandResult>
 
