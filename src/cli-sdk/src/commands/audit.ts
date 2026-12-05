@@ -1,13 +1,5 @@
 import { lstatSync, readdirSync, statSync } from 'node:fs'
 import { posix, resolve } from 'node:path'
-import { baseDepID, splitDepID } from '@vltpkg/dep-id'
-import { error } from '@vltpkg/error-cause'
-import { actual, getDependencies, GraphModifier } from '@vltpkg/graph'
-import { PackageInfoClient } from '@vltpkg/package-info'
-import { pickManifest } from '@vltpkg/pick-manifest'
-import { Query } from '@vltpkg/query'
-import { SecurityArchive } from '@vltpkg/security-archive'
-import { Monorepo } from '@vltpkg/workspaces'
 import {
   asAuditLevel,
   auditFails,
@@ -17,14 +9,23 @@ import {
   buildAuditResult,
   findFixTargets,
   formatAuditSummary,
-} from '../audit-helpers.ts'
+  safeText,
+} from '@vltpkg/audit'
+import { baseDepID, splitDepID } from '@vltpkg/dep-id'
+import { error } from '@vltpkg/error-cause'
+import { actual, getDependencies, GraphModifier } from '@vltpkg/graph'
+import { PackageInfoClient } from '@vltpkg/package-info'
+import { pickManifest } from '@vltpkg/pick-manifest'
+import { Query } from '@vltpkg/query'
+import { SecurityArchive } from '@vltpkg/security-archive'
+import { Monorepo } from '@vltpkg/workspaces'
 import { commandUsage } from '../config/usage.ts'
 import { auditMarkdown } from '../audit-markdown.ts'
 import { assertVltInstalled } from '../is-vlt-installed.ts'
 import { stderr } from '../output.ts'
-import { safeText } from '../safe-text.ts'
 import { createStubVersion } from '../stub-node.ts'
 import { isVerbose } from '../verbose-log.ts'
+import type { AuditResult, FixLookup } from '@vltpkg/audit'
 import type { DepID } from '@vltpkg/dep-id'
 import type { Edge, Graph, Node } from '@vltpkg/graph'
 import type { Packument } from '@vltpkg/types'
@@ -32,7 +33,6 @@ import type {
   PackageReportData,
   SecurityArchiveLike,
 } from '@vltpkg/security-archive'
-import type { AuditResult, FixLookup } from '../audit-helpers.ts'
 import type { LoadedConfig } from '../config/index.ts'
 import type { CommandFn, CommandUsage } from '../index.ts'
 import type { Views } from '../view.ts'

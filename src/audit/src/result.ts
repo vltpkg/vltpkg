@@ -1,4 +1,3 @@
-import { styleText as utilStyleText } from 'node:util'
 import { baseDepID, splitDepID } from '@vltpkg/dep-id'
 import {
   countDependencyPaths,
@@ -6,8 +5,22 @@ import {
   getDependents,
 } from '@vltpkg/graph'
 import { usesNpmRegistry } from '@vltpkg/security-archive'
-import { parse, parseRange } from '@vltpkg/semver'
-import { safeText, safeUrl } from './safe-text.ts'
+import { parseRange } from '@vltpkg/semver'
+import {
+  alertKind,
+  alertSeverity,
+  severityOrder,
+  severityRank,
+  statedSeverity,
+} from './alerts.ts'
+import {
+  isPackageName,
+  isRecord,
+  maxNameLength,
+  parseVersion,
+  toFinding,
+} from './findings.ts'
+import { safeText } from './safe-text.ts'
 import type { DepID } from '@vltpkg/dep-id'
 import type { Dependent, Node, SubgraphOptions } from '@vltpkg/graph'
 import type {
@@ -16,270 +29,17 @@ import type {
 } from '@vltpkg/security-archive'
 import type { Range, Version } from '@vltpkg/semver'
 import type { Spec } from '@vltpkg/spec'
-
-const styleText = (
-  format: Parameters<typeof utilStyleText>[0],
-  s: string,
-) => utilStyleText(format, s, { validateStream: false })
-
-/**
- * The DSS query `vlt audit` finds flagged packages with. It selects
- * every alert type in {@link alertKinds} at any level; which of a
- * matched package's alerts are reported is then decided per alert.
- */
-export const auditQuery =
-  ':malware, :vuln(<=low), :severity(<=low), :squat'
-
-export type SeverityLevel = 'critical' | 'high' | 'medium' | 'low'
-
-/** Severity levels, most severe first. */
-export const severityOrder: readonly SeverityLevel[] = [
-  'critical',
-  'high',
-  'medium',
-  'low',
-]
-
-// lower is more severe, as in the query engine's own scale
-const severityRank: Record<SeverityLevel, number> = {
-  critical: 0,
-  high: 1,
-  medium: 2,
-  low: 3,
-}
-
-/**
- * The `--audit-level` threshold: the lowest severity that makes the
- * command exit 1, or `none` to never fail on findings.
- */
-export type AuditLevel = SeverityLevel | 'none'
-
-/**
- * Map an `--audit-level` value onto an {@link AuditLevel}. npm spells
- * medium `moderate` and has an `info` level below `low`; the feed has no
- * informational grade, so `info` behaves as `low`.
- */
-export const asAuditLevel = (value: unknown): AuditLevel => {
-  switch (value) {
-    case 'none':
-    case 'critical':
-    case 'high':
-    case 'medium':
-      return value
-    case 'moderate':
-      return 'medium'
-    default:
-      return 'low'
-  }
-}
-
-/**
- * What a reported finding is. Every other alert type the feed sends is
- * out of scope for `vlt audit` (it stays reachable through `vlt query`
- * selectors) and never affects a package's severity.
- */
-export type FindingKind =
-  'malware' | 'vulnerability' | 'possible-vulnerability' | 'typosquat'
-
-/** The alert types `vlt audit` reports, by kind. */
-export const alertKinds: ReadonlyMap<string, FindingKind> = new Map([
-  ['malware', 'malware'],
-  ['gptMalware', 'malware'],
-  ['cve', 'vulnerability'],
-  ['mildCVE', 'vulnerability'],
-  ['mediumCVE', 'vulnerability'],
-  ['highCVE', 'vulnerability'],
-  ['criticalCVE', 'vulnerability'],
-  ['potentialVulnerability', 'possible-vulnerability'],
-  ['gptSecurity', 'possible-vulnerability'],
-  ['didYouMean', 'typosquat'],
-  ['gptDidYouMean', 'typosquat'],
-])
-
-const aiFlaggedTypes = new Set([
-  'gptMalware',
-  'gptSecurity',
-  'gptDidYouMean',
-])
+import type {
+  AuditLevel,
+  FindingKind,
+  SeverityLevel,
+} from './alerts.ts'
+import type { AuditFinding } from './findings.ts'
 
 const isAlert = (o: unknown): o is PackageAlert =>
   typeof o === 'object' &&
   o !== null &&
   typeof (o as { type?: unknown }).type === 'string'
-
-/**
- * The kind of finding an alert is reported as, or undefined when it is
- * not reported.
- *
- * Malware and vulnerabilities are always reported. The feed marks the
- * AI-flagged heuristics `action: "ignore"` when its own review found
- * nothing, so possible vulnerabilities and typosquats honour that
- * verdict; it never applies to the other two kinds.
- */
-export const alertKind = (
-  alert: PackageAlert,
-): FindingKind | undefined => {
-  const kind = alertKinds.get(alert.type)
-  if (kind === 'malware' || kind === 'vulnerability') return kind
-  return alert.action === 'ignore' ? undefined : kind
-}
-
-/**
- * The level the feed states for an alert, when it is one of the four.
- * The feed spells medium `middle`. Any other value, `CRITICAL` or
- * `moderate` included, is not trusted to mean a level.
- */
-const statedSeverity = (
-  alert: PackageAlert,
-): SeverityLevel | undefined => {
-  const severity: unknown = alert.severity
-  switch (severity) {
-    case 'low':
-      return 'low'
-    case 'middle':
-    case 'medium':
-      return 'medium'
-    case 'high':
-      return 'high'
-    case 'critical':
-      return 'critical'
-  }
-  return undefined
-}
-
-/** The level a type name implies, as `:severity()` reads it. */
-const typeImpliedLevel = new Map<string, SeverityLevel>([
-  ['criticalCVE', 'critical'],
-  ['highCVE', 'high'],
-  ['cve', 'high'],
-  ['mediumCVE', 'medium'],
-  ['potentialVulnerability', 'medium'],
-  ['mildCVE', 'low'],
-])
-
-/**
- * The severity of a reported alert. Malware is always critical. Any
- * other alert takes the level the feed states; when that is missing or
- * unrecognized, the level its type name implies, and critical when the
- * type implies none. An unexpected value must never lower a grade.
- */
-export const alertSeverity = (
-  alert: PackageAlert,
-  kind: FindingKind,
-): SeverityLevel =>
-  kind === 'malware' ? 'critical' : (
-    (statedSeverity(alert) ??
-    typeImpliedLevel.get(alert.type) ??
-    'critical')
-  )
-
-/**
- * One reported alert. Every field is derived from the feed answer and
- * checked: ids match their published formats, versions parse, text is
- * scrubbed for terminal output.
- */
-export type AuditFinding = {
-  kind: FindingKind
-  severity: SeverityLevel
-  /** the feed found this by AI analysis rather than a published report */
-  aiFlagged?: true
-  cve?: string
-  ghsa?: string
-  url?: string
-  title?: string
-  cvss?: number
-  cwes?: string[]
-  /** the affected version range, as the advisory states it */
-  affects?: string
-  /** the first version the advisory says is not affected */
-  patched?: string
-  /** listed in CISA's Known Exploited Vulnerabilities catalog */
-  exploited?: true
-  /** for typosquats, the package that was probably meant */
-  alternatePackage?: string
-}
-
-const cvePattern = /^CVE-\d{4}-\d{4,}$/
-const ghsaPattern = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/
-const cwePattern = /^CWE-\d+$/
-
-/** The longest package name the npm registry accepts. */
-const maxNameLength = 214
-
-/**
- * npm's package-name grammar, at most {@link maxNameLength} characters
- * long. Names end up in copy-pasteable commands.
- */
-const packageNamePattern =
-  /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/
-const isPackageName = (name: string): boolean =>
-  name.length <= maxNameLength && packageNamePattern.test(name)
-
-const isRecord = (o: unknown): o is Record<string, unknown> =>
-  typeof o === 'object' && o !== null
-
-const parseVersion = (value: unknown): Version | undefined =>
-  typeof value === 'string' ? parse(value) : undefined
-
-const toFinding = (
-  alert: PackageAlert,
-  kind: FindingKind,
-): AuditFinding => {
-  const finding: AuditFinding = {
-    kind,
-    severity: alertSeverity(alert, kind),
-  }
-  if (aiFlaggedTypes.has(alert.type)) finding.aiFlagged = true
-  const props: unknown = alert.props
-  if (!isRecord(props)) return finding
-
-  const { cveId, ghsaId } = props
-  if (typeof cveId === 'string' && cvePattern.test(cveId)) {
-    finding.cve = cveId
-  }
-  if (typeof ghsaId === 'string' && ghsaPattern.test(ghsaId)) {
-    finding.ghsa = ghsaId
-  }
-  const url = safeUrl(props.url)
-  if (url) finding.url = url
-  const title = safeText(props.title, 200)
-  if (title) finding.title = title
-  const score = isRecord(props.cvss) ? props.cvss.score : undefined
-  if (
-    typeof score === 'number' &&
-    Number.isFinite(score) &&
-    score > 0 &&
-    score <= 10
-  ) {
-    finding.cvss = score
-  }
-  const cwes = new Set<string>()
-  for (const cwe of Array.isArray(props.cwes) ? props.cwes : []) {
-    const id = isRecord(cwe) ? cwe.id : undefined
-    if (typeof id === 'string' && cwePattern.test(id)) cwes.add(id)
-  }
-  if (cwes.size > 0) finding.cwes = [...cwes]
-  if (typeof props.vulnerableVersionRange === 'string') {
-    const affects = safeText(props.vulnerableVersionRange, 200)
-    if (affects) finding.affects = affects
-  }
-  // the parsed version, never the feed's string: the parser tolerates
-  // surrounding whitespace and a `v` or `=` prefix
-  const patched = parseVersion(props.firstPatchedVersionIdentifier)
-  if (patched) finding.patched = String(patched)
-  if (Array.isArray(props.kevs) && props.kevs.length > 0) {
-    finding.exploited = true
-  }
-  const { alternatePackage } = props
-  if (
-    kind === 'typosquat' &&
-    typeof alternatePackage === 'string' &&
-    isPackageName(alternatePackage)
-  ) {
-    finding.alternatePackage = alternatePackage
-  }
-  return finding
-}
 
 /**
  * An advisory's affected range, one semver range per alternative, or
@@ -560,7 +320,7 @@ const allows = (range: string, version: Version): boolean => {
  * advisory's first patched version, outside every affected range, and
  * not deprecated. It is then looked up in the feed: when it has
  * vulnerabilities of its own the search goes on above them, at most
- * {@link maxFixRounds} candidates in all. A candidate with any other
+ * `maxFixRounds` candidates in all. A candidate with any other
  * finding, one the feed has no data for, or a lookup that fails ends
  * the search with no fix, so a recommended version is never one the
  * audit would flag.
@@ -794,7 +554,7 @@ export const findFixTargets = async ({
 }
 
 /** At most `max` items, then "and N more". */
-const capList = (items: string[], max: number): string[] =>
+export const capList = (items: string[], max: number): string[] =>
   items.length > max ?
     [...items.slice(0, max), `and ${items.length - max} more`]
   : items
@@ -1338,7 +1098,7 @@ export const auditFails = (result: AuditResult): boolean => {
 /**
  * The JSON view: the result without what only the human view shows
  * (remediation text, AI-flagged labels), with whether the audit is
- * {@link auditIncomplete} up front. Once released this shape is API,
+ * `auditIncomplete` up front. Once released this shape is API,
  * so it only carries what was agreed on.
  */
 export const auditJSON = (result: AuditResult) => {
@@ -1368,303 +1128,12 @@ export const auditJSON = (result: AuditResult) => {
   }
 }
 
-const severityFormat: Record<
-  SeverityLevel,
-  Parameters<typeof utilStyleText>[0]
-> = {
-  critical: 'redBright',
-  high: 'red',
-  medium: 'yellow',
-  low: 'dim',
-}
-
-const colorizeBySeverity = (
-  severity: SeverityLevel,
-  text: string,
-  colors?: boolean,
-): string =>
-  colors ? styleText(severityFormat[severity], text) : text
-
-const kindLabel: Record<FindingKind, string> = {
-  malware: 'malware',
-  vulnerability: 'vulnerability',
-  'possible-vulnerability': 'possible vulnerability',
-  typosquat: 'possible typosquat',
-}
-
-// what a package with findings of each kind is called in the counts
-const kindCountLabel: Record<FindingKind, string> = {
-  malware: 'malware',
-  vulnerability: 'vulnerable',
-  'possible-vulnerability': 'possibly vulnerable',
-  typosquat: 'typosquat',
-}
-
-// distinct from the severity palette: these label what was found, not
-// how bad it is
-const kindFormat: Record<
-  FindingKind,
-  Parameters<typeof utilStyleText>[0]
-> = {
-  malware: 'magenta',
-  vulnerability: 'cyan',
-  'possible-vulnerability': 'cyan',
-  typosquat: 'blue',
-}
-
-/**
- * `text` as a clickable OSC 8 terminal hyperlink to `url` when
- * `enabled`, else followed by the url. Every url here is built from an
- * id that matched its published format, or passed `safeUrl`.
- */
-const hyperlink = (
-  text: string,
-  url: string,
-  enabled?: boolean,
-): string =>
-  enabled ?
-    `\x1b]8;;${url}\x1b\\${styleText('underline', text)}\x1b]8;;\x1b\\`
-  : `${text} (${url})`
-
-const advisoriesUrl = 'https://github.com/advisories/'
-
-const findingRefs = (
-  finding: AuditFinding,
-  colors?: boolean,
-): string[] => {
-  const refs: string[] = []
-  if (finding.cve) {
-    refs.push(
-      hyperlink(
-        finding.cve,
-        `https://nvd.nist.gov/vuln/detail/${finding.cve}`,
-        colors,
-      ),
-    )
-  }
-  if (finding.ghsa) {
-    refs.push(
-      hyperlink(
-        finding.ghsa,
-        `https://github.com/advisories/${finding.ghsa}`,
-        colors,
-      ),
-    )
-  } else if (finding.url?.startsWith(advisoriesUrl)) {
-    // the feed's own link, only when it is an advisory page (after url
-    // normalization), labelled with the host it really goes to
-    refs.push(
-      hyperlink(new URL(finding.url).host, finding.url, colors),
-    )
-  }
-  if (finding.cvss) refs.push(`CVSS ${finding.cvss}`)
-  for (const cwe of finding.cwes ?? []) {
-    refs.push(
-      hyperlink(
-        cwe,
-        `https://cwe.mitre.org/data/definitions/${cwe.slice(4)}.html`,
-        colors,
-      ),
-    )
-  }
-  if (finding.exploited) {
-    refs.push(
-      colors ?
-        styleText(['red', 'bold'], 'actively exploited')
-      : 'actively exploited',
-    )
-  }
-  return refs
-}
-
-const findingDetails = (finding: AuditFinding): string[] => {
-  const lines: string[] = []
-  if (finding.title) lines.push(finding.title)
-  const versions: string[] = []
-  if (finding.affects) versions.push(`affects ${finding.affects}`)
-  if (finding.patched) versions.push(`patched in ${finding.patched}`)
-  if (versions.length > 0) lines.push(versions.join(' -- '))
-  if (finding.alternatePackage) {
-    lines.push(`did you mean ${finding.alternatePackage}?`)
-  }
-  return lines
-}
-
-/**
- * A header line per flagged package, most severe first, then its
- * findings, the remediation when there is one, and a route to it:
- *
- *     high  brace-expansion@1.1.11
- *             vulnerability: high  CVE-2025-5889  GHSA-v6h2-p8h4-qcjw
- *               brace-expansion Regular Expression Denial of Service
- *               affects < 1.1.12 -- patched in 1.1.12
- *             reachable: 1.1.12 is allowed by every dependent, `vlt update brace-expansion` installs 1.1.12
- *             via my-project > minimatch > brace-expansion
- */
-const formatAuditRows = (
-  result: AuditResult,
-  colors?: boolean,
-): string[] => {
-  const width = Math.max(
-    ...severityOrder
-      .filter(severity => result.summary[severity].length > 0)
-      .map(severity => severity.length),
-  )
-  const indent = ' '.repeat(width + 4)
-  const lines: string[] = []
-  for (const severity of severityOrder) {
-    for (const pkg of result.summary[severity]) {
-      if (lines.length > 0) lines.push('')
-      lines.push(
-        `${colorizeBySeverity(severity, severity.padEnd(width), colors)}  ${packageLabel(pkg)}`,
-      )
-      for (const finding of pkg.findings) {
-        const name = `${kindLabel[finding.kind]}${finding.aiFlagged ? ' (AI-flagged)' : ''}`
-        lines.push(
-          `${indent}${[`${name}: ${finding.severity}`, ...findingRefs(finding, colors)].join('  ')}`,
-        )
-        for (const line of findingDetails(finding)) {
-          lines.push(`${indent}  ${line}`)
-        }
-      }
-      for (const line of pkg.remediation ?? []) {
-        lines.push(`${indent}${line}`)
-      }
-      if (pkg.path) {
-        const more = pkg.pathCount - 1
-        const others =
-          pkg.pathCountTruncated ?
-            ` (and ${more > 0 ? `${more}+` : 'possibly'} more paths)`
-          : more > 0 ? ` (and ${plural(more, 'more path')})`
-          : ''
-        lines.push(`${indent}via ${pkg.path}${others}`)
-      }
-    }
-  }
-  return lines
-}
-
 /** `name@version`, and the alias names it is installed under */
 export const packageLabel = (pkg: AuditPackage): string =>
   `${pkg.name}@${pkg.version}${pkg.aliases ? ` (as ${pkg.aliases.join(', ')})` : ''}`
 
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`
-
-/** Packages with findings of each kind, in kind order. */
-const kindCountsLine = (
-  result: AuditResult,
-  colors?: boolean,
-): string => {
-  const counts = new Map<FindingKind, number>()
-  for (const severity of severityOrder) {
-    for (const pkg of result.summary[severity]) {
-      for (const kind of new Set(pkg.findings.map(f => f.kind))) {
-        counts.set(kind, (counts.get(kind) ?? 0) + 1)
-      }
-    }
-  }
-  return (Object.keys(kindLabel) as FindingKind[])
-    .filter(kind => counts.has(kind))
-    .map(kind => {
-      const text = `${counts.get(kind)} ${kindCountLabel[kind]}`
-      return colors ? styleText(kindFormat[kind], text) : text
-    })
-    .join(', ')
-}
-
-const listLines = (heading: string, items: string[]): string[] => [
-  heading,
-  ...capList(items, 10).map(item => `  ${item}`),
-]
-
-const incompleteLines = (result: AuditResult): string[] => [
-  ...(result.noData.length > 0 ?
-    listLines(
-      `audit incomplete: no security data for ${plural(result.noData.length, 'package')}:`,
-      result.noData,
-    )
-  : []),
-  ...(result.notAuditedRegistry ?
-    [
-      `audit incomplete: packages from ${result.notAuditedRegistry} are not audited; set \`registries.npm\` to it and run \`vlt install\` if it only mirrors the public npm registry, or run \`vlt update\` to install them again from the registry configured now`,
-    ]
-  : []),
-]
-
-/**
- * The human view. Findings first and the summary last, so the counts
- * are on screen when a long report ends; then what was audited and
- * what was not, always.
- */
-export const formatAuditSummary = (
-  result: AuditResult,
-  { colors }: { colors?: boolean } = {},
-): string => {
-  const lines: string[] = []
-  const incomplete = incompleteLines(result)
-  if (result.total > 0) {
-    // one push per row: a long report has more rows than a call can
-    // take as arguments
-    for (const row of formatAuditRows(result, colors)) lines.push(row)
-    lines.push('')
-    lines.push(
-      plural(result.total, 'package') + ' with security issues',
-    )
-    lines.push(kindCountsLine(result, colors))
-    lines.push(
-      severityOrder
-        .filter(severity => result.summary[severity].length > 0)
-        .map(severity =>
-          colorizeBySeverity(
-            severity,
-            `${result.summary[severity].length} ${severity}`,
-            colors,
-          ),
-        )
-        .join(', '),
-    )
-    const exploited = severityOrder
-      .flatMap(severity => result.summary[severity])
-      .filter(pkg => pkg.findings.some(f => f.exploited)).length
-    if (exploited > 0) {
-      const text = `${exploited} actively exploited`
-      lines.push(colors ? styleText(['red', 'bold'], text) : text)
-    }
-    lines.push(
-      `${plural(result.directCount, 'direct dependency', 'direct dependencies')}, ${result.indirectCount} transitive`,
-    )
-    lines.push('')
-  } else if (incomplete.length > 0) {
-    lines.push(...incomplete)
-  } else {
-    lines.push('0 packages with security issues')
-  }
-
-  lines.push(`${plural(result.scannedCount, 'package')} audited`)
-  if (result.workspaces) {
-    lines.push(
-      `only ${result.workspaces.length === 1 ? 'workspace' : 'workspaces'} ${capList(result.workspaces, 10).join(', ')} and what ${result.workspaces.length === 1 ? 'it depends' : 'they depend'} on`,
-    )
-  }
-  if (result.target) {
-    lines.push(`only packages selected by --target ${result.target}`)
-  }
-  if (incomplete.length > 0 && result.total > 0) {
-    lines.push(...incomplete)
-  }
-  if (result.notAudited.length > 0) {
-    lines.push(
-      ...listLines(
-        `${plural(result.notAudited.length, 'package')} not audited (not from the npm registry or \`registries.npm\`):`,
-        result.notAudited,
-      ),
-    )
-  }
-  if (result.bundled.length > 0) {
-    lines.push(
-      `bundled dependencies are not audited: ${capList(result.bundled, 10).join(', ')}`,
-    )
-  }
-  return lines.join('\n')
-}
+export const plural = (
+  count: number,
+  one: string,
+  many = `${one}s`,
+) => `${count} ${count === 1 ? one : many}`
