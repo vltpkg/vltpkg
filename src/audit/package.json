@@ -10,15 +10,24 @@
   "author": "vlt technology inc. <support@vlt.sh> (http://vlt.sh)",
   "dependencies": {
     "@vltpkg/dep-id": "workspace:*",
+    "@vltpkg/error-cause": "workspace:*",
     "@vltpkg/graph": "workspace:*",
+    "@vltpkg/package-info": "workspace:*",
+    "@vltpkg/pick-manifest": "workspace:*",
+    "@vltpkg/query": "workspace:*",
     "@vltpkg/security-archive": "workspace:*",
     "@vltpkg/semver": "workspace:*",
-    "@vltpkg/spec": "workspace:*"
+    "@vltpkg/spec": "workspace:*",
+    "@vltpkg/types": "workspace:*",
+    "@vltpkg/workspaces": "workspace:*"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",
     "@types/node": "catalog:",
+    "@vltpkg/package-json": "workspace:*",
+    "@vltpkg/vlt-json": "workspace:*",
     "eslint": "catalog:",
+    "path-scurry": "catalog:",
     "prettier": "catalog:",
     "tap": "catalog:",
     "typedoc": "catalog:",

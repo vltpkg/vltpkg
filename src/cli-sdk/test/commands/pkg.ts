@@ -1197,6 +1197,7 @@ t.test(
         ideal: {},
         asDependency: () => {},
         createVirtualRoot: () => {},
+        isVltInstalled: () => false,
         GraphModifier: {
           maybeLoad: () => undefined,
         },
@@ -1287,6 +1288,7 @@ t.test(
         ideal: {},
         asDependency: () => {},
         createVirtualRoot: () => {},
+        isVltInstalled: () => false,
         GraphModifier: {
           maybeLoad: () => undefined,
         },
@@ -1377,6 +1379,7 @@ t.test(
         ideal: {},
         asDependency: () => {},
         createVirtualRoot: () => {},
+        isVltInstalled: () => false,
         GraphModifier: {
           maybeLoad: () => undefined,
         },
@@ -1468,6 +1471,7 @@ t.test(
         ideal: {},
         asDependency: () => {},
         createVirtualRoot: () => {},
+        isVltInstalled: () => false,
         GraphModifier: {
           maybeLoad: () => undefined,
         },
@@ -1558,6 +1562,7 @@ t.test(
         ideal: {},
         asDependency: () => {},
         createVirtualRoot: () => {},
+        isVltInstalled: () => false,
         GraphModifier: {
           maybeLoad: () => undefined,
         },
@@ -1648,6 +1653,7 @@ t.test(
         ideal: {},
         asDependency: () => {},
         createVirtualRoot: () => {},
+        isVltInstalled: () => false,
         GraphModifier: {
           maybeLoad: () => undefined,
         },
@@ -1738,6 +1744,7 @@ t.test(
         ideal: {},
         asDependency: () => {},
         createVirtualRoot: () => {},
+        isVltInstalled: () => false,
         GraphModifier: {
           maybeLoad: () => undefined,
         },
@@ -1811,6 +1818,7 @@ t.test(
         ideal: {},
         asDependency: () => {},
         createVirtualRoot: () => {},
+        isVltInstalled: () => false,
         GraphModifier: {
           maybeLoad: () => undefined,
         },
@@ -1872,6 +1880,7 @@ t.test(
         ideal: {},
         asDependency: () => {},
         createVirtualRoot: () => {},
+        isVltInstalled: () => false,
         GraphModifier: {
           maybeLoad: () => undefined,
         },

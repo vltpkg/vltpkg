@@ -1,4 +1,4 @@
-import { getId, joinDepIDTuple, splitDepID } from '@vltpkg/dep-id'
+import { getId } from '@vltpkg/dep-id'
 import type { DepID } from '@vltpkg/dep-id'
 import type { Spec, SpecOptions } from '@vltpkg/spec'
 import type { NodeLike } from '@vltpkg/types'
@@ -44,20 +44,3 @@ export const createStubNode = (
   options: SpecOptions,
 ): NodeLike =>
   stubNode(getId(spec, { name, version }), name, version, options)
-
-/**
- * A stand-in for another version of a registry package in the graph:
- * the same registry, so the security archive treats it the same way.
- */
-export const createStubVersion = (
-  node: NodeLike & { name: string },
-  version: string,
-): NodeLike => {
-  const [, registry] = splitDepID(node.id)
-  return stubNode(
-    joinDepIDTuple(['registry', registry, `${node.name}@${version}`]),
-    node.name,
-    version,
-    node.options,
-  )
-}

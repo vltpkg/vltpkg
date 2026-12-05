@@ -3,7 +3,7 @@ import t from 'tap'
 import {
   assertVltInstalled,
   isVltInstalled,
-} from '../src/is-vlt-installed.ts'
+} from '../../src/actual/is-vlt-installed.ts'
 
 t.test('isVltInstalled', async t => {
   t.equal(
@@ -39,8 +39,8 @@ t.test('isVltInstalled', async t => {
 t.test('lstat errors other than ENOENT', async t => {
   const dir = t.testdir({ node_modules: { '.vlt': {} } })
   const { isVltInstalled, assertVltInstalled } = await t.mockImport<
-    typeof import('../src/is-vlt-installed.ts')
-  >('../src/is-vlt-installed.ts', {
+    typeof import('../../src/actual/is-vlt-installed.ts')
+  >('../../src/actual/is-vlt-installed.ts', {
     'node:fs': {
       lstatSync: (path: string) => {
         throw Object.assign(new Error('permission denied'), {

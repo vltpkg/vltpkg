@@ -1,11 +1,15 @@
-import { actual, Edge, GraphModifier } from '@vltpkg/graph'
+import {
+  actual,
+  assertVltInstalled,
+  Edge,
+  GraphModifier,
+} from '@vltpkg/graph'
 import { PackageInfoClient } from '@vltpkg/package-info'
 import { pickManifest } from '@vltpkg/pick-manifest'
 import { Query } from '@vltpkg/query'
 import { SecurityArchive } from '@vltpkg/security-archive'
 import { gt, parse, rsort, satisfies, stable } from '@vltpkg/semver'
 import { commandUsage } from '../config/usage.ts'
-import { assertVltInstalled } from '../is-vlt-installed.ts'
 import {
   MAX_DOC,
   MAX_INLINE,
