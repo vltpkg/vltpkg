@@ -11,6 +11,8 @@ export type State = {
   stack: Screen[]
   /** the List's row, over the rows of every section */
   cursor: number
+  /** the line of the cursor row's open fold it is on, from 1; 0 on the row */
+  member: number
   /** List rows whose fold is open */
   expanded: readonly number[]
   /** every fold open, as `--all` */
@@ -70,6 +72,7 @@ export type KeyInput = Partial<
 export const initialState: State = {
   stack: [{ name: 'list' }],
   cursor: 0,
+  member: 0,
   expanded: [],
   all: false,
 }
@@ -182,7 +185,16 @@ export const reduce = (
   if (state.exit !== undefined) return state
   const rows = doc.sections.flatMap(s => s.rows)
   const cursor = Math.min(state.cursor, Math.max(0, rows.length - 1))
-  const now = { ...state, cursor }
+  /** how many member lines a row shows */
+  const opened = (row: number) =>
+    state.all || state.expanded.includes(row) ?
+      (rows[row]?.members?.length ?? 0)
+    : 0
+  const now = {
+    ...state,
+    cursor,
+    member: Math.min(state.member, opened(cursor)),
+  }
   const { stack } = now
   const screen = stack[stack.length - 1]
   const show = (shown: Screen): State => ({
@@ -212,7 +224,7 @@ export const reduce = (
   }
 
   if (name === 'q') return { ...now, exit: 0 }
-  if (name === 'a') return { ...now, all: !now.all }
+  if (name === 'a') return { ...now, all: !now.all, member: 0 }
   if (name === '/')
     return push({ name: 'search', query: '', cursor: 0 })
   if (name === 'escape') {
@@ -238,7 +250,7 @@ export const reduce = (
       now.expanded.includes(cursor) ?
         now.expanded.filter(i => i !== cursor)
       : [...now.expanded, cursor]
-    return { ...now, expanded }
+    return { ...now, expanded, member: 0 }
   }
 
   if (!moves.has(name)) return now
@@ -256,8 +268,17 @@ export const reduce = (
       top: step(name, screen.top, last, height),
     })
   }
-  return {
-    ...now,
-    cursor: step(name, cursor, rows.length - 1, height),
-  }
+  // the cursor stops on each line of an open fold
+  const lines = rows.flatMap((_, row) =>
+    Array.from({ length: 1 + opened(row) }, (_, member) => ({
+      row,
+      member,
+    })),
+  )
+  const at = lines.findIndex(
+    l => l.row === cursor && l.member === now.member,
+  )
+  const { row = 0, member = 0 } =
+    lines[step(name, at, lines.length - 1, height)] ?? {}
+  return { ...now, cursor: row, member }
 }

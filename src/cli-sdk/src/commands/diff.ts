@@ -6,6 +6,7 @@ import { commandUsage } from '../config/usage.ts'
 import type { LoadedConfig } from '../config/index.ts'
 import type { CommandFn, CommandUsage } from '../index.ts'
 import { stdout } from '../output.ts'
+import { lazyView } from '../view.ts'
 import type { Views } from '../view.ts'
 import { escapeUntrusted, jsonUntrusted } from './diff/escape.ts'
 import { resolveSides, sideLabel } from './diff/sources.ts'
@@ -44,6 +45,12 @@ export const usage: CommandUsage = () =>
         description: `List what the text folds into a count or
                       leaves out. Only read from the command line.`,
       },
+      view: {
+        value: '[human | json | tui]',
+        description: `Output format. tui opens an interactive viewer
+                      when given on the command line on a terminal,
+                      and prints the text anywhere else.`,
+      },
     },
   })
 
@@ -59,7 +66,7 @@ export type DiffResult = {
  * The options given on the command line. The project's `vlt.json` is
  * part of the change under review: it does not gate or unfold a diff.
  */
-const commandLine = (conf: LoadedConfig) =>
+export const commandLine = (conf: LoadedConfig) =>
   conf.jack.parseRaw(process.argv).values
 
 export const views = {
@@ -75,9 +82,12 @@ export const views = {
       columns:
         process.stdout.isTTY ? process.stdout.columns : undefined,
     }),
+  tui: lazyView(
+    async () => (await import('./diff/viewer.ts')).viewer,
+  ),
 } as const satisfies Views<DiffResult>
 
-const viewNames = ['human', 'json', 'silent']
+const viewNames = ['human', 'json', 'silent', 'tui']
 
 export const command: CommandFn<DiffResult> = async conf => {
   const [sub, ...args] = conf.positionals
@@ -94,7 +104,7 @@ export const command: CommandFn<DiffResult> = async conf => {
   const view = conf.explicit.view ?? conf.values.view
   if (!viewNames.includes(view)) {
     throw error(
-      '`vlt diff lockfile` prints the human, json and silent views',
+      '`vlt diff lockfile` prints the human, json, silent and tui views',
       { code: 'EUSAGE', found: view, validOptions: viewNames },
     )
   }
