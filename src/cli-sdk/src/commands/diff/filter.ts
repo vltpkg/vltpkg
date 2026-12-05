@@ -3,6 +3,7 @@ import { parse } from '@vltpkg/dss-parser'
 import { error } from '@vltpkg/error-cause'
 import type { Graph, LockfileDiffTypes } from '@vltpkg/graph'
 import { Query } from '@vltpkg/query'
+import type { SecurityArchiveLike } from '@vltpkg/security-archive'
 import type { NodeLike } from '@vltpkg/types'
 import { escapeUntrusted as esc } from './escape.ts'
 
@@ -38,11 +39,6 @@ export const filterFlags = (
         `--${key} cannot use :scripts: it reads installed manifests, which a lockfile does not hold`,
       )
     }
-    if (Query.hasSecuritySelectors(value)) {
-      throw usage(
-        `--${key} cannot use security selectors: \`vlt diff lockfile\` does not look up advisories`,
-      )
-    }
     filter[key] = value
   }
   return filter.scope === undefined && filter.target === undefined ?
@@ -50,15 +46,23 @@ export const filterFlags = (
     : filter
 }
 
+/** whether a query of the filter reads advisories */
+export const needsAdvisories = (filter?: FilterFlags) =>
+  [filter?.scope, filter?.target].some(
+    q => q !== undefined && Query.hasSecuritySelectors(q),
+  )
+
 /**
  * Runs a filter on the graph of each side, so that what the diff
  * removes is matched on base. A scope selects its matches and
  * everything they depend on, with the importers among them; a target
- * selects its matches; both select what both do.
+ * selects its matches; both select what both do. A query that reads
+ * advisories reads them from `archive`.
  */
 export const selectSides = async (
   graphs: { base: Graph; head: Graph },
   { scope, target }: FilterFlags,
+  archive?: SecurityArchiveLike,
 ): Promise<{ selected: SelectedIDs; importers?: SelectedIDs }> => {
   const side = async (graph: Graph) => {
     const query = new Query({
@@ -66,7 +70,7 @@ export const selectSides = async (
       nodes: new Set<NodeLike>(graph.nodes.values()),
       edges: new Set(graph.edges),
       importers: new Set(graph.importers),
-      securityArchive: undefined,
+      securityArchive: archive,
     })
     const search = async (q: string) =>
       (

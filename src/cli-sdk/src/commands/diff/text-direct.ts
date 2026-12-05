@@ -1,16 +1,20 @@
 import type { LockfileDiff, LockfileDiffTypes } from '@vltpkg/graph'
 import { escapeUntrusted as esc } from './escape.ts'
 import {
+  advisoryGroups,
   cmp,
   FIELD_WORDS,
   NAMES,
   pathText,
   plural,
+  push,
   refText,
+  replacementsOf,
   short,
 } from './text.ts'
 import type { TextOptions, TextRow, TextSection } from './text.ts'
 
+type Advisories = LockfileDiffTypes.Advisories
 type ContentField = LockfileDiffTypes.ContentField
 type DependencyChange = LockfileDiffTypes.DependencyChange
 type Movement = LockfileDiffTypes.Movement
@@ -18,6 +22,7 @@ type PackageChange = LockfileDiffTypes.PackageChange
 type PackageRef = LockfileDiffTypes.PackageRef
 type SlotChange = LockfileDiffTypes.SlotChange
 type SlotSide = LockfileDiffTypes.SlotSide
+type UncheckedReason = LockfileDiffTypes.UncheckedReason
 
 const unique = (list: string[]) => [...new Set(list)].sort(cmp)
 
@@ -403,5 +408,80 @@ export const alsoSection = (
       }
     }
   }
+
+  if (diff.advisories) {
+    rows.push(advisoryRow(diff, diff.advisories, all))
+  }
   return { title: 'Also', rows }
+}
+
+const REASON_WORDS: Record<UncheckedReason, string> = {
+  'not-registry': 'not from a registry',
+  registry: 'not from the public npm registry',
+  malformed: 'with an invalid name or version',
+  timeout: 'timed out',
+  failed: 'failed',
+  unscanned: 'with no report yet',
+}
+
+/** the outcome of a lookup of advisories, whatever it was */
+const advisoryRow = (
+  diff: LockfileDiff,
+  {
+    status,
+    checked,
+    unchecked,
+    introduced,
+    fixed,
+    carried,
+  }: Advisories,
+  all: boolean,
+): TextRow => {
+  // nothing came back: the request is what is said
+  const lost =
+    !checked && (status === 'timeout' || status === 'failed') ?
+      status
+    : undefined
+  const byReason = new Map<UncheckedReason, string[]>()
+  for (const u of unchecked) {
+    if (u.reason !== lost) {
+      push(byReason, u.reason, `${pkgText(u)} (${u.side})`)
+    }
+  }
+  const notChecked = [...byReason].map(([reason, names]) => {
+    const list = unique(names)
+    return (
+      `${list.length} ${REASON_WORDS[reason]}` +
+      (all || list.length <= NAMES ?
+        `: ${list.join(', ')}`
+      : ' (--all lists them)')
+    )
+  })
+  const on = advisoryGroups(introduced).length
+  const text =
+    (lost ?
+      `advisories were not looked up: the request ${lost === 'timeout' ? 'timed out' : 'failed'} (${plural(unchecked.filter(u => u.reason === lost).length, 'package')} not checked)`
+    : [
+        `advisories: ${plural(checked, 'package')} checked`,
+        introduced.length ?
+          `${introduced.length} introduced on ${plural(on, 'package')}`
+        : '',
+        fixed.length ? `${fixed.length} fixed` : '',
+        carried ? `${carried} carried` : '',
+      ]
+        .filter(Boolean)
+        .join(', ')) +
+    (notChecked.length ?
+      `; not checked: ${notChecked.join('; ')}`
+    : '') +
+    (fixed.length && !all ? ' (--all lists what was fixed)' : '')
+  const sub = (all ? advisoryGroups(fixed) : []).map(
+    ({ ref, words }) => {
+      const to = replacementsOf(diff, ref.name).find(
+        r => r.from === ref.version,
+      )?.to
+      return `fixed: ${refText(ref)}${to === undefined ? '' : ` → ${short(to)}`} (${words})`
+    },
+  )
+  return { cells: [text], sub }
 }

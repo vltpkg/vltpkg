@@ -75,9 +75,10 @@ and changed (`No changes.` when the lockfiles are the same), and line
 only when it has rows:
 
 - **Check first**: what to read before approving a change: differences
-  no other section names, changed lockfile options, and a version that
+  no other section names, changed lockfile options, a version that
   stayed while its integrity, registry url, git commit, bins or
-  platform changed.
+  platform changed, and the [advisories](#advisories) a new version
+  brings in.
 - **Workspaces**: workspaces added, removed or moved, with their
   dependencies.
 - **Direct dependencies**: every edit to a workspace's own
@@ -88,7 +89,8 @@ only when it has rows:
   reach. Updates within the caret range of the old version are counted
   on one line.
 - **Also**: changes that leave the packages as they are, counted, such
-  as packages re-keyed to other instance ids.
+  as packages re-keyed to other instance ids, and the outcome of a
+  lookup of advisories.
 
 `--all` lists what the text folds into a count, the dependency changes
 of every package that moved, and the artifacts of every new version:
@@ -208,11 +210,53 @@ on (`matched`: `base`, `head` or `both`). `differs`, `totals` and
 `options` stay those of the whole lockfiles.
 
 These are usage errors: an empty query, a `--scope` that matches no
-package in either lockfile, `:scripts` (it reads installed manifests,
-which a lockfile does not hold), and the security selectors, such as
-`:malware` (the command does not look up advisories). A query with an
-unknown part, such as `:is(:prdo)`, is a query error, so a typo cannot
-pass a check by matching nothing.
+package in either lockfile, and `:scripts` (it reads installed
+manifests, which a lockfile does not hold). A query with an unknown
+part, such as `:is(:prdo)`, is a query error, so a typo cannot pass a
+check by matching nothing. A security selector, such as
+`--target=':cve'`, looks up the [advisories](#advisories) of both
+lockfiles first.
+
+## Advisories
+
+The command makes no network request unless asked. `--audit` looks up
+advisories for the packages the diff introduces and the versions they
+replace, in one request to the service behind the
+[security selectors](/client/security), which receives their names and
+versions. It waits up to 5 seconds.
+
+An advisory is an alert that
+`:is(:malware, :cve, :severity(critical), :severity(high), :severity(medium), :severity(low), :squat(critical), :obfuscated)`
+matches. A deprecated package or one with an install script is not
+flagged: use `--target=':deprecated'` for the first. The advisories of
+a new version are compared with those of the version it replaces, by
+CVE id, else advisory id, else alert type. Those it brings in print
+under `Check first`, one row per package with every identifier grouped
+by severity, such as
+`debug 4.3.7  2 advisories that 4.3.4 does not have: high <id>; low <id>`.
+A line under `Also` gives the outcome, such as
+`advisories: 4 packages checked, 2 introduced on 1 package, 1 fixed (--all lists what was fixed)`
+or
+`advisories were not looked up: the request timed out (4 packages not checked)`,
+and `--all` lists what was fixed.
+
+Only packages of the public npm registry are asked about. Which
+registry that is comes from your own configuration (built in, user
+config, environment and command line), never from the project's
+`vlt.json`, and the lockfile must resolve the package from it. Other
+packages are listed as not checked, with the reason.
+
+A security selector in `--scope` or `--target` looks up every package
+of both lockfiles, with the time limit of other security queries (30
+seconds, or `VLT_SECURITY_ARCHIVE_TIMEOUT`). When that lookup fails or
+times out, the command is an error: the filter cannot be applied
+without it.
+
+In the JSON, `advisories` has the `status` of the lookup (`complete`,
+`partial` when a package has no report yet, `timeout` or `failed`),
+the number of packages `checked`, the `unchecked` ones with their
+reason, and the `introduced` and `fixed` advisories and the number
+`carried`, which only `--audit` fills.
 
 ## Exit status
 
@@ -229,14 +273,16 @@ The lockfiles differ when anything in the two files differs, also a
 change that leaves every package as it is, such as a lockfile option.
 With `--scope` or `--target`, the status is 1 only when something kept
 matched on the head lockfile: a package the diff only removes is
-shown, and does not fail the check.
+shown, and does not fail the check. When advisories were looked up,
+the status is 2 if the lookup did not complete or a package had no
+report yet; a package that cannot be asked about does not change it.
 
-`--exit-code`, `--all`, `--scope` and `--target` count only when given
-on the command line. Set in `vlt.json`, under `command.diff` or as
-`VLT_*` environment variables, they do nothing: the project's
-`vlt.json` is part of the change under review and cannot narrow or
-turn off the check. `--view` and `--color` are read from the config as
-usual, so the lines below always pass `--view`.
+`--exit-code`, `--all`, `--audit`, `--scope` and `--target` count only
+when given on the command line. Set in `vlt.json`, under
+`command.diff` or as `VLT_*` environment variables, they do nothing:
+the project's `vlt.json` is part of the change under review and cannot
+narrow or turn off the check. `--view` and `--color` are read from the
+config as usual, so the lines below always pass `--view`.
 
 ## Use with git
 
@@ -292,6 +338,7 @@ the clone is shallow.
 | ----------------------------------- | ------------------------------------------------------------------------------------- |
 | `--exit-code`                       | Exit with 1 when the lockfiles differ, 0 when they are the same, and 2 on any failure |
 | `-a`, `--all`                       | List what the text folds into a count or leaves out                                   |
+| `--audit`                           | Look up advisories for the packages the diff introduces                               |
 | `-s`, `--scope=<query>`             | Only the packages the query matches and everything they depend on                     |
 | `-t`, `--target=<query>`            | Only the packages the query matches                                                   |
 | `--view=<human\|json\|silent\|tui>` | Output format; `tui` opens the interactive viewer                                     |
