@@ -566,5 +566,13 @@ const printCode = (
       }
       return { title: ['Config Error', err.message], fields }
     }
+
+    case 'EDIFF': {
+      const { found } = err.cause
+      if (found) {
+        fields.push(['Found', format(found)])
+      }
+      return { title: ['Diff Error', err.message], fields }
+    }
   }
 }

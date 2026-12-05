@@ -41,6 +41,24 @@ exports[`test/print-err.ts > TAP > snapshots > ECONFIG > no code > output 1`] = 
 Config Error: Invalid config keys
 `
 
+exports[`test/print-err.ts > TAP > snapshots > EDIFF > bare > markdown 1`] = `
+Diff Error: There is no file at ./old.json
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EDIFF > bare > output 1`] = `
+Diff Error: There is no file at ./old.json
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EDIFF > found > markdown 1`] = `
+Diff Error: Could not read the lockfile of ./old.json
+  Found: EACCES
+`
+
+exports[`test/print-err.ts > TAP > snapshots > EDIFF > found > output 1`] = `
+Diff Error: Could not read the lockfile of ./old.json
+  Found: EACCES
+`
+
 exports[`test/print-err.ts > TAP > snapshots > ENEEDAUTH > bare > markdown 1`] = `
 Authentication Error: Not logged in
 `

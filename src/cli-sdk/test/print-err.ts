@@ -324,6 +324,22 @@ t.test('snapshots', async t => {
     )
   })
 
+  t.test('EDIFF', async t => {
+    await testErr(
+      t,
+      'found',
+      error('Could not read the lockfile of ./old.json', {
+        code: 'EDIFF',
+        found: 'EACCES',
+      }),
+    )
+    await testErr(
+      t,
+      'bare',
+      error('There is no file at ./old.json', { code: 'EDIFF' }),
+    )
+  })
+
   t.test('ENEEDAUTH', async t => {
     await testErr(
       t,
