@@ -4724,6 +4724,75 @@ t.test(
 )
 
 t.test(
+  'a version seeded from package-lock.json is fetched',
+  async t => {
+    const mainManifest = { name: 'my-project', version: '1.0.0' }
+    const graph = new Graph({
+      projectRoot: t.testdirName,
+      ...configData,
+      mainManifest,
+    })
+    const newest: Record<string, string> = {
+      ms: '2.1.3',
+      debug: '3.2.7',
+    }
+    const calls: string[] = []
+    const packageInfo = {
+      async manifest(spec: Spec) {
+        calls.push(String(spec))
+        const { name, bareSpec } = spec.final
+        return {
+          name,
+          version:
+            /^\d+\.\d+\.\d+$/.test(bareSpec) ? bareSpec : (
+              newest[name]
+            ),
+        }
+      },
+    } as unknown as PackageInfoClient
+    graph.seedVersions = new Map([
+      ['ms@^2.0.0', '2.0.0'],
+      ['debug@^3.2.6', '4.0.0'],
+      ['foo@npm:ms@^2.0.0', '2.0.0'],
+    ])
+    const dep = (name: string, bareSpec: string) =>
+      asDependency({
+        spec: Spec.parse(name, bareSpec, configData),
+        type: 'prod',
+      })
+    await appendNodes(
+      packageInfo,
+      graph,
+      graph.mainImporter,
+      [
+        dep('ms', '^2.0.0'),
+        dep('debug', '^3.2.6'),
+        dep('foo', 'npm:ms@^2.0.0'),
+      ],
+      new PathScurry(t.testdirName),
+      configData,
+      new Set<DepID>(),
+    )
+    t.strictSame(
+      calls.sort(),
+      ['debug@^3.2.6', 'foo@npm:ms@^2.0.0', 'ms@2.0.0'],
+      'only the seeded version in range is fetched as locked',
+    )
+    const ms = graph.mainImporter.edgesOut.get('ms')
+    t.equal(ms?.to?.version, '2.0.0', 'placed at the seeded version')
+    t.equal(ms?.spec.bareSpec, '^2.0.0', 'the edge keeps its spec')
+    t.equal(
+      graph.mainImporter.edgesOut.get('debug')?.to?.version,
+      '3.2.7',
+    )
+    t.equal(
+      graph.mainImporter.edgesOut.get('foo')?.to?.version,
+      '2.1.3',
+    )
+  },
+)
+
+t.test(
   'optionalDependencies overrides dependencies for same name',
   async t => {
     // Reproduces the bug where packages like esbuild@0.18.20 and

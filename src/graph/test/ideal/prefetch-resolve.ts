@@ -262,6 +262,16 @@ t.test('prefetchResolve', async t => {
     t.doesNotThrow(end)
   })
 
+  t.test('skips a build seeded from package-lock.json', async t => {
+    const seen: [string, ResolveRequest][] = []
+    const graph = graphOf([
+      importer({ dependencies: { a: '^1.0.0' } }),
+    ])
+    graph.seedVersions = new Map([['a@^1.0.0', '1.0.0']])
+    prefetchResolve(graph, packageInfo(seen), options)
+    t.strictSame(seen, [])
+  })
+
   t.test('skips when there are no registry roots', async t => {
     const seen: [string, ResolveRequest][] = []
     const graph = graphOf([
