@@ -1,5 +1,9 @@
 import { error } from '@vltpkg/error-cause'
-import { lockfile, lockfileDiff } from '@vltpkg/graph'
+import {
+  lockfile,
+  lockfileDiff,
+  narrowLockfileDiff,
+} from '@vltpkg/graph'
 import type { Graph, LockfileDiff } from '@vltpkg/graph'
 import { isErrorWithCause } from '@vltpkg/types'
 import { commandUsage } from '../config/usage.ts'
@@ -9,6 +13,7 @@ import { stdout } from '../output.ts'
 import { lazyView } from '../view.ts'
 import type { Views } from '../view.ts'
 import { escapeUntrusted, jsonUntrusted } from './diff/escape.ts'
+import { filterFlags, selectSides } from './diff/filter.ts'
 import { resolveSides, sideLabel } from './diff/sources.ts'
 import type { Side } from './diff/sources.ts'
 import { lockfileDiffText } from './diff/text.ts'
@@ -38,12 +43,27 @@ export const usage: CommandUsage = () =>
     options: {
       'exit-code': {
         description: `Exit with 1 when the lockfiles differ, 0 when
-                      they are the same, and 2 on any failure. Only
-                      read from the command line.`,
+                      they are the same, and 2 on any failure. With
+                      \`--scope\` or \`--target\`, 1 only when an entry
+                      kept matched on the head lockfile. Only read
+                      from the command line.`,
       },
       all: {
         description: `List what the text folds into a count or
                       leaves out. Only read from the command line.`,
+      },
+      scope: {
+        value: '<query>',
+        description: `Only the packages the query matches and
+                      everything they depend on, with the workspaces
+                      among them. Only read from the command line.`,
+      },
+      target: {
+        value: '<query>',
+        description: `Only the packages the query matches, not what
+                      they depend on. Queries run on both lockfiles,
+                      so a package the diff removes matches on the
+                      base one. Only read from the command line.`,
       },
       view: {
         value: '[human | json | tui]',
@@ -64,7 +84,8 @@ export type DiffResult = {
 
 /**
  * The options given on the command line. The project's `vlt.json` is
- * part of the change under review: it does not gate or unfold a diff.
+ * part of the change under review: it does not narrow, gate or
+ * unfold a diff.
  */
 export const commandLine = (conf: LoadedConfig) =>
   conf.jack.parseRaw(process.argv).values
@@ -79,6 +100,7 @@ export const views = {
     lockfileDiffText(r.diff, {
       all: commandLine(conf).all === true,
       color: options.colors,
+      graphs: { base: r.base, head: r.head },
       columns:
         process.stdout.isTTY ? process.stdout.columns : undefined,
     }),
@@ -109,14 +131,7 @@ export const command: CommandFn<DiffResult> = async conf => {
     )
   }
   const flags = commandLine(conf)
-  for (const key of ['scope', 'target'] as const) {
-    if (flags[key] !== undefined) {
-      throw error(
-        '`vlt diff lockfile` does not take --scope or --target',
-        { code: 'EUSAGE', found: `--${key}` },
-      )
-    }
-  }
+  const filter = filterFlags(flags)
 
   const { projectRoot } = conf.options
   const sides = await resolveSides(args, {
@@ -125,15 +140,25 @@ export const command: CommandFn<DiffResult> = async conf => {
   })
   const base = load(sides.base, projectRoot)
   const head = load(sides.head, projectRoot)
-  const diff = lockfileDiff(base, head, {
+  const whole = lockfileDiff(base, head, {
     base: sides.base.info,
     head: sides.head.info,
   })
-  // `run()` set 2 for a failure before this
+  const graphs = { base: base.graph, head: head.graph }
+  const diff =
+    filter ?
+      narrowLockfileDiff(whole, graphs, {
+        ...filter,
+        ...(await selectSides(graphs, filter)),
+      })
+    : whole
+  // `run()` set 2 for a failure before this; under a filter, what the
+  // diff only removes does not fail
   if (flags['exit-code'] === true) {
-    process.exitCode = diff.differs ? 1 : 0
+    const fails = diff.filter ? diff.filter.head > 0 : diff.differs
+    process.exitCode = fails ? 1 : 0
   }
-  return { diff, base: base.graph, head: head.graph }
+  return { diff, ...graphs }
 }
 
 const load = (side: Side, projectRoot: string) => {

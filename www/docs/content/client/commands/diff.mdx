@@ -158,6 +158,62 @@ instance ids of each version are the dependency ids (DepIDs) that
 `vlt query` and `vlt ls` print in their JSON, so entries can be joined
 with them. `--view=silent` prints nothing. Other views are an error.
 
+## Filters
+
+`--scope` and `--target` take a [query](/client/selectors) and narrow
+what the command prints to the packages it selects. The query runs on
+each lockfile after the whole comparison, so a package the diff
+removes matches on the base lockfile and one it adds on the head
+lockfile.
+
+- `--target` keeps the packages that match. It does not keep what they
+  depend on: `--target='#yargs'` shows the change to `yargs`, not the
+  changes to its dependencies. Use `--scope` to see those.
+- `--scope` keeps the packages that match and everything they depend
+  on, at any depth, on each side, and names only the workspaces among
+  them.
+- Both together keep what is in both.
+
+```
+$ vlt diff lockfile HEAD~1 HEAD --target='#ms'
+vlt-lock.json  HEAD~1 (985cf29) → HEAD (02ade79)  (--target=#ms: 1 of 2 changed packages)
+filtered: changed 1 package  (unfiltered: changed 2 packages)
+2 → 2 lockfile entries, 1 workspace
+
+Transitive
+    ms 2.1.2 → 2.1.3  patch  via debug  root
+
+In full
+    ms  2.1.2 → 2.1.3 (patch)
+      2.1.2 was on base, reached by
+        root: debug@4.3.4 → 4.3.4 > ms@2.1.2 → 2.1.2
+      2.1.3 is on head, reached by
+        root: debug@4.3.7 → 4.3.7 > ms@^2.1.3 → 2.1.3
+      artifact of 2.1.3
+        from https://registry.vlt.io/upstream/npm/
+        format .tar.br
+        integrity sha512-HIi0+JymwtYoEoGiei07w61t95JkwRnzJs+Sgdjzz859UnhyrCpqMxNBxX7gqWkRQEVC7ZV3Cmh3hkUvzceh1A==
+```
+
+Line 1 names the filter and how many of the changed packages it kept.
+Line 2 says what was kept, followed by the sentence for the whole
+lockfiles, and line 3 counts the whole lockfiles. Changed lockfile
+options and differences no other section names always print. When five
+packages or fewer are kept, a last section, `In full`, prints each of
+them: how every workspace reaches it on each side, the changes to its
+dependencies, and where a new version comes from. The JSON has a
+`filter` object (`scope`, `target`, `kept`, `of`, `head` and the
+filtered `totals`), and each kept entry says which lockfile it matched
+on (`matched`: `base`, `head` or `both`). `differs`, `totals` and
+`options` stay those of the whole lockfiles.
+
+These are usage errors: an empty query, a `--scope` that matches no
+package in either lockfile, `:scripts` (it reads installed manifests,
+which a lockfile does not hold), and the security selectors, such as
+`:malware` (the command does not look up advisories). A query with an
+unknown part, such as `:is(:prdo)`, is a query error, so a typo cannot
+pass a check by matching nothing.
+
 ## Exit status
 
 Without `--exit-code`, the status is 0, or 1 on an error, as with
@@ -171,13 +227,16 @@ every vlt command. With `--exit-code`:
 
 The lockfiles differ when anything in the two files differs, also a
 change that leaves every package as it is, such as a lockfile option.
+With `--scope` or `--target`, the status is 1 only when something kept
+matched on the head lockfile: a package the diff only removes is
+shown, and does not fail the check.
 
-`--exit-code` and `--all` count only when given on the command line.
-Set in `vlt.json`, under `command.diff` or as `VLT_*` environment
-variables, they do nothing: the project's `vlt.json` is part of the
-change under review and cannot turn the check off. `--view` and
-`--color` are read from the config as usual, so the lines below always
-pass `--view`.
+`--exit-code`, `--all`, `--scope` and `--target` count only when given
+on the command line. Set in `vlt.json`, under `command.diff` or as
+`VLT_*` environment variables, they do nothing: the project's
+`vlt.json` is part of the change under review and cannot narrow or
+turn off the check. `--view` and `--color` are read from the config as
+usual, so the lines below always pass `--view`.
 
 ## Use with git
 
@@ -233,4 +292,6 @@ the clone is shallow.
 | ----------------------------------- | ------------------------------------------------------------------------------------- |
 | `--exit-code`                       | Exit with 1 when the lockfiles differ, 0 when they are the same, and 2 on any failure |
 | `-a`, `--all`                       | List what the text folds into a count or leaves out                                   |
+| `-s`, `--scope=<query>`             | Only the packages the query matches and everything they depend on                     |
+| `-t`, `--target=<query>`            | Only the packages the query matches                                                   |
 | `--view=<human\|json\|silent\|tui>` | Output format; `tui` opens the interactive viewer                                     |
