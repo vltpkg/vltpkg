@@ -181,7 +181,7 @@ t.test('no workspace inferred for the global project', async t => {
 
 t.test('print version', async t => {
   const { logs, notifications } = await run(t, { argv: ['-v'] })
-  t.matchOnly(logs[0], /^\d\.\d\.\d/)
+  t.matchOnly(logs[0], /^\d+\.\d+\.\d+/)
   t.strictSame(notifications, [])
 })
 
