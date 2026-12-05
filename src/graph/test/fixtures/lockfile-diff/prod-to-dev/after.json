@@ -1,0 +1,22 @@
+{
+  "lockfileVersion": 1,
+  "options": {},
+  "nodes": {
+    "~npm~ansi-styles@4.3.0": [6,"ansi-styles","sha512-Ks2iWE9HsTYJ1OOF+mZhIsvQgnE/c6qTmGCVEhbms+p3bcDqKA6QH8W7x29aO29LN6yRPhygKerYlvz5XwtsXg==","https://registry.vlt.io/upstream/npm/ansi-styles/-/ansi-styles-4.3.0.tar.br"],
+    "~npm~chalk@4.1.2": [6,"chalk","sha512-h93UASIeCWTn7ymEiL1nAjMwVLecDSwL7ggIiIo5DsSAr8nbkQ0Fm0UCbRHrvHNkUasH5M/GvTZRs3EsV/g0GQ==","https://registry.vlt.io/upstream/npm/chalk/-/chalk-4.1.2.tar.br"],
+    "~npm~color-convert@2.0.1": [6,"color-convert","sha512-/nokef5dU1vMpKeFv94pXGviGd4novlbT1wy/TYlo85CfaN7S0jVmOGBFc+JUThMuypFgCvrooI9KmAT/Twlbg==","https://registry.vlt.io/upstream/npm/color-convert/-/color-convert-2.0.1.tar.br"],
+    "~npm~color-name@1.1.4": [6,"color-name","sha512-Y6LSgt+QsxDyuX/5YQLy0ndNNiEve2EwIKTfXlCQmAJLEDoGrddsvXWW4P1d7qNjjUy0W50V4ChxtXQycRbGiw==","https://registry.vlt.io/upstream/npm/color-name/-/color-name-1.1.4.tar.br"],
+    "~npm~has-flag@4.0.0": [6,"has-flag","sha512-2p/OA7RRWnbeKkjezmH1SBbNyBJ/rmrykMJ2EDtw6cktv+wL7TWieMLCgCM5KNmlihPB6pvXIaH0RsgM5D14HQ==","https://registry.vlt.io/upstream/npm/has-flag/-/has-flag-4.0.0.tar.br"],
+    "~npm~minimist@1.2.8": [4,"minimist","sha512-BzFrjnfotYgXbBhOzSrrd/kxrCCVpSLIJ5KFEWVC+SCBIvf9hI2v+XFdAbNg72252RoPIb/5s8IuQNgDH1eYkA==","https://registry.vlt.io/upstream/npm/minimist/-/minimist-1.2.8.tar.br"],
+    "~npm~supports-color@7.2.0": [6,"supports-color","sha512-UKfuujLkJQSxsCZBIOcwK0g1k18//LjPVAy8YJRzcNKWK2H1Kjio7d1m6N6UUJZVuS7mrWHRTK7EVzinAeNJkg==","https://registry.vlt.io/upstream/npm/supports-color/-/supports-color-7.2.0.tar.br"]
+  },
+  "edges": {
+    "file~_d chalk": "dev 4.1.2 ~npm~chalk@4.1.2",
+    "file~_d minimist": "prod 1.2.8 ~npm~minimist@1.2.8",
+    "~npm~ansi-styles@4.3.0 color-convert": "prod ^2.0.1 ~npm~color-convert@2.0.1",
+    "~npm~chalk@4.1.2 ansi-styles": "prod ^4.1.0 ~npm~ansi-styles@4.3.0",
+    "~npm~chalk@4.1.2 supports-color": "prod ^7.1.0 ~npm~supports-color@7.2.0",
+    "~npm~color-convert@2.0.1 color-name": "prod ~1.1.4 ~npm~color-name@1.1.4",
+    "~npm~supports-color@7.2.0 has-flag": "prod ^4.0.0 ~npm~has-flag@4.0.0"
+  }
+}

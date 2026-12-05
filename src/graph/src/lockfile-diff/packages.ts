@@ -1,53 +1,119 @@
-import { diff, parse, satisfies } from '@vltpkg/semver'
+import { parse, satisfies } from '@vltpkg/semver'
 import type { Edge } from '../edge.ts'
 import type { Graph } from '../graph.ts'
 import { importerPath } from '../lockfile/load-standalone.ts'
+import {
+  LockfileNodeFlagDev,
+  LockfileNodeFlagOptional,
+} from '../lockfile/types.ts'
 import type { LockfileNode } from '../lockfile/types.ts'
 import type { Node } from '../node.ts'
 import { stable } from './complete.ts'
-import { compareContent, diffContent } from './content.ts'
+import {
+  compareContent,
+  diffContent,
+  formatOf,
+  KNOWN_FLAGS,
+  ordered,
+  tarball,
+} from './content.ts'
 import type { ComparedPair } from './content.ts'
-import { slotList, slotSpec } from './correspond.ts'
+import { slotList } from './correspond.ts'
 import type {
   Correspondence,
   NodePair,
   SlotDiff,
 } from './correspond.ts'
+import {
+  instanceSlots,
+  listedSlots,
+  movementOf,
+  slotSide,
+} from './dependencies.ts'
 import { byCodeUnit, identityOf, refOf } from './identity.ts'
 import type { Identity } from './identity.ts'
 import type {
+  Artifact,
   Consumer,
   ContentField,
+  Inconsistency,
+  InstanceDependencies,
+  InstanceSlots,
   LockfileSide,
-  Movement,
   PackageChange,
-  PackageKind,
   Replacement,
   SlotChange,
   SlotMove,
-  SlotSide,
   VersionEntry,
 } from './types.ts'
 
-/** what an instance with no counterpart is compared on: its artifact */
+/**
+ * Values interned in first-use order: `add()` gives each distinct key
+ * an index, and `finish()` puts the values in the code-unit order of
+ * their keys and maps each index `add()` gave to its final one (any
+ * other to -1).
+ */
+export type Table<T> = {
+  add: (value: T) => number
+  finish: () => { values: T[]; final: (index: number) => number }
+}
+
+export const table = <T>(keyOf: (value: T) => string): Table<T> => {
+  const index = new Map<string, number>()
+  const entries: { key: string; value: T }[] = []
+  return {
+    add: value => {
+      const key = keyOf(value)
+      let i = index.get(key)
+      if (i === undefined) {
+        index.set(key, (i = entries.length))
+        entries.push({ key, value })
+      }
+      return i
+    },
+    finish: () => {
+      const order = entries
+        .map((e, was) => ({ ...e, was }))
+        .sort((a, b) => byCodeUnit(a.key, b.key))
+      const final = new Map(order.map(({ was }, now) => [was, now]))
+      return {
+        values: order.map(e => e.value),
+        final: i => final.get(i) ?? -1,
+      }
+    },
+  }
+}
+
+type Units = Map<string, Map<string, Node[]>>
+
+/**
+ * what an instance with no counterpart is compared on: its artifact,
+ * location, type target and unknown flag bits
+ */
 const ARTIFACT = new Set<ContentField>([
   'name',
   'integrity',
   'origin',
   'format',
+  'flags',
   'resolved',
   'commit',
+  'location',
   'bins',
   'platform',
+  'typeTarget',
 ])
 
 /**
- * One entry per package that has a version on one side only, or whose
- * instances are under other ids, from the pairs of the slot walk: its
- * versions, the replacements among them, the moves between its
- * instances and the versions that were only re-keyed. Also returns the
- * content changes, those of instance pairs included, the importer sets
- * the moves point into, and the package totals.
+ * One entry per package that has a version on one side only, whose
+ * instances are under other ids, that a slot moved to or from, or
+ * whose instance on both sides changed its dependencies, from the
+ * pairs of the slot walk: its versions, the replacements among them,
+ * the moves and retargets between its instances, the versions that
+ * were only re-keyed and the dependency changes. Also returns the
+ * content changes, those of instance pairs included, the instances of
+ * a new version that disagree, and the package totals. Importer sets
+ * and registry urls are interned in `tables`.
  */
 export const packagesDiff = (
   base: LockfileSide,
@@ -55,10 +121,11 @@ export const packagesDiff = (
   corr: Correspondence,
   /** the importer paths that sets index into */
   importers: string[],
+  tables: { sets: Table<number[]>; origins: Table<string> },
 ) => {
   const known = new Map<string, Identity>()
   const unitsOf = (graph: Graph) => {
-    const units = new Map<string, Map<string, Node[]>>()
+    const units: Units = new Map()
     for (const node of graph.nodes.values()) {
       if (node.importer) continue
       const i = identityOf(node)
@@ -76,17 +143,48 @@ export const packagesDiff = (
   const baseUnits = unitsOf(base.graph)
   const headUnits = unitsOf(head.graph)
 
-  // pairs under other ids, and git ids locked to another commit
+  // pairs under other ids, git ids locked to another commit, and the
+  // slot changes of ids on both sides
   const pairs = new Map<string, NodePair[]>()
   const pins = new Map<string, [string, string][]>()
+  const same = new Map<string, InstanceDependencies[]>()
+  const continued = new Set<Node>()
   for (const p of corr.pairs) {
     const { base: x, head: y } = p
-    if (x.importer || !p.continues) continue
+    if (x.importer || p.kind === 'other') continue
     const { key, version } = identityOf(x)
+    if (x.id !== y.id) {
+      push(pairs, key, p)
+      if (p.continues) continued.add(x).add(y)
+      continue
+    }
     const to = identityOf(y).version
-    if (x.id !== y.id) push(pairs, key, p)
-    else if (to !== version) push(pins, key, [version, to])
+    if (to !== version) push(pins, key, [version, to])
+    if (p.slots.length) {
+      push(same, key, {
+        id: x.id,
+        version,
+        changes: p.slots.map(slotChange).sort(bySlot),
+      })
+    }
   }
+
+  /** the instances nothing was compared with, with their slots */
+  const listed = (
+    nodes: Node[],
+    every: Node[],
+    units: Units,
+    side?: 'base' | 'head',
+  ): InstanceSlots[] =>
+    listedSlots(
+      nodes.filter(n => !continued.has(n)),
+      n => (instancesOf(units, n)?.length ?? 0) > 1,
+    ).map(({ ids, slots }) => ({
+      ...(side ? { side } : undefined),
+      ...(ids.length === every.length ? undefined : { ids }),
+      slots,
+    }))
+  const inconsistencies: Inconsistency[] = []
 
   const compared: ComparedPair[] = []
   /** compares two instances, true when they differ */
@@ -102,7 +200,6 @@ export const packagesDiff = (
     if (changes.length) compared.push({ base: x, head: y, changes })
     return changes.length > 0
   }
-  const moveSets = new Map<SlotMove, string>()
   const packages: PackageChange[] = []
   let added = 0
   let removed = 0
@@ -128,6 +225,10 @@ export const packagesDiff = (
       if (!onlyBase.length && !onlyHead.length) continue
       const [x] = xs
       const [y] = ys
+      const instances = [
+        ...listed(onlyBase, xs, baseUnits, y && 'base'),
+        ...listed(onlyHead, ys, headUnits, x && 'head'),
+      ]
       versions.push({
         version,
         on:
@@ -136,7 +237,42 @@ export const packagesDiff = (
           : 'both',
         ...(x ? { base: xs.map(n => n.id) } : undefined),
         ...(y ? { head: ys.map(n => n.id) } : undefined),
+        ...(!y ? stored(base, xs)
+        : !x ? stored(head, ys)
+        : undefined),
+        ...(!x && y ?
+          { artifact: artifactOf(head, y, tables.origins) }
+        : undefined),
+        ...(instances.length ? { instances } : undefined),
       })
+      // the instances of a new version that say another thing than
+      // the first one, whose values `artifact` holds
+      if (!x && y) {
+        for (const z of ys.slice(1)) {
+          for (const c of compareContent(
+            y,
+            tupleOf(head, y),
+            z,
+            tupleOf(head, z),
+          )) {
+            if (
+              c.storedOnly ||
+              c.field === 'dev' ||
+              c.field === 'optional'
+            ) {
+              continue
+            }
+            inconsistencies.push({
+              side: 'head',
+              kind: 'artifact',
+              id: z.id,
+              package: refOf(z),
+              field: c.field,
+              ...(c.to === undefined ? undefined : { found: c.to }),
+            })
+          }
+        }
+      }
       if (x && y) {
         both.set(version, {
           base: onlyBase,
@@ -162,7 +298,7 @@ export const packagesDiff = (
     }
     const mine = pairs.get(key) ?? []
     for (const p of mine) {
-      if (p.kind === 'version') {
+      if (p.kind === 'version' && p.continues) {
         weigh(
           identityOf(p.base).version,
           identityOf(p.head).version,
@@ -209,19 +345,22 @@ export const packagesDiff = (
     removed += out.size
     replaced += replacements.length
 
-    // moves: the pairs under other ids that continue
+    // moves: the pairs under other ids that continue; retargets: those
+    // that do not
     const entry = (version: string) =>
       versions.find(v => v.version === version)
     const moves: SlotMove[] = []
-    const continued = new Set<Node>()
+    const retargets: SlotMove[] = []
     const differs = new Set<string>()
     for (const p of mine) {
       const { base: x, head: y } = p
       const from = identityOf(x).version
       const to = identityOf(y).version
-      const dependencies = p.slots.map(slotChange).sort(bySlot)
-      if (p.kind === 'instance') {
-        continued.add(x).add(y)
+      const dependencies = (
+        p.continues ? p.slots.map(slotChange)
+        : p.kind === 'instance' ? instanceSlots(x, y)
+        : []).sort(bySlot)
+      if (p.kind === 'instance' && p.continues) {
         if (compare(x, y) || dependencies.length) differs.add(from)
         // the version entry says it: one instance left, one came
         const ends = both.get(from)
@@ -271,8 +410,9 @@ export const packagesDiff = (
         ) ?
           undefined
         : { movement: movementOf(kind, from, to) }),
-        // its index into the sorted sets, set below
-        ...(rows.size ? { importers: 0 } : undefined),
+        ...(rows.size ?
+          { importers: tables.sets.add([...rows]) }
+        : undefined),
         ...(consumers.size ?
           {
             consumers: [...consumers]
@@ -287,8 +427,7 @@ export const packagesDiff = (
         : undefined),
         ...(dependencies.length ? { dependencies } : undefined),
       }
-      if (rows.size) moveSets.set(move, setKey([...rows]))
-      moves.push(move)
+      ;(p.continues ? moves : retargets).push(move)
     }
 
     // an instance nothing continued is compared with the first
@@ -318,7 +457,17 @@ export const packagesDiff = (
       }
     }
 
-    if (!versions.length && !replacements.length) continue
+    const dependencies = same
+      .get(key)
+      ?.sort((a, b) => byCodeUnit(a.id, b.id))
+    if (
+      !versions.length &&
+      !replacements.length &&
+      !retargets.length &&
+      !dependencies
+    ) {
+      continue
+    }
     const label =
       kind === 'registry' ? undefined : (
         (labelOf(head, hv) ?? labelOf(base, bv))
@@ -330,7 +479,11 @@ export const packagesDiff = (
       ...(versions.length ? { versions } : undefined),
       ...(replacements.length ? { replacements } : undefined),
       ...(moves.length ? { moves: moves.sort(byMove) } : undefined),
+      ...(retargets.length ?
+        { retargets: retargets.sort(byMove) }
+      : undefined),
       ...(rekeyed.length ? { rekeyed } : undefined),
+      ...(dependencies ? { dependencies } : undefined),
     })
   }
   packages.sort(
@@ -338,9 +491,6 @@ export const packagesDiff = (
       byCodeUnit(a.kind ?? '', b.kind ?? '') ||
       byCodeUnit(a.name, b.name),
   )
-
-  const keys = [...new Set(moveSets.values())].sort(byCodeUnit)
-  for (const [move, k] of moveSets) move.importers = keys.indexOf(k)
 
   // a version on both sides whose content changed counts as changed
   const content = diffContent(base, head, compared)
@@ -362,8 +512,92 @@ export const packagesDiff = (
   return {
     packages,
     content,
-    sets: keys.map(k => k.split(',').map(Number)),
+    inconsistencies,
     totals: { added, removed, changed: replaced + changed.size },
+  }
+}
+
+const instancesOf = (units: Units, node: Node) => {
+  const { key, version } = identityOf(node)
+  return units.get(key)?.get(version)
+}
+
+const DEV_OR_OPTIONAL = LockfileNodeFlagDev | LockfileNodeFlagOptional
+
+/**
+ * The dev and optional flags the instances of a version store, and the
+ * names of the bins they declare.
+ */
+const stored = (side: LockfileSide, nodes: Node[]) => {
+  const flagged = (bit: number) => {
+    const ids = nodes
+      .filter(n => {
+        const flags: unknown = tupleOf(side, n)[0]
+        return (Number(flags) | 0) & bit
+      })
+      .map(n => n.id)
+    return (
+      !ids.length ? undefined
+      : ids.length === nodes.length ? (true as const)
+      : ids
+    )
+  }
+  const dev = flagged(LockfileNodeFlagDev)
+  const optional = flagged(LockfileNodeFlagOptional)
+  const bins = [
+    ...new Set(
+      nodes.flatMap(n => Object.keys(tupleOf(side, n)[8] ?? {})),
+    ),
+  ].sort(byCodeUnit)
+  return {
+    ...(dev ? { dev } : undefined),
+    ...(optional ? { optional } : undefined),
+    ...(bins.length ? { bins } : undefined),
+  }
+}
+
+/**
+ * What the record of a node says: for a registry package, its registry
+ * url, interned in `origins`, its format, and its url only when it is
+ * not where that registry serves the version.
+ */
+const artifactOf = (
+  side: LockfileSide,
+  node: Node,
+  origins: Table<string>,
+): Artifact => {
+  const t = tupleOf(side, node)
+  const flags: unknown = t[0]
+  const bits = Number(flags) | 0
+  const { kind, name, version } = identityOf(node)
+  // the url the record stores, else the one it loads from
+  const url = typeof t[3] === 'string' ? t[3] : node.resolved
+  let registry: Artifact | undefined
+  let usual = false
+  if (kind === 'registry' && url) {
+    const { origin, file, format } = tarball(url, name)
+    const own = `/-/${name.slice(name.lastIndexOf('/') + 1)}-${version}`
+    usual =
+      format === formatOf(bits) &&
+      [name, name.replace('/', '%2f'), name.replace('/', '%2F')].some(
+        n => file === n + own,
+      )
+    registry = { origin: origins.add(origin), format: formatOf(bits) }
+  }
+  return {
+    ...registry,
+    ...(typeof t[2] === 'string' ? { integrity: t[2] } : undefined),
+    ...(url && !usual ? { resolved: url } : undefined),
+    ...(t[8] ? { bins: ordered(t[8]) } : undefined),
+    ...(t[7] ? { platform: ordered(t[7]) } : undefined),
+    ...(t[4] == null ? undefined : { location: t[4] }),
+    ...(t[10] == null ? undefined : { typeTarget: t[10] }),
+    ...((
+      flags != null &&
+      flags !== (bits & (registry ? KNOWN_FLAGS : DEV_OR_OPTIONAL))
+    ) ?
+      { flags }
+    : undefined),
   }
 }
 
@@ -384,7 +618,7 @@ const one = (set: Set<string>) =>
   set.size === 1 ? [...set][0] : undefined
 
 /** a set of importer rows as a key whose code-unit order is theirs */
-const setKey = (rows: number[]) =>
+export const setKey = (rows: number[]) =>
   rows
     .sort((a, b) => a - b)
     .map(r => String(r).padStart(9, '0'))
@@ -408,28 +642,6 @@ const labelOf = (side: LockfileSide, versions: Map<string, Node[]>) =>
     .map(n => tupleOf(side, n)[1])
     .filter(n => typeof n === 'string')
     .sort(byCodeUnit)[0]
-
-/** direction and size of a move between two registry versions */
-const movementOf = (
-  kind: PackageKind,
-  from: string,
-  to: string,
-): Movement => {
-  const a = kind === 'registry' ? parse(from) : undefined
-  const b = parse(to)
-  const releaseType = a && b && diff(a, b)
-  if (!a || !b || !releaseType) return { direction: 'other' }
-  const up = a.compare(b) < 0
-  return {
-    direction: up ? 'up' : 'down',
-    releaseType,
-    withinCaret: satisfies(
-      up ? to : from,
-      `^${up ? from : to}`,
-      true,
-    ),
-  }
-}
 
 /** semver order where both are versions, else code-unit order */
 const byVersion = (a: string, b: string) => {
@@ -457,14 +669,6 @@ const slotChange = ({ name, base, head }: SlotDiff): SlotChange => {
     ...(head ? { to: slotSide(head, bare) } : undefined),
   }
 }
-
-const slotSide = (edge: Edge, bare: boolean): SlotSide => ({
-  type: edge.type,
-  spec: slotSpec(edge),
-  ...(bare ? undefined
-  : edge.to ? { target: refOf(edge.to) }
-  : { unresolved: true }),
-})
 
 const bySlot = (a: SlotChange, b: SlotChange) =>
   byCodeUnit(a.name, b.name)

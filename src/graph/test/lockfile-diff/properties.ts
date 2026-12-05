@@ -12,6 +12,7 @@ import { lockfileDiff } from '../../src/lockfile-diff/index.ts'
 import { redactResult } from '../../src/lockfile-diff/redact.ts'
 import type {
   LockfileDiff,
+  LockfileSide,
   Unclassified,
 } from '../../src/lockfile-diff/types.ts'
 import {
@@ -76,6 +77,10 @@ const PAIRS: [string | null, string | null][] = [
     'peer-set-rekey-workspaces',
     'vltpkg-f9956d13',
     'vltpkg-v1.0.1-v1.9.0',
+    'vltpkg-7b624ae1d',
+    'prod-to-dev',
+    'spec-range-only',
+    'bin-map-changes',
   ].map((dir): [string, string] => [
     `${dir}/before.json`,
     `${dir}/after.json`,
@@ -93,6 +98,10 @@ const PAIRS: [string | null, string | null][] = [
     ['peer-variants-regrouped', 'before', 'after'],
     ['peer-variants-regrouped', 'after', 'regrouped'],
     ['peer-variants-regrouped', 'regrouped', 'merged'],
+    ['optional-platform-packages', 'before', 'esbuild-added'],
+    ['optional-platform-packages', 'esbuild-added', 'esbuild-bumped'],
+    // removing esbuild gives back the lockfile it was added to
+    ['optional-platform-packages', 'esbuild-bumped', 'before'],
   ].map(([dir, a, b]): [string, string] => [
     `${dir}/${a}.json`,
     `${dir}/${b}.json`,
@@ -106,25 +115,20 @@ const read = (path: string | null): LockfileData =>
     ) as LockfileData)
   : { lockfileVersion: 1, options: {}, nodes: {}, edges: {} }
 
+const side = (data: LockfileData): LockfileSide => ({
+  data,
+  graph: loadStandalone(data, { projectRoot: fixtures }),
+})
+
 const run = (
   [a, b]: [string | null, string | null],
-  base = read(a),
-  head = read(b),
+  base = side(read(a)),
+  head = side(read(b)),
 ) =>
-  lockfileDiff(
-    {
-      data: base,
-      graph: loadStandalone(base, { projectRoot: fixtures }),
-    },
-    {
-      data: head,
-      graph: loadStandalone(head, { projectRoot: fixtures }),
-    },
-    {
-      base: { kind: 'file', arg: a ?? '', absent: !a },
-      head: { kind: 'file', arg: b ?? '', absent: !b },
-    },
-  )
+  lockfileDiff(base, head, {
+    base: { kind: 'file', arg: a ?? '', absent: !a },
+    head: { kind: 'file', arg: b ?? '', absent: !b },
+  })
 
 const byJSON = (a: unknown, b: unknown) => {
   const x = JSON.stringify(a)
@@ -204,6 +208,12 @@ t.test('differs is whether the files differ', async t => {
   }
 })
 
+t.test('every difference is named by an entry', async t => {
+  for (const pair of PAIRS) {
+    t.strictSame(run(pair).unclassified, [], `${pair[0]} ${pair[1]}`)
+  }
+})
+
 t.test('every differing record is listed', async t => {
   for (const pair of PAIRS) {
     const [a, b] = pair
@@ -259,8 +269,8 @@ t.test('key order does not change the result', async t => {
         JSON.stringify(
           run(
             pair,
-            shuffleKeys(read(a), seed),
-            shuffleKeys(read(b), seed + 100),
+            side(shuffleKeys(read(a), seed)),
+            side(shuffleKeys(read(b), seed + 100)),
           ),
         ),
         json,
@@ -340,7 +350,7 @@ const swapped = new Map([
 ])
 
 /** the values that name a side or a direction */
-const SWAPPED_VALUES = new Set(['change', 'on', 'direction'])
+const SWAPPED_VALUES = new Set(['change', 'on', 'direction', 'side'])
 
 /**
  * base and head swapped everywhere, and what came and went; a
@@ -369,11 +379,17 @@ const mirror = (v: unknown, key?: string): unknown =>
  * What the mirror is compared on. A pairing by name is one-way (the new
  * version inside the caret range of the old one), and so is a
  * consumer's range that the new version is `outside` of: each name
- * pairing is counted as a removal and an addition instead.
+ * pairing is counted as a removal and an addition instead. What the
+ * records of a version new on head say is told for head only.
  */
 const symmetric = (result: LockfileDiff) => {
   const r = structuredClone(result)
+  r.origins = []
+  r.inconsistencies = r.inconsistencies.filter(
+    i => i.kind !== 'artifact',
+  )
   for (const p of r.packages) {
+    for (const v of p.versions ?? []) delete v.artifact
     const named = p.replacements?.filter(x => x.pairedBy === 'name')
     if (named?.length) {
       r.totals.changed -= named.length
@@ -481,3 +497,195 @@ t.test(
     }
   },
 )
+
+/** the 21 kinds of single edit to a lockfile */
+const EDITS = [
+  'integrity',
+  'resolved',
+  'flag dev',
+  'flag optional',
+  'flag format',
+  'flag unknown',
+  'platform',
+  'bins',
+  'typeTarget',
+  'location',
+  'edge type',
+  'edge spec',
+  'edge target',
+  'edge add',
+  'edge drop',
+  'node add',
+  'node drop',
+  'option add',
+  'option change',
+  'importer add',
+  'importer drop',
+] as const
+
+const FLAG_BITS = {
+  'flag optional': 1,
+  'flag dev': 2,
+  'flag format': 4,
+  'flag unknown': 8,
+} as const
+
+const isImporterID = (id: string) =>
+  id.startsWith('file~') || id.startsWith('workspace~')
+
+/**
+ * Applies one edit of a kind to a lockfile, in place, at a record that
+ * `pick` chooses. Returns the marker string it wrote, if any, or
+ * `false` when the lockfile has nothing to apply it to.
+ */
+const applyEdit = (
+  data: LockfileData,
+  kind: (typeof EDITS)[number],
+  marker: string,
+  pick: <T>(list: T[]) => T,
+): string | undefined | false => {
+  const nodes = data.nodes as Record<string, unknown[]>
+  const edges = data.edges as Record<string, string>
+  const options = data.options as Record<string, unknown>
+  const keys = Object.keys(edges)
+  const sources = new Set(keys.map(k => k.slice(0, k.indexOf(' '))))
+  const ids = Object.keys(nodes).filter(id => !isImporterID(id))
+  if (!ids.length || !keys.length) return false
+  const record = nodes[pick(ids)]!
+  switch (kind) {
+    case 'edge type':
+    case 'edge spec':
+    case 'edge target': {
+      const key = pick(keys)
+      const [type, ...rest] = edges[key]!.split(' ')
+      const to = rest.pop()!
+      edges[key] =
+        kind === 'edge type' ?
+          `${type === 'prod' ? 'dev' : 'prod'} ${rest.join(' ')} ${to}`
+        : kind === 'edge spec' ? `${type} ^9.9.9-${marker} ${to}`
+        : `${type} ${rest.join(' ')} ${pick(ids.filter(id => id !== to))}`
+      return kind === 'edge spec' ? marker : undefined
+    }
+    case 'edge add': {
+      const from = pick([
+        ...ids,
+        ...[...sources].filter(isImporterID),
+      ])
+      edges[`${from} ${marker}`] = `prod ^1.0.0 ${pick(ids)}`
+      return marker
+    }
+    case 'edge drop':
+      delete edges[pick(keys)]
+      return undefined
+    case 'node add':
+      nodes[`~npm~${marker}@1.0.0`] = [
+        0,
+        marker,
+        `sha512-${marker}==`,
+      ]
+      edges[`${pick(ids)} ${marker}`] =
+        `prod ^1.0.0 ~npm~${marker}@1.0.0`
+      return marker
+    case 'node drop': {
+      // a package nothing hangs under, so the lockfile still loads
+      const leaves = ids.filter(id => !sources.has(id))
+      if (!leaves.length) return false
+      delete nodes[pick(leaves)]
+      return undefined
+    }
+    case 'option add':
+      options.registries = {
+        ...(options.registries as object),
+        [marker]: `https://${marker}.example/`,
+      }
+      return marker
+    case 'option change':
+      options.registry = `https://${marker}.example/`
+      return marker
+    case 'importer add':
+      edges[`workspace~packages+${marker} dep`] =
+        `prod ^1.0.0 ${pick(ids)}`
+      return marker
+    case 'importer drop': {
+      // one that nothing depends on: no other record names it
+      const free = [...sources].filter(
+        id =>
+          id.startsWith('workspace~') &&
+          !Object.values(edges).some(v => v.endsWith(` ${id}`)),
+      )
+      if (!free.length) return false
+      const id = pick(free)
+      for (const k of keys)
+        if (k.startsWith(`${id} `)) delete edges[k]
+      return undefined
+    }
+    case 'flag dev':
+    case 'flag optional':
+    case 'flag format':
+    case 'flag unknown':
+      record[0] = (Number(record[0]) | 0) ^ FLAG_BITS[kind]
+      for (let i = 0; i < record.length; i++) record[i] ??= null
+      return undefined
+  }
+  const slot = {
+    integrity: [2, `sha512-${marker}==`],
+    resolved: [3, `https://${marker}.example/pkg/-/pkg-1.0.0.tgz`],
+    location: [4, `./node_modules/${marker}`],
+    platform: [7, { os: [marker] }],
+    bins: [8, { ...(record[8] as object), [marker]: 'x.js' }],
+    typeTarget: [10, marker],
+  } as const
+  const [i, value] = slot[kind]
+  record[i] = value
+  for (let j = 0; j < record.length; j++) record[j] ??= null
+  return marker
+}
+
+t.test('a single edit to head is named in the result', async t => {
+  // every kind of edit on every pair that changed, at a record a
+  // seeded generator picks
+  const changed = PAIRS.filter(
+    ([a, b]) =>
+      !!a && !!b && canonicalJSON(read(a)) !== canonicalJSON(read(b)),
+  )
+  const rnd = rng(1)
+  const pick = <T>(list: T[]) =>
+    list[Math.floor(rnd() * list.length)]!
+  const unedited = changed.map(pair => JSON.stringify(run(pair)))
+  let edited = 0
+  for (const [i, kind] of EDITS.entries()) {
+    for (const [j, pair] of changed.entries()) {
+      const [a, b] = pair
+      const base = read(a)
+      const head = read(b)
+      const marker = `edit${i}x${j}x`
+      const written = applyEdit(head, kind, marker, pick)
+      if (written === false) continue
+      let sides: [LockfileSide, LockfileSide]
+      try {
+        sides = [side(base), side(head)]
+      } catch {
+        // an edit the loader refuses is not a lockfile to compare
+        continue
+      }
+      const result = run(pair, ...sides)
+      edited++
+      const json = JSON.stringify(result)
+      const at = `${a} ${b}: ${kind}`
+      t.equal(
+        result.differs,
+        canonicalJSON(base) !== canonicalJSON(head),
+        `${at}, differs`,
+      )
+      t.strictSame(result.unclassified, [], `${at}, unclassified`)
+      if (result.differs) {
+        t.not(json, unedited[j], `${at}, named`)
+      }
+      if (written) t.ok(json.includes(written), `${at}, marker`)
+    }
+  }
+  t.ok(
+    edited > EDITS.length * changed.length * 0.9,
+    'most edits apply',
+  )
+})
