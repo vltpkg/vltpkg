@@ -144,8 +144,37 @@ const wantsColor = (argv: string[]) => {
 
 const run = async () => {
   const start = Date.now()
+  // `vlt diff lockfile --exit-code` tells "the lockfiles differ" (1)
+  // from "could not tell" (2): every failure is 2 until the command
+  // sets 0 or 1, also an unknown flag or a config file that does not
+  // parse. The flag counts only before a `--`.
+  const args = process.argv.slice(2)
+  const end = args.indexOf('--')
+  const gate = (end < 0 ? args : args.slice(0, end)).includes(
+    '--exit-code',
+  )
+  const uncaught = (er: unknown) => {
+    stderr(format(er))
+    void flushAndExit(2)
+  }
+  if (gate) {
+    process.exitCode = 2
+    process.once('uncaughtException', uncaught)
+  }
   const cwd = process.cwd()
   const vlt = await loadVlt(cwd, process.argv)
+
+  // every other command accepts the flag and sets no status
+  if (
+    gate &&
+    (vlt.command !== 'diff' ||
+      vlt.get('help') ||
+      vlt.get('version') ||
+      vlt.jack.parseRaw(process.argv).values['exit-code'] !== true)
+  ) {
+    process.exitCode = undefined
+    process.off('uncaughtException', uncaught)
+  }
 
   if (vlt.get('version')) {
     return stdout(version)

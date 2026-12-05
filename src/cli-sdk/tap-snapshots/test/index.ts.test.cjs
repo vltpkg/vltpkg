@@ -79,6 +79,7 @@ Unknown config option: asdf
     dry-run
     editor
     environment
+    exit-code
     expect-lockfile
     expect-results
     fallback-command

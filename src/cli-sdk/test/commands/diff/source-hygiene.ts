@@ -11,7 +11,9 @@ const roots = [
   'src/graph/src/lockfile/load-standalone.ts',
   'src/graph/test/lockfile/load-standalone.ts',
   'src/cli-sdk/src/commands/diff',
+  'src/cli-sdk/src/commands/diff.ts',
   'src/cli-sdk/test/commands/diff',
+  'src/cli-sdk/test/commands/diff.ts',
 ]
 
 // TAB, LF and CR are allowed
