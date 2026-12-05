@@ -1,9 +1,6 @@
 import t from 'tap'
 import { auditMarkdown } from '../src/audit-markdown.ts'
-import type {
-  AuditPackage,
-  AuditResult,
-} from '../src/audit-helpers.ts'
+import type { AuditPackage, AuditResult } from '@vltpkg/audit'
 
 const pkg = (
   name: string,

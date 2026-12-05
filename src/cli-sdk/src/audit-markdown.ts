@@ -3,7 +3,7 @@ import {
   incompleteReason,
   packageLabel,
   severityOrder,
-} from './audit-helpers.ts'
+} from '@vltpkg/audit'
 import {
   capDoc,
   doc,
@@ -16,7 +16,7 @@ import type {
   AuditFinding,
   AuditPackage,
   AuditResult,
-} from './audit-helpers.ts'
+} from '@vltpkg/audit'
 
 /** packages named one by one on a list line */
 const MAX_LIST = 20

@@ -5,7 +5,7 @@
  * Make sure to inspect the output below.  Do not ignore changes!
  */
 'use strict'
-exports[`test/audit-helpers.ts > TAP > formatAuditSummary > clean, with what was not audited > must match snapshot 1`] = `
+exports[`test/human-view.ts > TAP > formatAuditSummary > clean, with what was not audited > must match snapshot 1`] = `
 0 packages with security issues
 12 packages audited
 11 packages not audited (not from the npm registry or \`registries.npm\`):
@@ -23,7 +23,7 @@ exports[`test/audit-helpers.ts > TAP > formatAuditSummary > clean, with what was
 bundled dependencies are not audited: p0@1.0.0, p10@1.0.0, p11@1.0.0, p1@1.0.0, p2@1.0.0, p3@1.0.0, p4@1.0.0, p5@1.0.0, p6@1.0.0, p7@1.0.0, and 2 more
 `
 
-exports[`test/audit-helpers.ts > TAP > formatAuditSummary > findings > without colors 1`] = `
+exports[`test/human-view.ts > TAP > formatAuditSummary > findings > without colors 1`] = `
 critical  direct@1.0.0
             vulnerability: critical  CVE-2026-0001 (https://nvd.nist.gov/vuln/detail/CVE-2026-0001)  GHSA-xxjr-mmjv-4gpg (https://github.com/advisories/GHSA-xxjr-mmjv-4gpg)  CVSS 9.8  CWE-79 (https://cwe.mitre.org/data/definitions/79.html)  actively exploited
               Bad thing
@@ -161,7 +161,7 @@ audit incomplete: no security data for 1 package:
   mid@1.0.0
 `
 
-exports[`test/audit-helpers.ts > TAP > formatAuditSummary > incomplete > must match snapshot 1`] = `
+exports[`test/human-view.ts > TAP > formatAuditSummary > incomplete > must match snapshot 1`] = `
 critical  pkg@1.0.0
             malware: critical
             via my-project > pkg

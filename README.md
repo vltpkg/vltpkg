@@ -67,6 +67,7 @@ this repository and its corresponding license:
 
 | Workspace Name                                     | License                                               | Downloads                                                                         |
 | -------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [@vltpkg/audit](./src/audit)                       | [BSD-2-Clause-Patent](./src/audit/LICENSE)            | ![NPM Downloads](https://img.shields.io/npm/dm/@vltpkg/audit?logo=npm)            |
 | [@vltpkg/cache](./src/cache)                       | [BSD-2-Clause-Patent](./src/cache/LICENSE)            | ![NPM Downloads](https://img.shields.io/npm/dm/@vltpkg/cache?logo=npm)            |
 | [@vltpkg/cache-unzip](./src/cache-unzip)           | [BSD-2-Clause-Patent](./src/cache-unzip/LICENSE)      | ![NPM Downloads](https://img.shields.io/npm/dm/@vltpkg/cache-unzip?logo=npm)      |
 | [@vltpkg/cli-sdk](./src/cli-sdk)                   | [BSD-2-Clause-Patent](./src/cli-sdk/LICENSE)          | ![NPM Downloads](https://img.shields.io/npm/dm/@vltpkg/cli-sdk?logo=npm)          |
