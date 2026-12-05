@@ -87,6 +87,11 @@ A map of the CLI, one line per command. For anything deeper, defer to
   project file layers on top.
 - `vlt-lock.json`: the lockfile; commit it. `vlt ci` and
   `--frozen-lockfile` install exactly what it records.
+- `vlt diff lockfile [<a>] [<b>]` shows what changed in
+  `vlt-lock.json`: `HEAD` against the working tree by default; a side
+  is a git revision, `:0`-`:3` (index stage), `<a>..<b>`/`<a>...<b>`,
+  or a file written as a path (`./old.json`). Pass `--view=human` for
+  text; `--exit-code` exits 1 when they differ, 2 when it failed.
 - `node_modules` is laid out by vlt: `vlt query`, `vlt ls` and
   `vlt audit` need a project installed by vlt (run `vlt install` first
   in a project installed by another client). Docs:
