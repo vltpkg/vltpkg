@@ -260,7 +260,10 @@ export class SecurityArchive
         // https://www.sqlite.org/withoutrowid.html
         'WITHOUT ROWID',
     )
-    db.exec('PRAGMA journal_mode = WAL')
+    // a busy database can fail this at once; the mode is kept in the file
+    try {
+      db.exec('PRAGMA journal_mode = WAL')
+    } catch {}
     db.exec('PRAGMA synchronous = NORMAL')
     return db
   }
@@ -627,8 +630,10 @@ export class SecurityArchive
    * Closes the database connection and cleans up the internal state.
    */
   #close(db: DatabaseSync) {
-    // close db connection
-    db.exec('PRAGMA optimize')
+    // a busy database can fail this at once; the next run optimizes
+    try {
+      db.exec('PRAGMA optimize')
+    } catch {}
     db.close()
     // clean up internal state
     this.#expired.clear()

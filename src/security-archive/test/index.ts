@@ -741,6 +741,53 @@ ${JSON.stringify(englishDaysReport)}
     ])
   })
 
+  for (const sql of [
+    'PRAGMA journal_mode = WAL',
+    'PRAGMA optimize',
+  ]) {
+    await t.test(`a busy database for ${sql}`, async t => {
+      const dir = t.testdir()
+      const path = resolve(dir, 'busy.db')
+      const warn = t.capture(console, 'warn').args
+      t.intercept(global, 'fetch', {
+        value: async () =>
+          ({
+            ok: true,
+            status: 200,
+            text: async () => `${JSON.stringify(fooReport)}
+${JSON.stringify(englishDaysReport)}
+`,
+          }) as unknown as Response,
+      })
+      const { exec, close } = DatabaseSync.prototype
+      t.intercept(DatabaseSync.prototype, 'exec', {
+        value: function (this: DatabaseSync, s: string) {
+          if (s === sql) {
+            throw Object.assign(new Error('database is locked'), {
+              code: 'ERR_SQLITE_ERROR',
+              errcode: 5,
+            })
+          }
+          exec.call(this, s)
+        },
+      })
+      const closed = t.capture(
+        DatabaseSync.prototype,
+        'close',
+        function (this: DatabaseSync) {
+          close.call(this)
+        },
+      )
+      const archive = new SecurityArchive({ path })
+      await archive.refresh({ nodes })
+      t.equal(archive.ok, true)
+      t.strictSame(archive.get(fooId), fooReport)
+      t.equal(closed().length, 1, 'should close the connection')
+      t.equal(countRows(path), 2, 'should cache new data')
+      t.strictSame(warn(), [])
+    })
+  }
+
   await t.test('a database that cannot be used', async t => {
     // a directory where the database file should be
     const path = t.testdir({ 'security.db': {} }) + '/security.db'
