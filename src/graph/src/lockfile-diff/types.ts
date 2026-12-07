@@ -94,6 +94,34 @@ export type PackageRef = {
   version: string
 }
 
+/**
+ * Under a filter: the side whose selected nodes kept an entry. What the
+ * diff removes is only on `base`.
+ */
+export type Matched = 'base' | 'head' | 'both'
+
+/** The node ids a filter selected in the graph of each side. */
+export type SelectedIDs = {
+  base: ReadonlySet<DepID>
+  head: ReadonlySet<DepID>
+}
+
+/**
+ * What a filter kept: `kept` of the `of` package entries, and `head`
+ * entries of any kind kept by their head side. `totals` counts the kept
+ * package entries and content changes as `Totals` counts the whole
+ * diff.
+ */
+export type Filter = {
+  /** the selectors as given */
+  scope?: string
+  target?: string
+  kept: number
+  of: number
+  head: number
+  totals: Pick<Totals, 'added' | 'removed' | 'changed'>
+}
+
 /** A dependency of an importer. */
 export type WorkspaceSlot = {
   name: string
@@ -114,7 +142,7 @@ export type WorkspaceSlot = {
  * last segment of its path (for a move, when both sides agree on it).
  * Sorted by `path`, a move by `to`.
  */
-export type WorkspaceChange =
+export type WorkspaceChange = (
   | {
       change: 'added' | 'removed'
       path: string
@@ -129,6 +157,7 @@ export type WorkspaceChange =
       name?: string
       slots: WorkspaceSlot[]
     }
+) & { matched?: Matched }
 
 /**
  * What a content change is about:
@@ -189,6 +218,7 @@ export type ContentChange = {
    */
   storedOnly?: true
   members: ContentMember[]
+  matched?: Matched
 }
 
 /**
@@ -269,6 +299,7 @@ export type DependencyChange = SlotChange & {
    * side. Its own target is not counted.
    */
   brings: { added: number; removed: number }
+  matched?: Matched
 }
 
 /** A dependency of an instance that was compared with nothing. */
@@ -479,6 +510,7 @@ export type PackageChange = {
   rekeyed?: string[]
   /** the instances on both sides whose own dependencies changed */
   dependencies?: InstanceDependencies[]
+  matched?: Matched
 }
 
 /** What differs between two lockfiles. */
@@ -488,6 +520,8 @@ export type LockfileDiff = {
   head: Side
   /** the two lockfiles are not the same, by a complete comparison */
   differs: boolean
+  /** the diff was cut down to what a filter selected */
+  filter?: Filter
   totals: Totals
   /** every importer path of either side: the root first, then sorted */
   importers: string[]
