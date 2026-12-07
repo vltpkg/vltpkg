@@ -74,7 +74,7 @@ import { unstable } from './pseudo/unstable.ts'
 import { vuln } from './pseudo/vuln.ts'
 import { workspace } from './pseudo/workspace.ts'
 
-import type { PseudoClassName } from '@vltpkg/dss-parser'
+import type { PostcssNode, PseudoClassName } from '@vltpkg/dss-parser'
 import type { EdgeLike, NodeLike } from '@vltpkg/types'
 import type { ParserFn, ParserState } from './types.ts'
 
@@ -405,6 +405,27 @@ export const pseudoSelectorNames: ReadonlySet<string> = new Set(
 )
 
 /**
+ * The error for a pseudo-class the query language does not know, with
+ * the known ones a typo away from it.
+ */
+export const unsupportedPseudo = (node: PostcssNode) => {
+  // `:difff(x)` should still suggest `:diff`, so drop any arguments
+  const name = selectorText(node)
+    .replace(/^:/, '')
+    .replace(/\(.*$/s, '')
+  const suggestions = didYouMean(name, pseudoSelectorNames).map(
+    n => `:${n}`,
+  )
+  return queryError(
+    `Unsupported pseudo-class: ${node.value}`,
+    node,
+    suggestions.length > 1 ?
+      { validOptions: suggestions }
+    : { wanted: suggestions[0] },
+  )
+}
+
+/**
  * Parsers the `pseudo` node types.
  */
 export const pseudo = async (state: ParserState) => {
@@ -418,21 +439,7 @@ export const pseudo = async (state: ParserState) => {
     if (state.loose) {
       return ignoreInvalid(state)
     }
-
-    // `:difff(x)` should still suggest `:diff`, so drop any arguments
-    const name = selectorText(state.current)
-      .replace(/^:/, '')
-      .replace(/\(.*$/s, '')
-    const suggestions = didYouMean(name, pseudoSelectorNames).map(
-      n => `:${n}`,
-    )
-    throw queryError(
-      `Unsupported pseudo-class: ${state.current.value}`,
-      state.current,
-      suggestions.length > 1 ?
-        { validOptions: suggestions }
-      : { wanted: suggestions[0] },
-    )
+    throw unsupportedPseudo(state.current)
   }
 
   const result = await parserFn(state)
