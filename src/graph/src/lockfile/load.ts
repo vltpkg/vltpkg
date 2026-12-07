@@ -522,11 +522,11 @@ export const loadObject = (
   for (const node of graph.nodes.values()) {
     if (!node.id.startsWith('file')) continue
     const [, path] = splitDepID(node.id)
-    if (
-      statSync(resolve(options.projectRoot, path), {
-        throwIfNoEntry: false,
-      })?.isFile()
-    ) {
+    const st = statSync(resolve(options.projectRoot, path), {
+      throwIfNoEntry: false,
+    })
+    // a missing path is a tarball by its extension, as in npm
+    if (st ? st.isFile() : /\.(?:tgz|tar\.gz|tar)$/i.test(path)) {
       node.location = `./node_modules/.vlt/${node.id}/node_modules/${node.name}`
     }
   }

@@ -141,6 +141,8 @@ t.test('load', async t => {
 t.test('local tarballs load into the store', async t => {
   const dir = joinDepIDTuple(['file', 'linked'])
   const tgz = joinDepIDTuple(['file', 'tp-1.0.0.tgz'])
+  const gone = joinDepIDTuple(['file', 'gone'])
+  const goneTgz = joinDepIDTuple(['file', 'gone-1.0.0.tgz'])
   const lockfileData: LockfileData = {
     lockfileVersion: 1,
     options: {},
@@ -148,11 +150,16 @@ t.test('local tarballs load into the store', async t => {
       [joinDepIDTuple(['file', '.'])]: [0, 'my-project'],
       [dir]: [0, 'linked'],
       [tgz]: [0, 'tp'],
+      [gone]: [0, 'gone'],
+      [goneTgz]: [0, 'gone-tp'],
     } as Record<DepID, LockfileNode>,
     edges: {
       [edgeKey(['file', '.'], 'linked')]: 'prod file:./linked ' + dir,
       [edgeKey(['file', '.'], 'tp')]:
         'prod file:./tp-1.0.0.tgz ' + tgz,
+      [edgeKey(['file', '.'], 'gone')]: 'prod file:./gone ' + gone,
+      [edgeKey(['file', '.'], 'gone-tp')]:
+        'prod file:./gone-1.0.0.tgz ' + goneTgz,
     } as LockfileEdges,
   }
   const projectRoot = t.testdir({
@@ -185,6 +192,16 @@ t.test('local tarballs load into the store', async t => {
     'a tarball is extracted into the store',
   )
   t.equal(graph.nodes.get(tgz)?.inVltStore(), true)
+  t.equal(
+    graph.nodes.get(gone)?.location,
+    'gone',
+    'a missing directory is linked in place',
+  )
+  t.equal(
+    graph.nodes.get(goneTgz)?.location,
+    `./node_modules/.vlt/${goneTgz}/node_modules/gone-tp`,
+    'a missing tarball goes to the store, by its extension',
+  )
 })
 
 t.test('loadHidden', async t => {

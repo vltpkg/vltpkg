@@ -1119,7 +1119,7 @@ export class PackageInfoClient {
           throw this.#resolveError(spec, options, 'no file path')
         /* c8 ignore stop */
         const path = pathResolve(from, file)
-        const st = await stat(path)
+        const st = await this.#statFile(spec, options, path)
         if (st.isFile()) {
           try {
             await (await this.getTarPool()).unpackFile(path, target)
@@ -1936,7 +1936,7 @@ export class PackageInfoClient {
         ) {
           return { name: spec.name }
         }
-        const st = await stat(path)
+        const st = await this.#statFile(spec, options, path)
         if (st.isDirectory()) {
           return this.packageJson.read(path)
         }
@@ -2403,6 +2403,22 @@ export class PackageInfoClient {
       // intentionally do not await
       void rm(dir, { recursive: true, force: true })
     }
+  }
+
+  // a missing `file:` path fails as the dependency's resolve error
+  #statFile(
+    spec: Spec,
+    options: PackageInfoClientRequestOptions,
+    path: string,
+  ) {
+    return stat(path).catch((er: unknown) => {
+      throw this.#resolveError(
+        spec,
+        options,
+        `cannot access ${path}`,
+        { cause: er },
+      )
+    })
   }
 
   // error resolving
