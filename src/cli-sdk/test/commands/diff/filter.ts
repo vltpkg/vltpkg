@@ -2,11 +2,13 @@ import { joinDepIDTuple } from '@vltpkg/dep-id'
 import type { DepID } from '@vltpkg/dep-id'
 import { lockfile } from '@vltpkg/graph'
 import type { Graph, LockfileData } from '@vltpkg/graph'
+import { asSecurityArchiveLike } from '@vltpkg/security-archive'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import t from 'tap'
 import {
   filterFlags,
+  needsAdvisories,
   selectSides,
 } from '../../../src/commands/diff/filter.ts'
 
@@ -43,6 +45,10 @@ t.test('filterFlags', async t => {
   t.strictSame(filterFlags({ target: '[name=":scripts"]' }), {
     target: '[name=":scripts"]',
   })
+  // a security selector looks up advisories
+  t.strictSame(filterFlags({ target: ':is(#a, :cve)' }), {
+    target: ':is(#a, :cve)',
+  })
 
   for (const [flags, message] of [
     [{ scope: '' }, '--scope needs a query'],
@@ -54,14 +60,6 @@ t.test('filterFlags', async t => {
     [
       { scope: ':not(:scripts)' },
       '--scope cannot use :scripts: it reads installed manifests, which a lockfile does not hold',
-    ],
-    [
-      { target: ':malware' },
-      '--target cannot use security selectors: `vlt diff lockfile` does not look up advisories',
-    ],
-    [
-      { target: ':is(#a, :cve)' },
-      '--target cannot use security selectors: `vlt diff lockfile` does not look up advisories',
     ],
   ] as const) {
     const key = Object.keys(flags)[0]
@@ -169,4 +167,40 @@ t.test('a workspace scope keeps its importers', async t => {
     ws('packages/c'),
     npm('mri@1.2.0'),
   ])
+})
+
+t.test('needsAdvisories', async t => {
+  t.equal(needsAdvisories(undefined), false)
+  t.equal(needsAdvisories({ scope: ':root', target: '#a' }), false)
+  t.equal(needsAdvisories({ scope: ':malware' }), true)
+  t.equal(needsAdvisories({ target: ':is(:malware, #a)' }), true)
+  t.equal(needsAdvisories({ scope: '#a', target: ':cve' }), true)
+})
+
+t.test('a query that reads advisories', async t => {
+  const g = graphs(
+    'upgrade-patch/before.json',
+    'upgrade-patch/after.json',
+  )
+  // a report for each package: only debug 4.3.7 is malware
+  const archive = asSecurityArchiveLike(
+    new Map(
+      ['debug@4.3.4', 'ms@2.1.2', 'debug@4.3.7', 'ms@2.1.3'].map(
+        spec => [
+          npm(spec),
+          {
+            alerts:
+              spec === 'debug@4.3.7' ? [{ type: 'malware' }] : [],
+          },
+        ],
+      ),
+    ),
+  )
+  const { selected } = await selectSides(
+    g,
+    { target: ':malware' },
+    archive,
+  )
+  t.strictSame(sorted(selected.base), [])
+  t.strictSame(sorted(selected.head), [npm('debug@4.3.7')])
 })

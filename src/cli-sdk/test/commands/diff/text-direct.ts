@@ -545,3 +545,168 @@ t.test('text from a lockfile prints as data', async t => {
   )
   t.matchSnapshot(all)
 })
+
+t.test('the outcome of a lookup of advisories', async t => {
+  const result = pair(
+    'upgrade-patch/before.json',
+    'upgrade-patch/after.json',
+  )
+  type Advisories = LockfileDiffTypes.Advisories
+  type Unchecked = Advisories['unchecked'][number]
+  const none = { introduced: [], fixed: [], carried: 0 }
+  const unchecked = (
+    reason: Unchecked['reason'],
+    specs: string[],
+    side: Unchecked['side'] = 'head',
+  ): Unchecked[] =>
+    specs.map(spec => {
+      const [name = '', version = ''] = spec.split('@')
+      return { name, version, side, reason }
+    })
+  const line = (advisories: Advisories, all = false) => {
+    const rows = alsoSection({ ...result, advisories }, { all }).rows
+    t.equal(rows.length, 1)
+    return [rows[0]?.cells.join(''), ...(rows[0]?.sub ?? [])].join(
+      '\n',
+    )
+  }
+  const many = Array.from({ length: 11 }, (_, i) => `p${i}@1.0.0`)
+  const fixed = [
+    { name: 'ms', version: '2.1.2', id: 'CVE-1', type: 'cve' },
+    { name: 'ms', version: '2.1.2', type: 'malware' },
+    // a version the diff does not replace
+    { name: 'old', version: '1.0.0', id: 'CVE-2', type: 'cve' },
+  ].map(a => ({ ...a, severity: 'high' as const }))
+
+  const cases: [string, Advisories, boolean?][] = [
+    [
+      'complete',
+      { status: 'complete', checked: 4, unchecked: [], ...none },
+    ],
+    [
+      'complete, with counts',
+      {
+        status: 'complete',
+        checked: 4,
+        unchecked: [],
+        introduced: [
+          {
+            name: 'debug',
+            version: '4.3.7',
+            type: 'malware',
+            severity: 'critical',
+          },
+          {
+            name: 'ms',
+            version: '2.1.3',
+            id: 'CVE-3',
+            type: 'cve',
+            severity: 'low',
+          },
+        ],
+        fixed,
+        carried: 2,
+      },
+    ],
+    [
+      'complete, with counts, --all',
+      {
+        status: 'complete',
+        checked: 4,
+        unchecked: [],
+        ...none,
+        fixed,
+      },
+      true,
+    ],
+    [
+      'partial',
+      {
+        status: 'partial',
+        checked: 3,
+        unchecked: [
+          ...unchecked('not-registry', ['a@1.0.0'], 'base'),
+          ...unchecked('not-registry', ['a@1.0.0']),
+          ...unchecked('unscanned', ['ms@2.1.3']),
+        ],
+        ...none,
+      },
+    ],
+    [
+      'timeout',
+      {
+        status: 'timeout',
+        checked: 0,
+        unchecked: [
+          ...unchecked('registry', ['b@1.0.0']),
+          ...unchecked('timeout', ['debug@4.3.7', 'ms@2.1.3']),
+        ],
+        ...none,
+      },
+    ],
+    [
+      'failed',
+      {
+        status: 'failed',
+        checked: 0,
+        unchecked: unchecked('failed', ['debug@4.3.7']),
+        ...none,
+      },
+    ],
+    [
+      'timeout, some reports from the cache',
+      {
+        status: 'timeout',
+        checked: 1,
+        unchecked: unchecked('timeout', ['ms@2.1.3']),
+        ...none,
+      },
+    ],
+    [
+      'more not checked than a line names',
+      {
+        status: 'complete',
+        checked: 0,
+        unchecked: unchecked('malformed', many),
+        ...none,
+      },
+    ],
+    [
+      'more not checked than a line names, --all',
+      {
+        status: 'complete',
+        checked: 0,
+        unchecked: unchecked('malformed', many),
+        ...none,
+      },
+      true,
+    ],
+  ]
+  const lines = cases.map(([name, advisories, all]) => {
+    const text = line(advisories, all)
+    t.matchSnapshot(text, name)
+    return text
+  })
+  t.strictSame(lines.slice(0, 2), [
+    'advisories: 4 packages checked',
+    'advisories: 4 packages checked, 2 introduced on 2 packages, 3 fixed, 2 carried (--all lists what was fixed)',
+  ])
+  t.equal(
+    lines[2],
+    [
+      'advisories: 4 packages checked, 3 fixed',
+      'fixed: ms@2.1.2 → 2.1.3 (high CVE-1, malware)',
+      'fixed: old@1.0.0 (high CVE-2)',
+    ].join('\n'),
+  )
+  t.equal(
+    lines[4],
+    'advisories were not looked up: the request timed out (2 packages not checked); not checked: 1 not from the public npm registry: b 1.0.0 (head)',
+  )
+  t.match(
+    lines[7],
+    /: 11 with an invalid name or version \(--all lists them\)$/,
+  )
+
+  t.strictSame(alsoSection(result).rows, [], 'no lookup, no line')
+})

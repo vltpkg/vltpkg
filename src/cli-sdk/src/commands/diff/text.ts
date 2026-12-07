@@ -9,11 +9,13 @@ import {
   alsoSection,
   directSection,
   peerVariants,
+  pkgText,
   placeText,
 } from './text-direct.ts'
 import { inFullSection } from './text-full.ts'
 import { allOnlyRows, transitiveSection } from './text-transitive.ts'
 
+type Advisory = LockfileDiffTypes.Advisory
 type ContentField = LockfileDiffTypes.ContentField
 type ContentMember = LockfileDiffTypes.ContentMember
 type Filter = LockfileDiffTypes.Filter
@@ -168,11 +170,64 @@ const valueText = (field: ContentField, value: unknown) =>
   : typeof value === 'string' ? esc(value)
   : esc(JSON.stringify(value))
 
-const push = <T>(map: Map<string, T[]>, key: string, value: T) => {
+export const push = <K, T>(map: Map<K, T[]>, key: K, value: T) => {
   const list = map.get(key)
   if (list) list.push(value)
   else map.set(key, [value])
 }
+
+const SEVERITIES = ['critical', 'high', 'medium', 'low']
+
+/** a severity's place: the known ones first, then other words, then none */
+const rank = (severity: string) => {
+  const i = SEVERITIES.indexOf(severity)
+  return (
+    i !== -1 ? i
+    : severity ? SEVERITIES.length
+    : SEVERITIES.length + 1
+  )
+}
+
+/**
+ * Advisories by package, each package with how many it has and its
+ * identifiers grouped by severity: `high A, B; medium C`.
+ */
+export const advisoryGroups = (list: Advisory[]) => {
+  const packages = new Map<
+    string,
+    { ref: Advisory; count: number; ids: Map<string, string[]> }
+  >()
+  for (const a of list) {
+    const key = JSON.stringify([a.name, a.version])
+    const p = packages.get(key) ?? {
+      ref: a,
+      count: 0,
+      ids: new Map<string, string[]>(),
+    }
+    packages.set(key, p)
+    p.count++
+    // as the lookup returns it, which may be none
+    const severity = (a.severity as string | undefined) ?? ''
+    push(p.ids, severity, esc(a.id ?? a.type))
+  }
+  return [...packages.values()].map(({ ref, count, ids }) => ({
+    ref,
+    count,
+    words: [...ids]
+      .sort(([a], [b]) => rank(a) - rank(b) || cmp(a, b))
+      .map(
+        ([severity, list]) =>
+          (severity ? `${esc(severity)} ` : '') +
+          list.sort(cmp).join(', '),
+      )
+      .join('; '),
+  }))
+}
+
+/** the replacements of the versions of a registry package */
+export const replacementsOf = (diff: LockfileDiff, name: string) =>
+  diff.packages.find(p => !p.kind && p.name === name)?.replacements ??
+  []
 
 const checkFirst = (diff: LockfileDiff, all: boolean) => {
   const rows: TextRow[] = []
@@ -375,6 +430,22 @@ const checkFirst = (diff: LockfileDiff, all: boolean) => {
           `${cause}  ${names.length} of ${added} new versions`,
           names,
         ),
+    )
+  }
+
+  // what a version brings in that the version it replaces does not have
+  for (const { ref, count, words } of advisoryGroups(
+    diff.advisories?.introduced ?? [],
+  )) {
+    const from = replacementsOf(diff, ref.name).find(
+      r => r.to === ref.version,
+    )?.from
+    row(
+      `${pkgText(ref)}  ${plural(count, 'advisory', 'advisories')} ` +
+        (from !== undefined ? `that ${short(from)} does not have`
+        : count === 1 ? 'comes with it'
+        : 'come with it') +
+        `: ${words}`,
     )
   }
   return rows

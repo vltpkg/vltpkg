@@ -4,19 +4,36 @@ import {
   lockfileDiff,
   narrowLockfileDiff,
 } from '@vltpkg/graph'
-import type { Graph, LockfileDiff } from '@vltpkg/graph'
+import type {
+  Graph,
+  LockfileDiff,
+  LockfileDiffTypes,
+} from '@vltpkg/graph'
+import { defaultRegistries } from '@vltpkg/spec'
 import { isErrorWithCause } from '@vltpkg/types'
 import { commandUsage } from '../config/usage.ts'
+import { pairsToRecords } from '../config/index.ts'
 import type { LoadedConfig } from '../config/index.ts'
 import type { CommandFn, CommandUsage } from '../index.ts'
 import { stdout } from '../output.ts'
 import { lazyView } from '../view.ts'
 import type { Views } from '../view.ts'
+import {
+  auditLockfileDiff,
+  byUnchecked,
+  lookupAdvisories,
+} from './diff/advisories.ts'
 import { escapeUntrusted, jsonUntrusted } from './diff/escape.ts'
-import { filterFlags, selectSides } from './diff/filter.ts'
+import {
+  filterFlags,
+  needsAdvisories,
+  selectSides,
+} from './diff/filter.ts'
 import { resolveSides, sideLabel } from './diff/sources.ts'
 import type { Side } from './diff/sources.ts'
 import { lockfileDiffText } from './diff/text.ts'
+
+type Advisories = LockfileDiffTypes.Advisories
 
 export const usage: CommandUsage = () =>
   commandUsage({
@@ -43,14 +60,21 @@ export const usage: CommandUsage = () =>
     options: {
       'exit-code': {
         description: `Exit with 1 when the lockfiles differ, 0 when
-                      they are the same, and 2 on any failure. With
-                      \`--scope\` or \`--target\`, 1 only when an entry
-                      kept matched on the head lockfile. Only read
-                      from the command line.`,
+                      they are the same, and 2 on any failure,
+                      including a lookup of advisories that did not
+                      complete. With \`--scope\` or \`--target\`, 1
+                      only when an entry kept matched on the head
+                      lockfile. Only read from the command line.`,
       },
       all: {
         description: `List what the text folds into a count or
                       leaves out. Only read from the command line.`,
+      },
+      audit: {
+        description: `Look up advisories for the packages the diff
+                      introduces and the versions they replace, the
+                      only request the command makes. Only read from
+                      the command line.`,
       },
       scope: {
         value: '<query>',
@@ -145,21 +169,91 @@ export const command: CommandFn<DiffResult> = async conf => {
     head: sides.head.info,
   })
   const graphs = { base: base.graph, head: head.graph }
-  const diff =
+  const registries = invokingRegistries(conf)
+  // a filter that reads advisories reads those of both lockfiles
+  const found =
+    needsAdvisories(filter) ?
+      await lookupAdvisories(
+        {
+          base: base.graph.nodes.values(),
+          head: head.graph.nodes.values(),
+        },
+        { registries },
+      )
+    : undefined
+  const status = found?.advisories.status
+  if (status === 'timeout' || status === 'failed') {
+    // nothing would match, which reads as nothing found
+    throw error(
+      `The lookup of advisories ${status === 'timeout' ? 'timed out' : 'failed'}: the filter reads advisories and cannot be applied without them`,
+      { code: 'EREQUEST' },
+    )
+  }
+  const narrowed =
     filter ?
       narrowLockfileDiff(whole, graphs, {
         ...filter,
-        ...(await selectSides(graphs, filter)),
+        ...(await selectSides(graphs, filter, found?.archive)),
       })
     : whole
+  const advisories =
+    flags.audit === true ?
+      withFilterLookup(
+        await auditLockfileDiff(narrowed, graphs, {
+          registries,
+          timeout: 5_000,
+        }),
+        found?.advisories,
+      )
+    : found?.advisories
+  const diff = advisories ? { ...narrowed, advisories } : narrowed
   // `run()` set 2 for a failure before this; under a filter, what the
-  // diff only removes does not fail
+  // diff only removes does not fail; an answer not known is 2
   if (flags['exit-code'] === true) {
     const fails = diff.filter ? diff.filter.head > 0 : diff.differs
-    process.exitCode = fails ? 1 : 0
+    process.exitCode =
+      advisories && advisories.status !== 'complete' ? 2
+      : fails ? 1
+      : 0
   }
   return { diff, ...graphs }
 }
+
+/**
+ * The audit, with the packages the filter's lookup found no report
+ * for: a security selector could not match them, so the answer is not
+ * known.
+ */
+const withFilterLookup = (
+  audit: Advisories,
+  filter?: Advisories,
+): Advisories => {
+  if (filter?.status !== 'partial') return audit
+  const unchecked = new Map(
+    [
+      ...audit.unchecked,
+      ...filter.unchecked.filter(u => u.reason === 'unscanned'),
+    ].map(u => [JSON.stringify(u), u]),
+  )
+  return {
+    ...audit,
+    status: audit.status === 'complete' ? 'partial' : audit.status,
+    unchecked: [...unchecked.values()].sort(byUnchecked),
+  }
+}
+
+/**
+ * Who is asked about is decided by the registries of whoever runs the
+ * command: built in, user config, environment and command line. The
+ * project's `vlt.json` is part of the change under review.
+ */
+const invokingRegistries = (
+  conf: LoadedConfig,
+): Record<string, string> => ({
+  ...defaultRegistries,
+  ...conf.layers.user?.registries,
+  ...pairsToRecords(conf.explicit).registries,
+})
 
 const load = (side: Side, projectRoot: string) => {
   try {
