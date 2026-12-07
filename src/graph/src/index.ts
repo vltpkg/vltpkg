@@ -74,6 +74,7 @@ export { lockfileDiff } from './lockfile-diff/index.ts'
 export type { LockfileDiff } from './lockfile-diff/types.ts'
 export type * as LockfileDiffTypes from './lockfile-diff/types.ts'
 export { narrowLockfileDiff } from './lockfile-diff/narrow.ts'
+export { refOf } from './lockfile-diff/identity.ts'
 export { routes } from './lockfile-diff/routes.ts'
 export type { Route, RouteHop } from './lockfile-diff/routes.ts'
 

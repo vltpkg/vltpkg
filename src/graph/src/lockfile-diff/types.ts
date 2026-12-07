@@ -1,4 +1,5 @@
 import type { DepID } from '@vltpkg/dep-id'
+import type { PackageAlert } from '@vltpkg/security-archive'
 import type { ReleaseType } from '@vltpkg/semver'
 import type { DependencyTypeShort } from '@vltpkg/types'
 import type { Graph } from '../graph.ts'
@@ -513,6 +514,56 @@ export type PackageChange = {
   matched?: Matched
 }
 
+/**
+ * Why a package has no advisory report:
+ * - `not-registry`: a git, file, remote or workspace package
+ * - `registry`: its registry is not the public npm registry, or the
+ *   lockfile resolves it from elsewhere
+ * - `malformed`: its id holds no valid registry name and version
+ * - `timeout`, `failed`: the lookup timed out or failed
+ * - `unscanned`: the lookup came back without a report for it
+ */
+export type UncheckedReason =
+  | 'not-registry'
+  | 'registry'
+  | 'malformed'
+  | 'timeout'
+  | 'failed'
+  | 'unscanned'
+
+/**
+ * An alert of a package that the advisory selector matches. `id` is
+ * its CVE id, else its advisory database id, when it has one.
+ */
+export type Advisory = PackageRef & {
+  id?: string
+  type: string
+  severity: PackageAlert['severity']
+}
+
+/**
+ * The advisories of the versions a diff brings in, against those of
+ * the versions they replace: on head only, `introduced`; on the
+ * replaced version only, `fixed`; on both, counted in `carried`.
+ * `introduced` and `fixed` are sorted by name, version, id, then
+ * type; `unchecked` by side, reason, kind, name, then version.
+ */
+export type Advisories = {
+  /**
+   * `partial`: some packages asked about have no report. `checked`
+   * counts the `name@version` units with one.
+   */
+  status: 'complete' | 'partial' | 'timeout' | 'failed'
+  checked: number
+  unchecked: (PackageRef & {
+    side: 'base' | 'head'
+    reason: UncheckedReason
+  })[]
+  introduced: Advisory[]
+  fixed: Advisory[]
+  carried: number
+}
+
 /** What differs between two lockfiles. */
 export type LockfileDiff = {
   schemaVersion: 1
@@ -558,4 +609,6 @@ export type LockfileDiff = {
   devOnly?: { base?: PackageRef[]; head?: PackageRef[] }
   /** the packages with versions that came, went, moved or re-keyed */
   packages: PackageChange[]
+  /** the advisory lookup, when one was asked for */
+  advisories?: Advisories
 }

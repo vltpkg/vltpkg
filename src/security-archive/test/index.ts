@@ -892,6 +892,59 @@ ${JSON.stringify(englishDaysReport)}
     t.equal(SecurityArchive.defaultTimeout, 30_000)
   })
 
+  await t.test('quiet skips the background refresh', async t => {
+    const dir = t.testdir()
+    const path = resolve(dir, 'quiet-expired.db')
+    t.intercept(global, 'fetch', {
+      value: async () =>
+        ({
+          ok: true,
+          status: 200,
+          text: async () => `${JSON.stringify(fooReport)}
+${JSON.stringify(englishDaysReport)}
+`,
+        }) as unknown as Response,
+    })
+    await SecurityArchive.start({ nodes, path })
+    const englishDaysId = joinDepIDTuple([
+      'registry',
+      'npm',
+      'english-days@1.0.0',
+    ])
+    const db = new DatabaseSync(path)
+    db.prepare('UPDATE cache SET start = ? WHERE depID = ?').run(
+      Date.now() - SecurityArchive.defaultTtl - 1000,
+      englishDaysId,
+    )
+    db.close()
+
+    let spawned = 0
+    const { SecurityArchive: Archive } = await t.mockImport<
+      typeof import('../src/index.ts')
+    >('../src/index.ts', {
+      'node:child_process': {
+        spawn: () => {
+          spawned++
+          return {
+            stdin: { write: () => {}, end: () => {} },
+            unref: () => {},
+          }
+        },
+      },
+    })
+
+    const quiet = await Archive.start({ nodes, path, quiet: true })
+    t.equal(spawned, 0, 'should not spawn when quiet')
+    t.strictSame(
+      quiet.get(englishDaysId),
+      englishDaysReport,
+      'should serve the stale report',
+    )
+
+    await Archive.start({ nodes, path })
+    t.equal(spawned, 1, 'should spawn by default')
+  })
+
   await t.test('stale-while-revalidate cache', async t => {
     const dir = t.testdir()
     const path = resolve(dir, 'stale-revalidate.db')
