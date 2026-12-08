@@ -116,12 +116,26 @@ Also
 
 ## Interactive viewer
 
-`--view=tui` opens the comparison in a fullscreen viewer, with three
-screens:
+`--view=tui` opens the comparison in a fullscreen viewer.
 
-- **List**: the text, a row at a time. Enter on a row that folds a
-  count lists its members in place, one line each, and the cursor
-  moves through them. `a` switches the list to the text of `--all`.
+- **Header**: the two sides, how many packages changed, the packages
+  added, removed and changed, how many changes are hidden, and a bar
+  of the kinds of change. Under `--scope` or `--target` the counts are
+  the filter's, and a third line names the filter.
+- **List**: the rows by kind of change, the riskiest first:
+  `CHECK FIRST`, `MAJOR VERSIONS`, `DOWNGRADED`, `REMOVED`, `ADDED`,
+  `UPGRADED` and `RE-RESOLVED`. Each heading counts its rows. A row
+  has a glyph, the package, its versions, where it lands (the
+  workspace, or how many; in `RE-RESOLVED`, the dependent it moved
+  for) and tags such as `direct`, `dev`, `optional`, `outside ^1.2.3`
+  or `next to 2.8.3`. A section shows its first 6 rows and `▾ N more`,
+  which lists the rest; `▴ show fewer` folds them again. A family of
+  dev-only or optional-only packages is one row that lists its
+  members. Bookkeeping changes (re-keyed packages, peer variants,
+  links moved between instances of one version, stored flags) and
+  re-resolutions that follow a dependent's own update are counted as
+  hidden. When nothing else changed, they are listed by class under
+  `HIDDEN BY DEFAULT`. `--all` starts with every section open.
 - **Search**: `/` and part of a name lists the packages that match,
   the exact name first, then names that start with it, or the part
   after its scope. Enter opens one.
@@ -129,17 +143,20 @@ screens:
   version on each side, the dependency changes of each move and the
   artifact of each new version.
 
-| Key               | Action                       |
-| ----------------- | ---------------------------- |
-| `↑` `↓`, `j` `k`  | move                         |
-| PgUp PgDn         | move a screen                |
-| Home End, `g` `G` | first, last                  |
-| Enter             | unfold a row, open a package |
-| Esc               | back                         |
-| `/`               | search                       |
-| `a`               | `--all` on or off            |
-| `q`               | quit                         |
-| Ctrl+C            | quit with status 130         |
+| Key               | Action                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| `↑` `↓`, `j` `k`  | move                                                                                  |
+| PgUp PgDn         | move a screen                                                                         |
+| Home End, `g` `G` | first, last                                                                           |
+| Tab, Shift+Tab    | next, previous section                                                                |
+| Enter, `→`        | open a package; list or fold a section's rest, a family's or a hidden class's members |
+| Esc, `←`          | back                                                                                  |
+| `/`               | search                                                                                |
+| `q`               | quit                                                                                  |
+| Ctrl+C            | quit with status 130                                                                  |
+
+Without colour (`--no-color` or `NO_COLOR`), the cursor row starts
+with `>`, and every glyph, tag and count still reads.
 
 The viewer starts only when `--view=tui` is on the command line, stdin
 and stdout are terminals of at least 60 columns and 10 rows, `TERM` is

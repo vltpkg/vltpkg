@@ -1,7 +1,7 @@
 import type { LockfileDiff, LockfileDiffTypes } from '@vltpkg/graph'
 import { escapeUntrusted as esc } from './escape.ts'
 import { directRows, foldedRows, replacementsOf } from './rows.ts'
-import type { DirectRow } from './rows.ts'
+import type { DirectRow, FoldedRow } from './rows.ts'
 import {
   advisoryGroups,
   cmp,
@@ -37,7 +37,7 @@ export const pkgText = ({ kind, name, version }: PackageRef) =>
   (version ? ` ${short(version)}` : '')
 
 /** a slot's name, and its package when that is not one of that name */
-const nameText = (name: string, target?: PackageRef) =>
+export const nameText = (name: string, target?: PackageRef) =>
   esc(name) +
   (!target ? ''
   : target.kind ? ` (${target.kind} ${esc(target.name)})`
@@ -203,6 +203,30 @@ export const placeText = (diff: LockfileDiff, all: boolean) => {
   }
 }
 
+/** a class of changes `Also` counts: stored flags are said elsewhere */
+type AlsoRow = Exclude<FoldedRow, { kind: 'stored-flag' }>
+
+/**
+ * What the `Also` row of a class of changes says of `n` of them, before
+ * its members: the viewer's row of the class says the same.
+ */
+export const alsoText = (f: AlsoRow, n: number) => {
+  switch (f.kind) {
+    case 'rekeyed':
+      return `${plural(n, 'package')} re-keyed: other instance ids, same version, artifact and dependencies`
+    case 'variants':
+      return `${plural(n, 'package')} with more or fewer peer variants`
+    case 'links':
+      return `${plural(n, 'dependency link')} moved between instances of one version`
+    case 'stored':
+      return `${plural(n, 'record')} stored differently and loading the same (${FIELD_WORDS[f.field]})`
+    case 'dev-only':
+      return `${plural(n, 'package')} ${f.side === 'head' ? 'now' : 'no longer'} dev-only`
+    case 'flag':
+      return `${f.side} lockfile: ${plural(n, 'package')} stored with the ${f.flag} flag and reached without ${f.flag === 'dev' ? 'a dev' : 'an optional'} dependency`
+  }
+}
+
 /** `Also`: one counted line per class of change the text folds. */
 export const alsoSection = (
   diff: LockfileDiff,
@@ -222,28 +246,21 @@ export const alsoSection = (
 
   for (const f of foldedRows(diff)) {
     if (f.kind === 'rekeyed') {
-      fold(
-        `${plural(f.members.length, 'package')} re-keyed: other instance ids, same version, artifact and dependencies`,
-        f.members.map(refText),
-      )
+      fold(alsoText(f, f.members.length), f.members.map(refText))
     } else if (f.kind === 'variants') {
       const variants = f.members.map(
         m => `${refText(m)} (${m.n > 0 ? '+' : ''}${m.n})`,
       )
       rows.push({
         cells: [
-          `${plural(variants.length, 'package')} with more or fewer peer variants: ${capped(variants, all)}`,
+          `${alsoText(f, variants.length)}: ${capped(variants, all)}`,
         ],
       })
     } else if (f.kind === 'links') {
       // a dependency that went to another instance of the same
       // version, and nothing else changed with it
       rows.push({
-        cells: [
-          counted(
-            `${plural(f.links, 'dependency link')} moved between instances of one version`,
-          ),
-        ],
+        cells: [counted(alsoText(f, f.links))],
         sub:
           all ?
             f.members.map(
@@ -253,18 +270,18 @@ export const alsoSection = (
       })
     } else if (f.kind === 'stored') {
       fold(
-        `${plural(f.members.length, 'record')} stored differently and loading the same (${FIELD_WORDS[f.field]})`,
+        alsoText(f, f.members.length),
         unique(f.members.map(refText)),
       )
     } else if (f.kind === 'dev-only') {
       // dev-only as each side's edges say, whatever the stored flags
       const names = unique(f.members.map(refText))
       if (f.side === 'head') {
-        fold(`${plural(names.length, 'package')} now dev-only`, names)
+        fold(alsoText(f, names.length), names)
       } else {
         rows.push({
           cells: [
-            `${plural(names.length, 'package')} no longer dev-only: ${capped(names, all)}`,
+            `${alsoText(f, names.length)}: ${capped(names, all)}`,
           ],
         })
       }
@@ -272,9 +289,7 @@ export const alsoSection = (
       // stored flags that the edges contradict
       const names = unique(f.members.map(refText))
       rows.push({
-        cells: [
-          `${f.side} lockfile: ${plural(names.length, 'package')} stored with the ${f.flag} flag and reached without ${f.flag === 'dev' ? 'a dev' : 'an optional'} dependency: ${names.join(', ')}`,
-        ],
+        cells: [`${alsoText(f, names.length)}: ${names.join(', ')}`],
       })
     }
   }

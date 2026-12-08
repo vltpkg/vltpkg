@@ -1,46 +1,70 @@
+import { joinDepIDTuple } from '@vltpkg/dep-id'
+import type { DepID } from '@vltpkg/dep-id'
 import { lockfile, lockfileDiff } from '@vltpkg/graph'
-import type { LockfileData, LockfileDiffTypes } from '@vltpkg/graph'
+import type {
+  LockfileData,
+  LockfileDiff,
+  LockfileDiffTypes,
+} from '@vltpkg/graph'
 import { render } from 'ink'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { setTimeout } from 'node:timers/promises'
-import { stripVTControlCharacters, styleText } from 'node:util'
+import { stripVTControlCharacters } from 'node:util'
 import { createElement as $ } from 'react'
 import t from 'tap'
 import type { Test } from 'tap'
-import { App } from '../../../src/commands/diff/app.ts'
+import {
+  App,
+  cellsOf,
+  packageOf,
+} from '../../../src/commands/diff/app.ts'
 import type { AppProps } from '../../../src/commands/diff/app.ts'
+import { viewerRows } from '../../../src/commands/diff/sections.ts'
+import type { ViewerRow } from '../../../src/commands/diff/sections.ts'
+
+type Side = LockfileDiffTypes.Side
+type Nodes = Record<string, unknown[]>
 
 const fixtures = resolve(
   import.meta.dirname,
   '../../../../graph/test/fixtures/lockfile-diff',
 )
 
-/** the props of a committed pair of lockfiles */
-const pair = (dir: string): AppProps => {
-  const side = (name: string) => {
-    const data = JSON.parse(
-      readFileSync(resolve(fixtures, dir, name), 'utf8'),
-    ) as LockfileData
-    return {
-      data,
-      graph: lockfile.loadStandalone(data, { projectRoot: fixtures }),
-    }
-  }
-  const file = (name: string): LockfileDiffTypes.Side => ({
-    kind: 'file',
-    arg: `./${name}`,
-    path: `./${name}`,
-    absent: false,
+const read = (path: string) =>
+  JSON.parse(
+    readFileSync(resolve(fixtures, path), 'utf8'),
+  ) as LockfileData
+
+const empty = (): LockfileData => ({
+  lockfileVersion: 1,
+  options: {},
+  nodes: {},
+  edges: {},
+})
+
+const file = (path: string): Side => ({
+  kind: 'file',
+  arg: `./${basename(path)}`,
+  path: `./${basename(path)}`,
+  absent: false,
+})
+
+/** the props of two lockfiles */
+const propsOf = (
+  base: LockfileData,
+  head: LockfileData,
+  sides = { base: file('before.json'), head: file('after.json') },
+): AppProps => {
+  const side = (data: LockfileData) => ({
+    data,
+    graph: lockfile.loadStandalone(data, { projectRoot: fixtures }),
   })
-  const b = side('before.json')
-  const h = side('after.json')
+  const b = side(base)
+  const h = side(head)
   return {
-    diff: lockfileDiff(b, h, {
-      base: file('before.json'),
-      head: file('after.json'),
-    }),
+    diff: lockfileDiff(b, h, sides),
     base: b.graph,
     head: h.graph,
     color: false,
@@ -48,7 +72,56 @@ const pair = (dir: string): AppProps => {
   }
 }
 
-// 28 rows in three sections; the last row folds 9 packages
+/** a committed pair of lockfiles */
+const pair = (
+  dir: string,
+  base = 'before.json',
+  head = 'after.json',
+) =>
+  propsOf(read(`${dir}/${base}`), read(`${dir}/${head}`), {
+    base: file(base),
+    head: file(head),
+  })
+
+/** a fixture against a copy of a fixture edited in code */
+const edited = (
+  base: string,
+  path: string,
+  edit: (head: LockfileData, nodes: Nodes) => void,
+) => {
+  const head = read(path)
+  edit(head, head.nodes)
+  return propsOf(read(base), head, {
+    base: file(base),
+    head: file(path),
+  })
+}
+
+// lockfiles written in the test
+const root = joinDepIDTuple(['file', '.'])
+const pkg = (spec: string) =>
+  joinDepIDTuple(['registry', 'npm', spec])
+type Edge = [from: DepID, name: string, value: string]
+const lock = (ids: DepID[], edges: Edge[]): LockfileData => ({
+  lockfileVersion: 1,
+  options: {},
+  nodes: Object.fromEntries(
+    ids.map(id => [
+      id,
+      [
+        0,
+        String(id.split('~')[2]).replace(/@[^@]*$/, ''),
+        'sha512-x==',
+      ],
+    ]),
+  ),
+  edges: Object.fromEntries(
+    edges.map(([from, name, value]) => [`${from} ${name}`, value]),
+  ) as LockfileData['edges'],
+})
+
+// 9 MAJOR VERSIONS, 4 REMOVED, 6 ADDED, 4 UPGRADED, 3 RE-RESOLVED: 24
+// entries, the first 6 of MAJOR VERSIONS and its `more`
 const props = pair('vltpkg-f9956d13')
 
 const mount = (
@@ -67,7 +140,11 @@ const mount = (
     unref: () => stdin,
   })
   let frame = ''
-  stdout.on('data', (c: Buffer) => (frame = c.toString()))
+  let frames = 0
+  stdout.on('data', (c: Buffer) => {
+    frame = c.toString()
+    frames++
+  })
   const app = render($(App, { ...props, ...more }), {
     stdout: stdout as unknown as NodeJS.WriteStream,
     stdin: stdin as unknown as NodeJS.ReadStream,
@@ -91,164 +168,618 @@ const mount = (
     await setTimeout(60)
     return lines()
   }
-  return { app, press, resize, lines, raw: () => frame }
+  /** a key, and how long its frame took to come */
+  const timed = async (keys: string) => {
+    const was = frames
+    const start = performance.now()
+    stdin.write(keys)
+    while (frames === was) await setTimeout(1)
+    return performance.now() - start
+  }
+  return { app, press, resize, lines, timed, raw: () => frame }
 }
 
-const cursorRow = (lines: string[]) =>
+const down = '\u{1b}[B'
+const pageDown = '\u{1b}[6~'
+const pageUp = '\u{1b}[5~'
+const shiftTab = '\u{1b}[Z'
+
+const cursorRows = (lines: string[]) =>
   lines.filter(l => l.startsWith('>'))
 
-/** the frame fits the window: as many lines, none wider */
+/** what each line is: a heading, an entry, a blank line */
+const shape =
+  /^(| \d+ [A-Z][A-Z -]*[A-Z] ─*| \d+ [A-Z][A-Z -]*[A-Z]…?|[ >] [▲↓\-+↑→~!=▾▴] .*)$/
+
+/**
+ * The frame fits the window: as many lines, none wider, and every line
+ * of the list one heading, one entry or a blank line.
+ */
 const fits = (
   t: Test,
   lines: string[],
   columns: number,
   rows: number,
+  header = 3,
 ) => {
   t.equal(lines.length, rows, 'one line per row')
   t.strictSame(
-    lines.filter(l => l.length > columns),
+    lines.filter(l => Array.from(l).length > columns),
     [],
     'no line wider than the window',
   )
+  t.strictSame(
+    lines
+      .slice(header, -1)
+      .map(l => l.trimEnd())
+      .filter(l => !shape.test(l)),
+    [],
+    'no entry takes two lines',
+  )
 }
+
+/** a raw control or format character */
+const raw =
+  /[\u{0}-\u{9}\u{b}-\u{1f}\u{7f}-\u{9f}\u{ad}\u{61c}\u{180e}\u{200b}-\u{200f}\u{2028}-\u{202e}\u{2060}-\u{206f}\u{feff}\u{fff9}-\u{fffb}\u{e0000}-\u{e0fff}]/u
+
+t.test('frames', async t => {
+  const sizes = [
+    [60, 10],
+    [80, 24],
+    [120, 36],
+    [200, 60],
+  ] as const
+  for (const [columns, rows] of sizes) {
+    for (const color of [false, true]) {
+      t.test(
+        `${columns}x${rows}${color ? ', colour' : ''}`,
+        async t => {
+          const { lines } = mount(t, { color }, { columns, rows })
+          await setTimeout(60)
+          const frame = lines()
+          fits(t, frame, columns, rows)
+          t.matchSnapshot(frame.join('\n'))
+        },
+      )
+    }
+  }
+})
 
 t.test('the list', async t => {
   const { press, lines } = mount(t)
   await setTimeout(60)
   const first = lines()
-  fits(t, first, 80, 24)
   t.strictSame(first.slice(0, 5), [
-    'vlt-lock.json  ./before.json → ./after.json',
-    'added 6 packages, removed 4 packages, and changed 13 packages',
-    '80 → 82 lockfile entries, 2 workspaces',
+    ' LOCKFILE DIFF  ./before.json → ./after.json                23 packages changed',
+    ' +6 added   -4 removed   13 changed   32 hidden   ━━━━━━━━━━━━━━━━━━━━━━━━',
     '',
-    'Direct dependencies',
+    ' 9 MAJOR VERSIONS ─────────────────────────────────────────────────────────────',
+    '> ▲ ansi-regex                    5.0.1 → 6.3.0      www/docs',
   ])
+  // the place of the cursor among the 23 rows, `▾ 3 more` not counted
   t.match(
-    first[5],
-    /^> {3}@astrojs\/check 0\.9\.9 → 0\.9\.10 {2}patch/,
+    first.at(-1),
+    /^ ↑↓ move {3}⏎ open {3}\/ find {3}q quit +1\/23$/,
   )
-  t.match(first.at(-1), /^↑↓ move .* q quit +1\/28$/)
-  t.equal(cursorRow(first).length, 1, 'one cursor row')
+  t.equal(cursorRows(first).length, 1, 'one cursor row')
 
   // keys that arrive in one read all count
   let frame = await press('jjjjj')
-  t.match(frame.at(-1), / 6\/28$/)
-  t.match(cursorRow(frame), [/^> {3}string-width 4\.2\.3 → 7\.2\.0 /])
-
-  frame = await press('\u001b[B')
-  t.match(frame.at(-1), / 7\/28$/)
+  t.match(frame.at(-1), / 6\/23$/)
+  t.match(cursorRows(frame), [/^> ▲ strip-ansi /])
+  frame = await press('j')
+  t.strictSame(cursorRows(frame), ['> ▾ 3 more'])
+  t.match(frame.at(-1), / 6\/23$/, 'the place of the row before it')
+  frame = await press(down)
+  t.match(frame.at(-1), / 7\/23$/)
+  t.match(
+    cursorRows(frame),
+    [/^> - color-convert /],
+    'past the heading',
+  )
   frame = await press('k')
-  t.match(frame.at(-1), / 6\/28$/)
-  frame = await press('\u001b[6~')
-  t.match(frame.at(-1), / 26\/28$/, 'PgDn moves a screen')
-  frame = await press('\u001b[5~')
-  t.match(frame.at(-1), / 6\/28$/, 'PgUp')
+  t.strictSame(cursorRows(frame), ['> ▾ 3 more'])
+  frame = await press(pageDown)
+  t.match(frame.at(-1), / 20\/23$/, 'PgDn moves a window')
+  frame = await press(pageUp)
+  t.match(frame.at(-1), / 6\/23$/, 'PgUp')
   frame = await press('G')
-  t.match(frame.at(-1), / 28\/28$/)
-  t.match(cursorRow(frame), [/^> {3}9 packages re-keyed/])
+  t.match(frame.at(-1), / 23\/23$/)
+  t.match(cursorRows(frame), [/^> → yaml /])
   fits(t, frame, 80, 24)
   frame = await press('g')
-  t.match(frame.at(-1), / 1\/28$/)
-  frame = await press('\u001b[F')
-  t.match(frame.at(-1), / 28\/28$/, 'End')
-  frame = await press('\u001b[H')
-  t.match(frame.at(-1), / 1\/28$/, 'Home')
+  t.match(frame.at(-1), / 1\/23$/)
+  frame = await press('\u{1b}[F')
+  t.match(frame.at(-1), / 23\/23$/, 'End')
+  frame = await press('\u{1b}[H')
+  t.match(frame.at(-1), / 1\/23$/, 'Home')
 })
 
-t.test('a fold opens in place', async t => {
-  const { press } = mount(t)
-  await setTimeout(60)
-  const folded = await press('G')
-  t.notOk(folded.includes('      ajv-i18n@4.2.0'))
-  // a key and Enter in one read
-  const open = await press('k')
-  t.match(open.at(-1), / 27\/28$/)
-  const unfolded = await press('j\r')
-  const at = unfolded.findIndex(l => l.startsWith('>'))
-  t.match(unfolded[at], /^> {3}9 packages re-keyed/)
-  t.strictSame(unfolded.slice(at + 1, at + 4), [
-    '      @volar/kit@2.4.28',
-    '      ajv-draft-04@1.0.0',
-    '      ajv-i18n@4.2.0',
-  ])
-  t.match(unfolded.at(-1), / 28\/28$/)
-  fits(t, unfolded, 80, 24)
-  const closed = await press('\r')
-  t.notOk(closed.includes('      ajv-i18n@4.2.0'))
-  // a row that does not fold
-  const plain = await press('g\r')
-  t.match(plain.at(-1), / 1\/28$/)
-})
+/**
+ * The styles of each character of a line, as a terminal reads its SGR
+ * sequences: bold 1, dim 2, a colour 30 to 37 or 90 to 97, a
+ * background 40 to 47.
+ */
+const stylesOf = (line: string) => {
+  const chars: { char: string; on: number[] }[] = []
+  let on = new Set<number>()
+  const off = (from: number, to: number) => {
+    for (const c of on) if (c >= from && c <= to) on.delete(c)
+  }
+  for (const [, codes, char] of line.matchAll(
+    /\u{1b}\[([\d;]*)m|([^\u{1b}])/gu,
+  )) {
+    if (char !== undefined) {
+      chars.push({ char, on: [...on].sort((a, b) => a - b) })
+      continue
+    }
+    for (const code of String(codes).split(';').map(Number)) {
+      if (code === 0) on = new Set()
+      else if (code === 22) off(1, 2)
+      else if (code === 39) (off(30, 37), off(90, 97))
+      else if (code === 49) off(40, 47)
+      else {
+        if (code >= 40 && code <= 47) off(40, 47)
+        else if (code >= 30) (off(30, 37), off(90, 97))
+        on.add(code)
+      }
+    }
+  }
+  return chars
+}
 
-t.test('a fold taller than the window', async t => {
-  // one row that folds 26 records, in a window of 20 lines
-  const tall = pair('vltpkg-e771c55ea')
-  const last = '>     @types/validate-npm-package-name@4.0.2'
-  const { press } = mount(t, tall)
-  await setTimeout(60)
-  let frame = await press('\r')
-  t.match(cursorRow(frame), [/^> {3}26 records stored differently/])
-  frame = await press('G')
-  t.strictSame(
-    cursorRow(frame),
-    [last],
-    'the cursor reaches every member',
+/**
+ * The styles of the first character of `text` in a frame, on the first
+ * line that holds `line`
+ */
+const styleAt = (frame: string, text: string, line = text) => {
+  for (const l of frame.split('\n')) {
+    const chars = stylesOf(l)
+    const plain = chars.map(c => c.char).join('')
+    if (plain.includes(line)) return chars[plain.indexOf(text)]?.on
+  }
+  return undefined
+}
+
+const BOLD = 1
+const DIM = 2
+const RED = 31
+const GREEN = 32
+const YELLOW = 33
+const BLUE = 34
+const MAGENTA = 35
+const CYAN = 36
+const WHITE = 37
+const GRAY = 90
+const ON_BLUE = 44
+
+t.test('colours', async t => {
+  const { raw: frame, press } = mount(
+    t,
+    { color: true },
+    { columns: 120, rows: 36 },
   )
-  t.equal(frame.at(-2), last)
-  t.match(frame.at(-1), / 1\/1$/)
-  fits(t, frame, 80, 24)
-  frame = await press('k')
-  t.strictSame(cursorRow(frame), ['>     @types/unist@3.0.3'])
-  frame = await press('\r')
-  t.match(cursorRow(frame), [/^> {3}26 records/], 'Enter closes it')
-  t.notOk(frame.includes('      @types/debug@4.1.13'))
+  await setTimeout(60)
+  const is = (
+    text: string,
+    styles: number[],
+    what = text,
+    line = text,
+  ) => t.strictSame(styleAt(frame(), text, line), styles, what)
+  // the section's colour on its heading, the count and rule gray
+  is('MAJOR VERSIONS', [BOLD, YELLOW])
+  is('REMOVED', [BOLD, RED])
+  is('ADDED', [BOLD, GREEN])
+  is('UPGRADED', [BOLD, CYAN])
+  is('RE-RESOLVED', [BOLD, BLUE])
+  is('9 MAJOR', [GRAY], 'the count')
+  is('─', [GRAY], 'the rule')
+  // a row: the glyph and versions in its colour, where and tags dim
+  is('- color-convert', [RED], 'the glyph')
+  is('color-convert', [], 'the name')
+  is('2.0.1', [RED], 'the versions', '- color-convert')
+  is('www/docs', [DIM], 'where', '- color-convert')
+  is('+ get-east-asian-width', [GREEN])
+  is('↑ @astrojs/check', [CYAN])
+  is('@astrojs/check', [BOLD], 'a direct dependency in bold')
+  is('→ vscode-languageserver-types', [BLUE])
+  is('for @vscode', [DIM], 'for a dependent')
+  is('▲ ansi-styles', [YELLOW])
+  is('▾ 3 more', [GRAY])
+  is('3 more', [DIM])
+  // the header and the footer
+  is('LOCKFILE DIFF', [BOLD])
+  is('./before.json', [DIM])
+  is('23 packages changed', [DIM])
+  is('+6 added', [GREEN])
+  is('-4 removed', [RED])
+  is('13 changed', [CYAN])
+  is('32 hidden', [DIM])
+  is('━', [YELLOW], 'the bar')
+  is('⏎', [BOLD], 'a key')
+  is('open', [GRAY], 'its word')
+  is('1/23', [DIM], 'the position')
+  // a run of the bar per kind of change, in its colour: 9 MAJOR
+  // VERSIONS, 4 REMOVED, 6 ADDED, 4 UPGRADED, 3 RE-RESOLVED
+  const [, second = ''] = frame().split('\n')
+  t.strictSame(
+    stylesOf(second)
+      .filter(c => c.char === '━')
+      .map(c => c.on.join(';'))
+      .join(' '),
+    [
+      ...Array<number>(7).fill(YELLOW),
+      ...Array<number>(4).fill(RED),
+      ...Array<number>(6).fill(GREEN),
+      ...Array<number>(4).fill(CYAN),
+      ...Array<number>(3).fill(BLUE),
+    ].join(' '),
+    'the runs of the bar',
+  )
 
-  t.test('with every fold open', async t => {
-    const { press } = mount(t, { ...tall, all: true })
+  // the blue bar on the cursor row, across the list, and on no other
+  const bars = () =>
+    frame()
+      .split('\n')
+      .filter(l => stylesOf(l).some(c => c.on.includes(ON_BLUE)))
+  t.equal(bars().length, 1, 'one bar')
+  const [cursor = ''] = bars()
+  t.ok(
+    stylesOf(cursor).every(c => c.on.includes(ON_BLUE)),
+    'blue to the edge',
+  )
+  t.equal(stylesOf(cursor).length, 120)
+  is(
+    '▲ ansi-regex',
+    [BOLD, YELLOW, ON_BLUE],
+    'the glyph in its colour',
+  )
+  is('ansi-regex', [BOLD, WHITE, ON_BLUE], 'the text bold white')
+  is('www/docs', [BOLD, WHITE, ON_BLUE], 'not dim', 'ansi-regex')
+  t.notMatch(stripVTControlCharacters(cursor), /^>/)
+  // a blue glyph is white on the bar
+  await press('G')
+  is('→ yaml', [BOLD, WHITE, ON_BLUE])
+  t.equal(bars().length, 1)
+  await press('kkkkkkkkkkkkkkkkk')
+  is('▾ 3 more', [BOLD, ON_BLUE, GRAY])
+
+  t.test('every glyph', async t => {
+    type Styled = [
+      text: string,
+      on: number[],
+      what?: string,
+      line?: string,
+    ]
+    const glyphs: [AppProps, Styled[]][] = [
+      [
+        pair('vltpkg-7b624ae1d'),
+        [
+          ['↑ @es-joy/jsdoccomment', [YELLOW]],
+          ['~ @typescript-eslint/utils', [BLUE]],
+        ],
+      ],
+      [
+        pair('downgrade-patch'),
+        [
+          ['DOWNGRADED', [BOLD, MAGENTA]],
+          ['↓ ', [BOLD, MAGENTA, ON_BLUE]],
+        ],
+      ],
+      [
+        pair('catalog', 'after.json', 'unused-entry-added.json'),
+        [
+          ['CHECK FIRST', [BOLD, YELLOW]],
+          ['! option', [BOLD, YELLOW, ON_BLUE]],
+        ],
+      ],
+      [
+        pair('format-drift'),
+        [
+          ['HIDDEN BY DEFAULT', [BOLD, GRAY]],
+          ['= 1 package', [BOLD, ON_BLUE, GRAY]],
+          ['= 1 record', [GRAY]],
+          ['1 record', [DIM], 'a hidden class is dim', '= 1 record'],
+        ],
+      ],
+    ]
+    for (const [more, styles] of glyphs) {
+      const { raw } = mount(
+        t,
+        { ...more, color: true },
+        { columns: 120, rows: 36 },
+      )
+      await setTimeout(60)
+      for (const [text, on, what = text, line = text] of styles) {
+        t.strictSame(styleAt(raw(), text, line), on, what)
+      }
+    }
+  })
+
+  t.test('no colour: no escape sequence', async t => {
+    const { raw } = mount(t)
     await setTimeout(60)
-    t.strictSame(cursorRow(await press('G')), [last])
+    t.notOk(raw().includes('\u{1b}'))
+    t.match(raw(), /^> ▲ ansi-regex /m)
   })
 })
 
-t.test('a Transitive fold opens in place', async t => {
-  const { press } = mount(t, pair('vltpkg-7b624ae1d'))
-  await setTimeout(60)
-  let frame = await press('Gkkk')
-  t.match(cursorRow(frame), [/^> \+ 11 dev-only packages /])
-  t.notOk(frame.includes('      @cacheable/memory 2.2.0'))
-  frame = await press('\rj')
-  t.strictSame(cursorRow(frame), ['>     @cacheable/memory 2.2.0'])
-  t.ok(frame.includes('      @cacheable/utils 2.5.0'))
-})
-
-t.test('a toggles the text of --all', async t => {
+t.test('sections open and fold', async t => {
   const { press } = mount(t)
   await setTimeout(60)
-  const sub = '      yargs (prod)  spec ^17.7.2 → ^18.0.0'
-  const all = await press('a')
-  t.match(all.at(-1), / 1\/32$/, 'the rows only --all prints')
-  t.ok(all.includes(sub), 'the lines under a row')
-  const folded = await press('a')
-  t.match(folded.at(-1), / 1\/28$/)
-  t.notOk(folded.includes(sub))
+  let frame = await press('jjjjjj\r')
+  t.match(
+    cursorRows(frame),
+    [/^> ▲ wrap-ansi /],
+    'the first row added',
+  )
+  t.match(frame.at(-1), / 7\/26$/)
+  frame = await press('jjj')
+  t.strictSame(cursorRows(frame), ['> ▴ show fewer'])
+  frame = await press('\r')
+  t.strictSame(cursorRows(frame), ['> ▾ 3 more'], 'folded')
+  t.match(frame.at(-1), / 6\/23$/)
+  frame = await press('\u{1b}[C')
+  t.match(cursorRows(frame), [/^> ▲ wrap-ansi /], '→ opens it too')
 
-  t.test('from the command line, every fold open', async t => {
-    const { press } = mount(t, { all: true })
+  t.test('--all', async t => {
+    const { press, lines } = mount(t, { all: true })
     await setTimeout(60)
-    // up from the last row onto the last member of the re-keyed fold
-    const frame = await press('Gkkkk')
-    t.strictSame(cursorRow(frame), [
-      '>     volar-service-yaml@0.0.71',
-    ])
-    t.ok(frame.includes('      ajv-i18n@4.2.0'))
-    t.strictSame(
-      await press('\r'),
-      frame,
-      'Enter has no fold to open',
+    t.match(lines().at(-1), / 1\/26$/, 'every section open')
+    const end = await press('G')
+    t.match(end.at(-1), / 26\/26$/)
+    t.match(cursorRows(end), [/^> → yaml /], 'RE-RESOLVED last')
+    t.notOk(
+      end.some(l => l.includes('HIDDEN BY DEFAULT')),
+      'the hidden rows stay hidden',
     )
+    const frame = await press('gjjjjjjjjj')
+    t.strictSame(cursorRows(frame), ['> ▴ show fewer'])
+    t.strictSame(cursorRows(await press('\r')), ['> ▾ 3 more'])
+  })
+
+  t.test('a family lists its members', async t => {
+    const { press } = mount(t, pair('vltpkg-7b624ae1d'), {
+      columns: 100,
+      rows: 30,
+    })
+    await setTimeout(60)
+    let frame = await press('jjjjjjj')
+    t.match(cursorRows(frame), [
+      /^> - 25 dev-only packages {24}root$/,
+    ])
+    frame = await press('\r')
+    t.match(cursorRows(frame), [/^> - 25 dev-only packages/])
+    const at = frame.findIndex(l => l.startsWith('>'))
+    t.match(frame[at + 1], /^ {2}- {3}\S+ +\S+ +root/, 'indented')
+    t.match(frame.at(-1), / 8\/41$/)
+    frame = await press('j\r')
+    t.equal(frame[0], 'In full', 'a member opens its package')
+    frame = await press('\u{1b}[D')
+    t.match(
+      cursorRows(frame),
+      [/^> - {3}@eslint\/eslintrc +3\.3\.6 +root +dev$/],
+      '← back on the member',
+    )
+    frame = await press('k\r')
+    t.match(frame.at(-1), / 8\/16$/, 'folded')
+  })
+
+  t.test('every row hidden: the hidden classes', async t => {
+    const { press, lines } = mount(t, pair('format-drift'))
+    await setTimeout(60)
+    const frame = lines()
+    t.strictSame(frame.slice(0, 5), [
+      ' LOCKFILE DIFF  ./before.json → ./after.json',
+      ' 2 hidden',
+      '',
+      ' 2 HIDDEN BY DEFAULT ──────────────────────────────────────────────────────────',
+      '> = 1 package re-keyed: other instance ids, same version, artifact and dependen…',
+    ])
+    const open = await press('\r')
+    t.match(open[5], /^ {2}= {3}\S+ +\S+/, 'its member')
+    fits(t, open, 80, 24)
+  })
+
+  t.test('a check row opens nothing', async t => {
+    const { press, lines } = mount(
+      t,
+      pair('catalog', 'after.json', 'unused-entry-added.json'),
+    )
+    await setTimeout(60)
+    const frame = lines()
+    t.match(
+      frame[4],
+      /^> ! option catalog: mri \(missing\) → "1\.2\.0"/,
+    )
+    t.strictSame(await press('\r'), frame)
   })
 })
+
+t.test('Tab and Shift+Tab', async t => {
+  const { press } = mount(t)
+  await setTimeout(60)
+  let frame = await press('\t')
+  t.match(cursorRows(frame), [/^> - color-convert /])
+  frame = await press('j\t')
+  t.match(cursorRows(frame), [/^> \+ get-east-asian-width /])
+  frame = await press(shiftTab)
+  t.match(cursorRows(frame), [/^> - color-convert /])
+  frame = await press('\t\t\t\t')
+  t.match(
+    cursorRows(frame),
+    [/^> → vscode-languageserver-types /],
+    'no section after the last',
+  )
+})
+
+t.test('a resize keeps the cursor on its row', async t => {
+  const { press, resize } = mount(t)
+  await setTimeout(60)
+  await press('jjjjjjjjj')
+  let frame = await resize(80, 12)
+  fits(t, frame, 80, 12)
+  t.match(frame.at(-1), / 9\/23$/)
+  t.match(cursorRows(frame), [/^> - is-fullwidth-code-point /])
+  frame = await resize(60, 12)
+  fits(t, frame, 60, 12)
+  t.match(
+    cursorRows(frame),
+    [/^> - is-fullwidth-code… 3\.0\.0 /],
+    'cut to end in `…`, a blank column after it',
+  )
+  frame = await resize(200, 60)
+  fits(t, frame, 200, 60)
+  t.match(cursorRows(frame), [/^> - is-fullwidth-code-point /])
+  // smaller than the viewer starts in: it still never wraps
+  for (const [columns, rows] of [
+    [40, 5],
+    [30, 5],
+    [20, 5],
+    [5, 3],
+  ] as const) {
+    frame = await resize(columns, rows)
+    t.equal(frame.length, rows, `${columns}x${rows}`)
+    t.strictSame(
+      frame.filter(l => Array.from(l).length > columns),
+      [],
+    )
+  }
+  frame = await resize(30, 12)
+  t.match(frame.at(-1), /^ ⏎ open {3}q quit +9\/23$/, 'hints drop')
+  frame = await resize(40, 12)
+  t.match(frame.at(-1), /^ ⏎ open {3}\/ find {3}q quit +9\/23$/)
+})
+
+// a version pair of 20 columns, a workspace path of 18 and a name of
+// 30: each fills its cell
+const ws = joinDepIDTuple(['workspace', 'src/dss-breadcrumb'])
+const named30 = 'n'.repeat(30)
+const full = (major: string, minor: string) =>
+  lock(
+    [
+      pkg(`abc@${major}`),
+      pkg(`xyz@${minor}`),
+      pkg(`${named30}@${minor}`),
+    ],
+    [
+      [root, 'abc', `prod ^${major} ${pkg(`abc@${major}`)}`],
+      [ws, 'xyz', `dev ^${minor} ${pkg(`xyz@${minor}`)}`],
+      [root, named30, `prod ^${minor} ${pkg(`${named30}@${minor}`)}`],
+    ],
+  )
+const filled = propsOf(
+  full('10.0.0', '1.0.0'),
+  full('11.0.0-rc.1', '1.1.0'),
+)
+
+t.test('no line is wider than the window', async t => {
+  const long = 'p'.repeat(70)
+  const named = (version: string) =>
+    lock(
+      [pkg(`${long}@${version}`), pkg('ok@1.0.0')],
+      [
+        [root, long, `prod * ${pkg(`${long}@${version}`)}`],
+        [root, 'ok', `prod * ${pkg('ok@1.0.0')}`],
+      ],
+    )
+  const cases: [string, AppProps][] = [
+    ['vltpkg-f9956d13', { ...props, all: true }],
+    [
+      'a name of 70 characters',
+      {
+        ...propsOf(
+          named('1.0.0'),
+          named('2.0.0-a-very-long-prerelease'),
+        ),
+        all: true,
+      },
+    ],
+    ['cells their text fills', filled],
+  ]
+  for (const [name, more] of cases) {
+    for (const columns of [60, 80, 100, 120, 200]) {
+      t.test(`${name}, ${columns} columns`, async t => {
+        const { press, lines } = mount(t, more, { columns, rows: 20 })
+        await setTimeout(60)
+        let frame = lines()
+        fits(t, frame, columns, 20)
+        // every window of the list
+        for (let i = 0; i < 6; i++) {
+          frame = await press(pageDown)
+          fits(t, frame, columns, 20)
+        }
+      })
+    }
+  }
+})
+
+t.test(
+  'text from a lockfile, a ref or a path prints as data',
+  async t => {
+    const bad =
+      '\u{0}\u{7}\u{1b}[2J\u{1b}]8;;https://x.example\u{7}\r\n\u{7f}'
+    // what a dependency id may hold
+    const odd = '\u{9b}\u{202e}\u{200b}'
+    const result = edited(
+      'upgrade-patch/before.json',
+      'upgrade-patch/after.json',
+      (head, nodes) => {
+        head.options = { catalog: { [`ms${bad}`]: `^2${bad}` } }
+        nodes['~npm~debug@4.3.7']![1] = `debug${bad}`
+        nodes['~npm~debug@4.3.7']![2] = `sha512-${bad}`
+        nodes['~npm~debug@4.3.7']![3] = `https://x.example/${bad}.tgz`
+        nodes[`~npm~ev${odd}il@1.0.0-${odd}`] = [
+          0,
+          `ev${odd}il`,
+          'sha512-x==',
+        ]
+        head.edges[`workspace~packages+w${odd} ev${odd}il`] =
+          `prod 1.0.0${odd} ~npm~ev${odd}il@1.0.0-${odd}`
+        head.edges[`file~_d ev${odd}il`] =
+          `dev ^1${bad} ~npm~ev${odd}il@1.0.0-${odd}`
+      },
+    )
+    result.diff.base = {
+      kind: 'file',
+      arg: `./a${bad}.json`,
+      path: `./a${bad}.json`,
+      absent: false,
+    }
+    result.diff.head = {
+      kind: 'revision',
+      arg: `topic${bad}`,
+      commit: 'f'.repeat(40),
+      absent: false,
+    }
+    const { press, raw: frame } = mount(
+      t,
+      { ...result, all: true },
+      { columns: 200, rows: 60 },
+    )
+    await setTimeout(60)
+    const clean = (what: string) =>
+      t.strictSame(
+        frame()
+          .split('\n')
+          .filter(l => raw.test(l)),
+        [],
+        what,
+      )
+    clean('the list')
+    t.match(frame(), /ev\\u\{9b\}\\u\{202e\}\\u\{200b\}il/)
+    t.match(frame(), /topic\\u\{0\}\\u\{7\}\\u\{1b\}\[2J/)
+    await press('G')
+    clean('the end of the list')
+    for (let i = 0; i < 12; i++) {
+      await press('k\r')
+      clean(`a row and what it opens, ${i}`)
+      await press('\u{1b}')
+    }
+    await press(`/ev${odd}`)
+    clean('a query')
+  },
+)
 
 t.test('search and a package', async t => {
   const { press } = mount(t)
@@ -256,22 +787,22 @@ t.test('search and a package', async t => {
   await press('jjj')
   let frame = await press('/')
   t.equal(frame[0], '/')
-  t.match(frame.at(-1), /^↑↓ move {2}⏎ open {2}esc back +1\/32$/)
+  t.match(frame.at(-1), /^ ↑↓ move {3}⏎ open {3}esc back +1\/32$/)
   // every character is text in the box, `q` too
   frame = await press('yargsq')
   t.equal(frame[0], '/yargsq')
   t.match(frame.at(-1), / 0\/0$/)
   t.equal((await press('\r'))[0], '/yargsq', 'no hit to open')
-  frame = await press('\u007f')
+  frame = await press('\u{7f}')
   t.equal(frame[0], '/yargs')
   t.match(frame.slice(1, 3), [
     /^> {3}yargs {2}17\.7\.3 → 18\.1\.0 \(major\)/,
     /^ {4}yargs-parser /,
   ])
   t.match(frame.at(-1), / 1\/2$/)
-  frame = await press('\u001b[B')
-  t.match(cursorRow(frame), [/^> {3}yargs-parser /])
-  await press('\u001b[A')
+  frame = await press(down)
+  t.match(cursorRows(frame), [/^> {3}yargs-parser /])
+  await press('\u{1b}[A')
 
   frame = await press('\r')
   t.strictSame(frame.slice(0, 3), [
@@ -279,22 +810,22 @@ t.test('search and a package', async t => {
     '    yargs  17.7.3 → 18.1.0 (major)',
     '      17.7.3 was on base, reached by',
   ])
-  t.match(frame.at(-1), /^↑↓ scroll {2}esc back {2}q quit +1\/15$/)
-  t.equal(cursorRow(frame).length, 0)
+  t.match(frame.at(-1), /^ ↑↓ scroll {3}esc back {3}q quit +1\/15$/)
+  t.equal(cursorRows(frame).length, 0)
   t.equal((await press('j'))[0], 'In full', 'all of it fits')
 
-  frame = await press('\u001b')
+  frame = await press('\u{1b}')
   t.equal(frame[0], '/yargs', 'back to the search')
-  t.match(cursorRow(frame), [/^> {3}yargs /])
-  frame = await press('\u001b')
-  t.match(frame.at(-1), / 4\/28$/, 'back to the same row')
-  t.match(frame[0], /^vlt-lock\.json/)
+  t.match(cursorRows(frame), [/^> {3}yargs /])
+  frame = await press('\u{1b}')
+  t.match(frame.at(-1), / 4\/23$/, 'back to the same row')
+  t.match(frame[0], /^ LOCKFILE DIFF/)
 
   // 26 lines in a window of 23
   frame = await press('/string-width\r')
   t.equal(frame[1], '    string-width  4.2.3 → 7.2.0 (major)')
   t.match(frame.at(-1), / 1\/26$/)
-  fits(t, frame, 80, 24)
+  fits(t, frame, 80, 24, 24)
   frame = await press('j')
   t.equal(
     frame[0],
@@ -304,47 +835,203 @@ t.test('search and a package', async t => {
   t.match(frame.at(-1), / 2\/26$/)
   frame = await press('G')
   t.match(frame.at(-1), / 4\/26$/)
+
+  t.test('with colour, an inverse cursor row', async t => {
+    const { press, raw } = mount(t, { color: true })
+    await setTimeout(60)
+    await press('/yargs')
+    t.match(raw(), /\u{1b}\[7m> {3}yargs /u)
+  })
 })
 
-t.test('a resize lays the frame out again', async t => {
-  const { press, resize } = mount(t)
+t.test('two cells never touch', async t => {
+  for (const [columns, tags] of [
+    [60, ['', '', '']],
+    [80, ['direct', 'direct', 'direct']],
+    [120, ['direct', 'direct', 'direct · dev']],
+  ] as const) {
+    const { lines } = mount(t, filled, { columns, rows: 16 })
+    await setTimeout(60)
+    const frame = lines().map(l => l.trimEnd())
+    const [major, long, where] = tags
+    t.match(
+      frame.find(l => l.includes(' abc ')),
+      new RegExp(`10\\.0\\.0 → 11\\.0\\.0-rc… root *${major}$`),
+      `${columns} columns: versions, then a space`,
+    )
+    t.match(
+      frame.find(l => l.includes(' xyz ')),
+      new RegExp(`src/dss-breadcru…${where && ` ${where}`}$`),
+      `${columns} columns: where, then a space`,
+    )
+    t.match(
+      frame.find(l => l.includes('nnn')),
+      columns > 60 ?
+        new RegExp(`n{28}… 1\\.0\\.0 → 1\\.1\\.0 +root *${long}$`)
+      : /n{16}… 1\.0\.0 → 1\.1\.0 +root$/,
+      `${columns} columns: the name, then a space`,
+    )
+  }
+})
+
+t.test('the bar is drawn whole or not at all', async t => {
+  // line 2: 47 columns of counts, 3 of space, 24 of bar
+  for (const [columns, bar] of [
+    [69, ''],
+    [73, ''],
+    [74, '━'.repeat(24)],
+    [80, '━'.repeat(24)],
+  ] as const) {
+    const { lines } = mount(t, {}, { columns, rows: 12 })
+    await setTimeout(60)
+    const [, second = ''] = lines()
+    t.equal(
+      second,
+      ' +6 added   -4 removed   13 changed   32 hidden' +
+        (bar && `   ${bar}`),
+      `${columns} columns`,
+    )
+  }
+})
+
+t.test('wide characters take two columns', async t => {
+  const wide = (path: string) =>
+    JSON.parse(
+      JSON.stringify(read(path)).replaceAll(
+        'www+docs',
+        'www+文档文档文档文档文档',
+      ),
+    ) as LockfileData
+  // a combining accent, a flag and an emoji in the base's name
+  const name = `./before-分支-e${String.fromCodePoint(0x301)}-${String.fromCodePoint(0x1f1f3, 0x1f1f4)}-${String.fromCodePoint(0x1f4e6)}.json`
+  const more = propsOf(
+    wide('vltpkg-f9956d13/before.json'),
+    wide('vltpkg-f9956d13/after.json'),
+    {
+      base: { ...file('x'), arg: name, path: name },
+      head: file('after.json'),
+    },
+  )
+  /** the columns a line takes, for the characters this test uses */
+  const columnsOf = (line: string) =>
+    Array.from(line).reduce(
+      (n, c) =>
+        n +
+        (c === String.fromCodePoint(0x301) ? 0
+        : /[\u{4e00}-\u{9fff}\u{1f4e6}]/u.test(c) ? 2
+        : 1),
+      0,
+    )
+  for (const columns of [60, 80, 120]) {
+    const { lines } = mount(t, more, { columns, rows: 24 })
+    await setTimeout(60)
+    const frame = lines()
+    t.strictSame(
+      frame.filter(l => columnsOf(l) > columns),
+      [],
+      `${columns} columns: no line wider than the window`,
+    )
+    t.match(frame[0], / 23 packages changed$/, 'the count whole')
+    t.equal(
+      frame.filter(l => l.startsWith('> ')).length,
+      1,
+      'one cursor row',
+    )
+    // where keeps its 18 columns, a wide character that did not fit
+    // leaves a space
+    t.match(
+      frame[4],
+      /^> ▲ ansi-regex +5\.0\.1 → 6\.3\.0 +www\/文档文档文档… ?$/,
+    )
+  }
+  const { lines } = mount(t, more, { columns: 120, rows: 36 })
   await setTimeout(60)
-  await press('jjjjj')
-  let frame = await resize(80, 12)
-  fits(t, frame, 80, 12)
-  t.match(frame.at(-1), / 6\/28$/)
-  t.match(cursorRow(frame), [/^> {3}string-width 4\.2\.3 → 7\.2\.0 /])
-  frame = await resize(60, 12)
-  fits(t, frame, 60, 12)
-  t.match(frame.at(-1), / 6\/28$/)
-  // smaller than the viewer starts in: it still never wraps
-  frame = await resize(40, 5)
-  fits(t, frame, 40, 5)
+  t.match(
+    lines().find(l => l.includes('+ yaml ')),
+    /www\/文档文档文档… next to 2\.8\.3$/,
+    'whole tags after it',
+  )
+  t.match(lines()[0], /^ LOCKFILE DIFF {2}\.\/before-分支-e\u{301}-/u)
 })
 
-t.test('the cursor row with and without colour', async t => {
-  t.test('no colour', async t => {
-    const { raw } = mount(t)
-    await setTimeout(60)
-    t.equal(raw(), stripVTControlCharacters(raw()), 'no styles')
-    t.match(raw(), /^> {3}@astrojs\/check/m)
-  })
-  t.test('colour', async t => {
-    const { raw } = mount(t, { color: true })
-    await setTimeout(60)
-    t.match(
-      raw(),
-      styleText(
-        'inverse',
-        '>   @astrojs/check 0.9.9 → 0.9.10  patch',
-        { validateStream: false },
-      ).replace(/\u001b\[27m$/, ''),
+t.test('a narrowed diff', async t => {
+  const diff: LockfileDiff = {
+    ...props.diff,
+    filter: {
+      scope: ':root > #yargs',
+      kept: 3,
+      of: 23,
+      head: 2,
+      totals: { added: 1, removed: 0, changed: 2 },
+    },
+  }
+  const { lines } = mount(t, { diff })
+  await setTimeout(60)
+  t.strictSame(lines().slice(0, 4), [
+    ' LOCKFILE DIFF  ./before.json → ./after.json                 3 packages changed',
+    ' +1 added   2 changed   32 hidden   ━━━━━━━━━━━━━━━━━━━━━━━━',
+    ' --scope=:root > #yargs: 3 of 23 changed packages',
+    '',
+  ])
+  fits(t, lines(), 80, 24, 4)
+})
+
+t.test('a diff the list has no row for', async t => {
+  const same = pair(
+    'reinstall-no-change',
+    'lockfile.json',
+    'lockfile.json',
+  )
+  const { press, lines } = mount(t, same)
+  await setTimeout(60)
+  t.equal(lines()[3], ' nothing to list')
+  t.match(lines().at(-1), / 0\/0$/)
+  t.equal(cursorRows(await press('jG\r\t')).length, 0)
+
+  t.test('only workspaces changed', async t => {
+    const moved = pair(
+      'workspaces',
+      'ws-moved.json',
+      'ws-renamed.json',
     )
-    t.match(
-      raw(),
-      styleText('bold', 'Transitive', { validateStream: false }),
-    )
+    const { lines } = mount(t, moved)
+    await setTimeout(60)
+    t.strictSame(lines().slice(0, 5), [
+      ' LOCKFILE DIFF  ./ws-moved.json → ./ws-renamed.json',
+      '',
+      '',
+      ' 1 workspace moved',
+      '',
+    ])
+    t.match(lines().at(-1), / 0\/0$/)
+    const { raw } = mount(t, { ...moved, color: true })
+    await setTimeout(60)
+    t.strictSame(styleAt(raw(), '1 workspace moved'), [DIM])
   })
+})
+
+t.test('speed', async t => {
+  const after = read('vltpkg-v1.0.1-v1.9.0/after.json')
+  const cases: [string, AppProps][] = [
+    ['the largest pair', pair('vltpkg-v1.0.1-v1.9.0')],
+    ['every package added', propsOf(empty(), after)],
+  ]
+  for (const [name, more] of cases) {
+    t.test(name, async t => {
+      const { press, lines, timed } = mount(t, { ...more, all: true })
+      await setTimeout(200)
+      t.match(lines().at(-1), / 1\/\d+$/)
+      t.match(
+        (await press('jjjjjjjjjjjjjjjjjjjj')).at(-1),
+        / 21\/\d+$/,
+        '20 keys in one read',
+      )
+      // Ink's own drawing included: this only catches a slowdown by
+      // orders of magnitude; state.ts times the work of a key
+      const took = await timed('j')
+      t.ok(took < 1000, `a key drawn in ${Math.round(took)} ms`)
+    })
+  }
 })
 
 t.test('exit', async t => {
@@ -357,13 +1044,172 @@ t.test('exit', async t => {
   t.test('Ctrl+C', async t => {
     const { app, press } = mount(t)
     await setTimeout(60)
-    await press('\u0003')
+    await press('\u{3}')
     t.equal(await app.waitUntilExit(), 130)
   })
   t.test('Ctrl+C after other keys in one read', async t => {
     const { app, press } = mount(t)
     await setTimeout(60)
-    await press('/jj\u0003')
+    await press('/jj\u{3}')
     t.equal(await app.waitUntilExit(), 130)
   })
+})
+
+/** every row of a diff, and the members of each */
+const walk = (rows: ViewerRow[]): ViewerRow[] =>
+  rows.flatMap(r => [r, ...('members' in r ? walk(r.members) : [])])
+
+t.test('the cells of every row of every fixture pair', async t => {
+  for (const dir of readdirSync(fixtures)) {
+    const files = readdirSync(resolve(fixtures, dir)).filter(f =>
+      f.endsWith('.json'),
+    )
+    for (const a of files) {
+      for (const b of files) {
+        if (a === b) continue
+        const { diff } = pair(dir, a, b)
+        const cells = cellsOf(diff)
+        const entry = packageOf(diff)
+        for (const row of walk(
+          viewerRows(diff).sections.flatMap(s => s.rows),
+        )) {
+          const c = cells(row)
+          const text =
+            c.kind === 'sentence' ?
+              c.text
+            : [c.name, c.versions, c.where, ...c.tags].join('  ')
+          t.notMatch(text, raw, `${dir} ${a} ${b}: ${row.key}`)
+          const i = entry(row)
+          if (i !== undefined) t.ok(diff.packages[i], row.key)
+        }
+      }
+    }
+  }
+})
+
+t.test('the cells of a row', async t => {
+  /** the cells of each row, as one line each */
+  const said = ({ diff }: AppProps) => {
+    const cells = cellsOf(diff)
+    return walk(viewerRows(diff).sections.flatMap(s => s.rows)).map(
+      row => {
+        const c = cells(row)
+        return c.kind === 'sentence' ?
+            `${c.mark.char} ${c.text}`
+          : [
+              `${c.mark.char}${c.bold ? '*' : ''} ${c.name}`,
+              c.versions,
+              c.where,
+              c.tags.join(' · '),
+            ].join(' | ')
+      },
+    )
+  }
+
+  t.strictSame(
+    said(filled),
+    [
+      '▲* abc | 10.0.0 → 11.0.0-rc.1 | root | direct',
+      `↑* ${named30} | 1.0.0 → 1.1.0 | root | direct`,
+      '↑* xyz | 1.0.0 → 1.1.0 | src/dss-breadcrumb | direct · dev',
+    ],
+    'whole texts: the row cuts them',
+  )
+  t.strictSame(
+    said(
+      pair('npm-alias', 'alias-added.json', 'alias-retargeted.json'),
+    ),
+    ['→* foo | ms 2.1.3 → mri 1.2.0 | root | direct'],
+    'a dependency now on another package',
+  )
+  const missing = (head: LockfileData) => {
+    head.edges['file~_d chalk'] = 'prod 4.1.2 MISSING'
+  }
+  t.strictSame(
+    said(
+      edited(
+        'add-prod-dep/before.json',
+        'add-prod-dep/after.json',
+        missing,
+      ),
+    ).filter(c => c.includes('*')),
+    ['+* chalk | (unresolved) | root | direct'],
+    'an added dependency that resolves to nothing',
+  )
+  t.strictSame(
+    said(
+      edited(
+        'add-prod-dep/after.json',
+        'add-prod-dep/after.json',
+        missing,
+      ),
+    ),
+    ['→* chalk | chalk 4.1.2 → (unresolved) | root | direct'],
+    'a dependency that no longer resolves',
+  )
+  t.strictSame(
+    said(
+      edited(
+        'add-prod-dep/before.json',
+        'add-prod-dep/after.json',
+        head => {
+          head.edges['file~_d chalk'] =
+            'peerOptional 4.1.2 ~npm~chalk@4.1.2'
+          head.edges['file~_d minimist'] =
+            'optional 1.2.8 ~npm~minimist@1.2.8'
+        },
+      ),
+    ).filter(c => c.includes('*')),
+    [
+      '+* chalk | 4.1.2 | root | direct · optional · peer',
+      '~* minimist | 1.2.8 | root | direct · optional',
+    ],
+    'its dependency types',
+  )
+  t.match(
+    said(
+      edited(
+        'workspaces/before.json',
+        'workspaces/ws-added.json',
+        head => {
+          head.edges['workspace~packages+c mri'] =
+            'prod 1.2.0 MISSING'
+        },
+      ),
+    ),
+    ['+* mri | (unresolved) | packages/c | direct'],
+    'a dependency of an added workspace that resolves to nothing',
+  )
+
+  // a minor update of a 0.x version, a direct dependency
+  const minor = (version: string) =>
+    lock(
+      [pkg(`a@${version}`)],
+      [[root, 'a', `prod ^${version} ${pkg(`a@${version}`)}`]],
+    )
+  t.strictSame(
+    said(propsOf(minor('0.1.0'), minor('0.2.0'))),
+    ['↑* a | 0.1.0 → 0.2.0 | root | direct · outside ^0.1.0'],
+    'outside the caret range',
+  )
+
+  // ten dev-only updates under one dependency: one family
+  const top = pkg('top@1.0.0')
+  const updated = (version: string) => {
+    const ids = Array.from({ length: 10 }, (_, i) =>
+      pkg(`p${i}@${version}`),
+    )
+    return lock(
+      [top, ...ids],
+      [
+        [root, 'top', `dev * ${top}`],
+        ...ids.map((id, i): Edge => [top, `p${i}`, `prod * ${id}`]),
+      ],
+    )
+  }
+  const family = said(propsOf(updated('1.0.0'), updated('1.0.1')))
+  t.strictSame(family.slice(0, 2), [
+    '↑ 10 dev-only packages | 1.0.0 → 1.0.1 | root | ',
+    '↑ p0 | 1.0.0 → 1.0.1 | root | dev',
+  ])
 })

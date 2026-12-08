@@ -9,7 +9,8 @@ type Output = Parameters<
   NonNullable<SharedCommandOptions['onOutput']>
 >[0]
 
-// 28 rows; the last one folds 9 packages
+// 23 rows in five sections; the first shows 6 of its 9 rows and
+// `▾ 3 more`, which the footer's place does not count
 const pair = resolve(
   import.meta.dirname,
   '../../../src/graph/test/fixtures/lockfile-diff/vltpkg-f9956d13',
@@ -63,15 +64,16 @@ t.test(
           const { status, raw } = await viewer(
             t,
             variant,
-            [' 1/28', o => o.write('j')],
-            [' 2/28', o => o.write('jjjjj')],
-            // the keys of one read all count
-            [' 7/28', o => o.write('G')],
-            [' 28/28', o => o.write('k')],
-            [' 27/28', o => o.write('j\r')],
-            ['ajv-i18n@4.2.0', o => o.resize(80, 12)],
-            [' 28/28', o => o.resize(60, 12)],
-            [' 28/28', o => o.write('q')],
+            [' 1/23', o => o.write('j')],
+            [' 2/23', o => o.write('jjjjj')],
+            // the keys of one read all count: on `▾ 3 more`
+            [' 6/23', o => o.write('\r')],
+            // the section lists the rest, from the first row it adds
+            [' 7/26', o => o.write('\r')],
+            ['In full', o => o.write('\u001b')],
+            [' 7/26', o => o.resize(80, 12)],
+            [' 7/26', o => o.resize(60, 12)],
+            [' 7/26', o => o.write('q')],
           )
           t.equal(status, 0)
           t.equal(
@@ -88,7 +90,7 @@ t.test(
 
         t.test('SIGTERM', async t => {
           const { signal, raw } = await viewer(t, variant, [
-            ' 1/28',
+            ' 1/23',
             o => o.kill('SIGTERM'),
           ])
           t.equal(signal, '15')
@@ -108,8 +110,8 @@ t.test(
           const { status } = await viewer(
             t,
             variant,
-            [' 1/28', o => o.write('j')],
-            [' 2/28', o => o.write('\u0003')],
+            [' 1/23', o => o.write('j')],
+            [' 2/23', o => o.write('\u0003')],
           )
           t.equal(status, 130)
         })

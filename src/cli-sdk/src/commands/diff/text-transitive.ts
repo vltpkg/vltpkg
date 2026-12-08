@@ -14,6 +14,7 @@ import { cmp, pathText, plural, refText, short } from './text.ts'
 import type { TextOptions, TextRow, TextSection } from './text.ts'
 
 type Consumer = LockfileDiffTypes.Consumer
+type ContentChange = LockfileDiffTypes.ContentChange
 type PackageRef = LockfileDiffTypes.PackageRef
 type SlotMove = LockfileDiffTypes.SlotMove
 type Via = LockfileDiffTypes.Via
@@ -72,10 +73,21 @@ const moveText = (from: PackageRef, to: PackageRef) =>
   `${short(from.version)} → ${short(to.version)}`
 
 /** the versions a version added is next to, as its row says them */
-const nextText = (next: string[]) => {
+export const nextText = (next: string[]) => {
   const list = [...new Set(next.map(short))].sort(cmp)
   return list.length ? `next to ${list.join(', ')}` : ''
 }
+
+/**
+ * What the row of a stored dev or optional flag added or removed says
+ * before its packages: the viewer's row of the class says the same.
+ */
+export const storedFlagText = ({ field, to }: ContentChange) =>
+  `stored ${field} flag ${to ? 'added' : 'removed'}`
+
+/** the name a family row says: `25 optional-only packages` */
+export const familyName = (count: number, only?: string) =>
+  `${count} ${String(only)}-only packages`
 
 /**
  * What the row of a family says, as it prints: the rows that print
@@ -224,7 +236,7 @@ export const transitiveSection = (
     const [i] = members
     fold(
       cellsOf(
-        `${members.length} ${i.only}-only packages` +
+        familyName(members.length, i.only) +
           (i.move ? ` ${i.move}` : ''),
         i.words,
         i.by,
@@ -387,12 +399,9 @@ export const allOnlyRows = (
   }
   for (const f of foldedRows(diff)) {
     if (f.kind !== 'stored-flag') continue
-    const { field, to } = f.content
     const names = [...new Set(f.members.map(refText))].sort(cmp)
     rows.push({
-      cells: [
-        `stored ${field} flag ${to ? 'added' : 'removed'}: ${names.join(', ')}`,
-      ],
+      cells: [`${storedFlagText(f.content)}: ${names.join(', ')}`],
     })
   }
   return rows

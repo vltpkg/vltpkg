@@ -12,7 +12,7 @@ import type {
   NonEmpty,
   TransitiveRow,
 } from './rows.ts'
-import { familyText } from './text-transitive.ts'
+import { familyName, familyText } from './text-transitive.ts'
 import { checkFirstRows, cmp, push, refText } from './text.ts'
 import type { TextRow } from './text.ts'
 
@@ -431,7 +431,7 @@ export const viewerRows = (diff: LockfileDiff): ViewerRows => {
       ...first,
       row,
       reach: row.workspaces.length,
-      name: `${members.length} ${String(head.row.only)}-only packages`,
+      name: familyName(members.length, head.row.only),
     })
   }
   const follows: Sortable[] = []

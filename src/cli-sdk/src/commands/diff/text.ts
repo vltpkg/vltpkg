@@ -102,7 +102,8 @@ export const refText = ({ kind, name, version }: PackageRef) =>
     `${esc(name)}@${short(version)}`
   : `${kind} ${esc(name)}${version ? `#${short(version)}` : ''}`
 
-const sideText = (s: Side) => {
+/** a side of the diff, as the first line of the text says it */
+export const sideText = (s: Side) => {
   const arg = esc(s.arg)
   const commit = String(s.commit)
   const sha = esc(commit.slice(0, 7))
@@ -503,7 +504,8 @@ export const lockfileDiffDocument = (
   return { header, sections: sections.filter(s => s.rows.length) }
 }
 
-const filterText = ({ scope, target, kept, of }: Filter) =>
+/** the filter of a narrowed diff, as the text says it */
+export const filterText = ({ scope, target, kept, of }: Filter) =>
   [
     ...(scope === undefined ? [] : [`--scope=${esc(scope)}`]),
     ...(target === undefined ? [] : [`--target=${esc(target)}`]),
