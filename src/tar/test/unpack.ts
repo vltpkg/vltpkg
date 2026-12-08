@@ -4,7 +4,7 @@ import {
   readFileSync,
   readdirSync,
 } from 'node:fs'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { resolve, sep } from 'node:path'
 import t from 'tap'
 import type { Test } from 'tap'
 import { Pax } from 'tar'
@@ -17,7 +17,6 @@ import type {
   ZlibOptions,
 } from 'node:zlib'
 import {
-  checkFs,
   unpack as unpackAsync,
   unpackFileParallel,
   cacheEntryBody,
@@ -26,10 +25,10 @@ import {
   unpackFileSync,
   unpackParallel,
   unpackSync,
+  storeLayout,
   unpackToStoreSync,
 } from '../src/unpack.ts'
 import type { TarballFormat } from '../src/unpack.ts'
-import { findTarDir } from '../src/find-tar-dir.ts'
 import { makeTar } from './fixtures/make-tar.ts'
 
 const pj = JSON.stringify({
@@ -1124,141 +1123,17 @@ t.test('sync errors do not leave garbage lying around', async t => {
   t.equal(readFileSync(dir + '/still', 'utf8'), 'here')
 })
 
-t.test('checkFs differential vs relative() impl', t => {
-  const checkFsOld = (
-    h: { path?: string },
-    tarDir: string | undefined,
-    target: string,
-  ): boolean => {
-    if (!h.path) return false
-    if (!tarDir) return false
-    h.path = h.path.replace(/[\\/]+/g, '/')
-    if (!h.path.startsWith(tarDir)) return false
-    const rel = relative(
-      target,
-      resolve(target, h.path.slice(tarDir.length)),
-    )
-    if (
-      rel === '..' ||
-      rel.startsWith(`..${sep}`) ||
-      isAbsolute(rel)
-    ) {
-      return false
-    }
-    return true
-  }
-
-  const fixturePaths = [
-    'package/package.json',
-    resolve('ignore/absolute/paths'),
-    'package/some/empty/dir',
-    'package/some/e',
-    'outside/directory',
-    'package/dir/some-file',
-    'package/asdfasdfasdfasdf',
-    'package/a',
-    'package/slinky',
-    '../dots',
-    'outside/ignoreme',
-    '////package/safe.txt',
-    '../etc/passwd',
-    'package/../../../etc/passwd',
-    'package/foo/../../../../../../tmp/evil',
-    '..\\windows\\system32\\config',
-    'package/../foobar/forbidden',
-    'package/../foo.bar',
-    'c:../../../windows/system32/evil.dll',
-    'd:..\\..\\important\\file.txt',
-    'c:foo/../../../escape.txt',
-    'c:\\c:\\d:\\package/safe.txt',
-    '../../../tmp/evil-dir',
-    'package/../../escape-dir',
-  ]
-
-  const permutations = [
-    '',
-    '.',
-    '..',
-    './.',
-    'package',
-    'package/',
-    'package/.',
-    'package/..',
-    'package/./foo',
-    'package/foo/.',
-    'package/foo/..',
-    'package/foo/../bar',
-    'package/foo/../../bar',
-    'package/a/./b',
-    'package/a/b/c/../../d',
-    'package/.hidden',
-    'package/foo.',
-    'package/...',
-    'package/foo/bar/baz',
-    'package//foo',
-    'package\\\\foo',
-    'package/c:foo',
-    'package/C:foo',
-    'package/1:foo',
-    'package/:foo',
-    '/package/foo',
-    'package/../package/foo',
-    'package/foo/../../../etc/passwd',
-    'foo/bar',
-    'package/foo\\bar',
-    'package/foo/bar/',
-    'package/././foo',
-    'package/foo/././bar',
-    'package/foo/bar/..',
-    'package/foo/bar/../..',
-    'package/foo/bar/../../..',
-    'package/n:foo',
-    'package/foo/bar/baz/qux',
-    'PACKAGE/foo',
-    'package/foo/./../bar',
-    'package/.',
-    'package/..',
-    'package/../',
-    'package/foo//bar',
-    'package/./',
-    'package/c:/windows/x',
-  ]
-
-  const targets = ['/tmp/extract-target', 'C:\\Users\\extract-target']
-
-  const tarDirs = (path: string) => {
-    const found = findTarDir(path)
-    const dirs: (string | undefined)[] = [
-      'package/',
-      'package',
-      undefined,
-    ]
-    if (found !== undefined && !dirs.includes(found)) {
-      dirs.push(found)
-    }
-    return dirs
-  }
-
-  t.equal(
-    checkFs({}, 'package/', targets[0] ?? ''),
-    false,
-    'missing path',
+t.test('storeLayout at a file system root', t => {
+  const pj = JSON.stringify({ name: 'x', version: '1.0.0' })
+  const root = resolve('/')
+  const { files } = storeLayout(
+    makeTar([{ path: 'package/package.json', size: pj.length }, pj]),
+    root,
   )
-  t.equal(
-    checkFs({ path: 'package/foo' }, undefined, targets[0] ?? ''),
-    false,
-    'missing tarDir',
+  t.strictSame(
+    files.map(f => f.path),
+    [resolve(root, 'package.json')],
   )
-
-  for (const path of [...fixturePaths, ...permutations]) {
-    for (const target of targets) {
-      for (const tarDir of tarDirs(path)) {
-        const next = checkFs({ path }, tarDir, target)
-        const old = checkFsOld({ path }, tarDir, target)
-        t.equal(next, old, JSON.stringify({ path, tarDir, target }))
-      }
-    }
-  }
   t.end()
 })
 

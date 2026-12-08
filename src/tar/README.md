@@ -49,6 +49,49 @@ Read the tarball from a file on disk, skipping `offset` leading bytes,
 and unpack it synchronously. The offset lets a tarball be extracted
 straight out of a cache entry whose file starts with a header block.
 
+### readEntries(tarData, options?)
+
+The files and directories `unpack` would write, without writing
+anything. Takes a gzipped, brotli (with `format: 'brotli'`) or raw
+tarball and returns, in tarball order:
+
+- `{ type: 'file', path, size, executable, body }`
+- `{ type: 'directory', path }`
+
+`path` is relative to the package root and `/`-separated (`''` for the
+root itself). `body` is a view into the inflated tarball. `executable`
+is the world exec bit, the one `unpack` honors. A directory is
+returned only where the tarball has a header for it; the parents of a
+file, which `unpack` also creates, follow from its path.
+
+The rules are `unpack`'s: the tarball's top folder is stripped,
+backslashes become `/`, `.` and `..` are resolved, entries outside the
+root are skipped, as are links and every other type, pax and GNU long
+names apply, headers with a bad checksum are skipped, the last of two
+entries for one path wins, and a path that is both a file and a
+directory throws. Paths that differ only by case are one path on macOS
+and Windows. On Windows a leading drive letter (`c:foo`) is relative
+to the current directory's drive, and outside the root on any other
+drive; elsewhere it is part of the name.
+
+`options.path` reads only that directory of the top folder, as in
+`pool.unpack`. A gzip or brotli tarball is always held to the inflate
+caps `unpack` uses: 1000 times its compressed size, and 2 GiB (or
+`VLT_TAR_MAX_UNPACKED_BYTES`). Further limits for untrusted tarballs,
+off unless set:
+
+- `maxEntries`: tar headers of any type
+- `maxPathBytes`: bytes in one file or directory path
+- `maxTotalPathBytes`: bytes in all file and directory paths
+- `maxExtendedHeaderBytes`: bytes in one pax or GNU long name header
+- `maxUnpackedBytes`: bytes inflated, replacing the 2 GiB cap (the
+  ratio cap still applies); also bounds a raw tarball
+
+Exceeding one throws an error whose `cause` is
+`{ code: 'ETARLIMIT', name, found, max }`, `name` being the option.
+`found` is left out when a gzip or brotli tarball inflates past
+`maxUnpackedBytes`, as its full size is not known.
+
 ### gitArchiveCommit(tarData)
 
 The commit a `git archive` tarball was made from: the full sha in the

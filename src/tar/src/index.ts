@@ -1,5 +1,13 @@
 export { unpack, unpackToStoreSync } from './unpack.ts'
 export type { TarballFormat } from './unpack.ts'
+export { readEntries } from './read-entries.ts'
+export type {
+  ReadEntriesLimits,
+  ReadEntriesOptions,
+  TarDirectory,
+  TarEntry,
+  TarFile,
+} from './read-entries.ts'
 export { gitArchiveCommit } from './git-archive-commit.ts'
 export { cloneAvailable } from './clonefile.ts'
 export * from './link-tree.ts'
