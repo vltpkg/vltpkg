@@ -219,10 +219,52 @@ t.test('path rules', t => {
     ['/'],
     'a file cannot be the root',
   )
+  // on Windows a drive letter is relative to the working drive, and
+  // outside the root on any other; elsewhere it is part of the name
+  const drive =
+    process.platform === 'win32' ? driveOf(process.cwd()) : undefined
   t.strictSame(
-    read([{ path: 'package/c:foo', size: 1 }, 'c']),
-    process.platform === 'win32' ? [] : ['c:foo c'],
-    'a drive letter is a name off Windows',
+    read([
+      { path: 'package/c:foo', size: 1 },
+      'c',
+      { path: 'package/q:bar', size: 1 },
+      'q',
+    ]),
+    drive === undefined ?
+      ['c:foo c', 'q:bar q']
+    : [
+        ...(drive === 'c' ? ['foo c'] : []),
+        ...(drive === 'q' ? ['bar q'] : []),
+      ],
+    'drive letters',
+  )
+  t.end()
+})
+
+t.test('a body may not run into the end of the tarball', t => {
+  // 2048 bytes declared, one 512 byte block before the terminator
+  const short = makeTar([
+    ...pjEntry,
+    { path: 'package/short', size: 2048 },
+    Buffer.alloc(512, 'x'),
+  ])
+  const runsPast = {
+    message: 'Invalid tarball: entry runs past the end',
+    cause: { found: 2048, offset: 1024 },
+  }
+  t.throws(() => readEntries(short), runsPast)
+  t.throws(() => unpackSync(short, t.testdirName), runsPast, 'unpack')
+  // a body that ends right where the terminator starts is fine
+  const exact = makeTar([
+    ...pjEntry,
+    { path: 'package/exact', size: 1000 },
+    Buffer.alloc(1000, 'x'),
+  ])
+  // two headers, one body block, two padded body blocks, terminator
+  t.equal(exact.length, 512 * 3 + 1024 + 1024)
+  t.strictSame(
+    readEntries(exact).map(e => e.path),
+    ['package.json', 'exact'],
   )
   t.end()
 })
@@ -375,8 +417,37 @@ t.test('limits', t => {
       () => readEntries(bomb, { maxUnpackedBytes: 1024 * 1024 }),
       {
         message: 'tarball exceeds maximum unpacked size',
-        ...err('maxUnpackedBytes', bomb.length, 1024 * 1024),
+        cause: {
+          code: 'ETARLIMIT',
+          name: 'maxUnpackedBytes',
+          max: 1024 * 1024,
+        },
       },
+    )
+    // zlib does not say how big it would have been
+    const found = (f: () => unknown) => {
+      try {
+        f()
+      } catch (er) {
+        return 'found' in ((er as Error).cause as object)
+      }
+    }
+    t.equal(
+      found(() =>
+        readEntries(bomb, { maxUnpackedBytes: 1024 * 1024 }),
+      ),
+      false,
+      'no found for gzip',
+    )
+    t.equal(
+      found(() =>
+        readEntries(brotliCompressSync(tar), {
+          format: 'brotli',
+          maxUnpackedBytes: 1024,
+        }),
+      ),
+      false,
+      'no found for brotli',
     )
     t.throws(
       () =>
@@ -384,7 +455,13 @@ t.test('limits', t => {
           format: 'brotli',
           maxUnpackedBytes: 1024,
         }),
-      err('maxUnpackedBytes', brotliCompressSync(tar).length, 1024),
+      {
+        cause: {
+          code: 'ETARLIMIT',
+          name: 'maxUnpackedBytes',
+          max: 1024,
+        },
+      },
     )
     // a raw tar is held to it too, but only when it is passed in
     t.throws(

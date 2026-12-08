@@ -84,6 +84,8 @@ drive; elsewhere it is part of the name.
 
 Exceeding one throws an error whose `cause` is
 `{ code: 'ETARLIMIT', name, found, max }`, `name` being the option.
+`found` is left out when a gzip or brotli tarball inflates past
+`maxUnpackedBytes`, as its full size is not known.
 
 ### gitArchiveCommit(tarData)
 

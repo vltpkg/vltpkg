@@ -64,22 +64,24 @@ const limitError = (
   max: number,
 ) => error(message, { code: 'ETARLIMIT', name, found, max })
 
+// `found` only for a raw tar: zlib stops at `max` without saying how
+// much more there was, and the input length is no measure of it.
 const unpackedSizeError = (
-  found: number,
   max: number,
+  found?: number,
   cause?: unknown,
 ) =>
   error('tarball exceeds maximum unpacked size', {
     code: 'ETARLIMIT',
     name: 'maxUnpackedBytes',
-    found,
     max,
+    ...(found === undefined ? {} : { found }),
     cause,
   })
 
-const unzipError = (er: unknown, found: number, max: number) =>
+const unzipError = (er: unknown, max: number) =>
   (er as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' ?
-    unpackedSizeError(found, max, er)
+    unpackedSizeError(max, undefined, er)
   : er
 
 const unzip = async (input: Buffer, ceiling?: number) => {
@@ -91,8 +93,7 @@ const unzip = async (input: Buffer, ceiling?: number) => {
         maxOutputLength: max,
         chunkSize: gzipChunkSize(input, max),
       },
-      (er, result) =>
-        er ? rej(unzipError(er, input.length, max)) : res(result),
+      (er, result) => (er ? rej(unzipError(er, max)) : res(result)),
     ),
   )
 }
@@ -105,7 +106,7 @@ const unzipSync = (input: Buffer, ceiling?: number): Buffer => {
       chunkSize: gzipChunkSize(input, max),
     })
   } catch (er) {
-    throw unzipError(er, input.length, max)
+    throw unzipError(er, max)
   }
 }
 
@@ -120,8 +121,7 @@ const brotli = async (input: Buffer, ceiling?: number) => {
         maxOutputLength: max,
         chunkSize: brotliChunkSize(input, max),
       },
-      (er, result) =>
-        er ? rej(unzipError(er, input.length, max)) : res(result),
+      (er, result) => (er ? rej(unzipError(er, max)) : res(result)),
     ),
   )
 }
@@ -134,14 +134,14 @@ const brotliSync = (input: Buffer, ceiling?: number): Buffer => {
       chunkSize: brotliChunkSize(input, max),
     })
   } catch (er) {
-    throw unzipError(er, input.length, max)
+    throw unzipError(er, max)
   }
 }
 
 // a raw tar is only held to a ceiling the caller passed in
 const checkRaw = (input: Buffer, ceiling?: number): Buffer => {
   if (ceiling !== undefined && input.length > ceiling) {
-    throw unpackedSizeError(input.length, ceiling)
+    throw unpackedSizeError(ceiling, input.length)
   }
   return input
 }
@@ -450,8 +450,16 @@ export const parseEntries = (
         },
       )
     }
+    const end = offset + 512 * Math.ceil(size / 512)
+    // the body may not run into the two zero blocks that end the tarball
+    if (end > buffer.length - 1024) {
+      throw error('Invalid tarball: entry runs past the end', {
+        found: size,
+        offset: offset - 512,
+      })
+    }
     const body = buffer.subarray(offset, offset + size)
-    offset += 512 * Math.ceil(size / 512)
+    offset = end
 
     switch (h.type) {
       case 'File':
