@@ -14,6 +14,7 @@ import type {
   TransitiveRow,
 } from './rows.ts'
 import type {
+  Advised,
   Entry,
   Reached,
   ViewerRow,
@@ -36,17 +37,29 @@ import {
   storedFlagText,
   viaText,
 } from './text-transitive.ts'
-import { FIELD_WORDS, pathText, plural, push, short } from './text.ts'
 import {
+  cmp,
+  FIELD_WORDS,
+  pathText,
+  plural,
+  push,
+  severityOf,
+  severityRank,
+  short,
+} from './text.ts'
+import {
+  ADVISORY_COLOURS,
   COUNT_COLOURS,
   GLYPHS,
   HEADING,
   MISSING,
   NARROWS,
   ROUTE,
+  severityColour,
 } from './theme.ts'
 import type { Mark } from './theme.ts'
 
+type Advisory = LockfileDiffTypes.Advisory
 type Consumer = LockfileDiffTypes.Consumer
 type Movement = LockfileDiffTypes.Movement
 type PackageRef = LockfileDiffTypes.PackageRef
@@ -402,6 +415,19 @@ const subjectOf = (row: PackageRow): Subject => {
         slots: [],
         peers: [],
       }
+    case 'advisory': {
+      const { ref, advisories } = row.row
+      return {
+        target: ref,
+        words: [
+          `${plural(advisories.length, 'advisory', 'advisories')} this version brings`,
+        ],
+        more: [],
+        workspaces: [],
+        slots: [],
+        peers: [],
+      }
+    }
     case 'family': {
       // what its members share: their versions, how they got here
       const members = row.members.filter(isTransitive)
@@ -466,6 +492,127 @@ const rowPara = (
       hang: indent + 2,
       long: 'whole',
     })
+
+/** what a missing severity says */
+const NO_SEVERITY = '(none)'
+
+/**
+ * The advisories a version brings in, by severity as the lookup says
+ * each, the known ones first, with their identifiers: the CVE id, else
+ * the advisory id, else the alert type. Then how many the version it
+ * replaces had that it does not, and theirs.
+ */
+const advisoryParas = (brings: Advisory[], fixes: Advisory[]) => {
+  const idOf = (a: Advisory) => safe(a.id ?? a.type)
+  const bySeverity = new Map<string, string[]>()
+  for (const a of brings) push(bySeverity, severityOf(a), idOf(a))
+  const groups: [label: Seg, ids: string[], dim: boolean][] = [
+    ...[...bySeverity]
+      .sort(
+        ([a], [b]) => severityRank(a) - severityRank(b) || cmp(a, b),
+      )
+      .map(([severity, ids]): [Seg, string[], boolean] => [
+        seg(severity ? safe(severity) : NO_SEVERITY, {
+          colour: severityColour(severity),
+          bold: true,
+        }),
+        ids,
+        false,
+      ]),
+    ...(fixes.length ?
+      [
+        [
+          seg(`fixes ${fixes.length}`, {
+            colour: ADVISORY_COLOURS.fixed,
+          }),
+          fixes.map(idOf),
+          true,
+        ] satisfies [Seg, string[], boolean],
+      ]
+    : []),
+  ]
+  // the identifiers in a column 2 wider than the widest label, at most
+  // as wide as `critical` and 2: a longer label has them under it
+  const column =
+    Math.min(
+      Math.max(7, ...groups.map(([label]) => lengthOf(label.text))),
+      8,
+    ) + 2
+  return groups.flatMap(([label, ids, dim]) => {
+    const pieces = ids
+      .sort(cmp)
+      .map((id, i) => [
+        seg(i < ids.length - 1 ? `${id}  ` : id, { dim }),
+      ])
+    const pad = column - lengthOf(label.text)
+    return pad >= 2 ?
+        [
+          para([[label, seg(' '.repeat(pad))], ...pieces], {
+            hang: 2 + column,
+          }),
+        ]
+      : [
+          para([[label]]),
+          para(pieces, { indent: 2 + column, hang: 2 + column }),
+        ]
+  })
+}
+
+/**
+ * The packages of a family that bring advisories in or fix some, each
+ * version once, with how many: its own detail says which
+ */
+const memberParas = (advised: Advised, members: ViewerRow[]) => {
+  const versions = new Map(
+    members.filter(isTransitive).map(m => {
+      const { kind, name, version } = m.row.target
+      return [JSON.stringify([kind, name, version]), m]
+    }),
+  )
+  return [...versions.values()].flatMap(m => {
+    const { target } = m.row
+    const brings = advised.brings(target).length
+    const fixes = advised.fixes(target).length
+    if (!brings && !fixes) return []
+    const mark = GLYPHS[m.glyph]
+    return [
+      para(
+        [
+          [
+            glyph(mark),
+            seg(safe(pkgText({ ...target, version: '' }))),
+            seg('  '),
+          ],
+          [
+            seg(safe(short(target.version)), { colour: mark.colour }),
+            seg('  '),
+          ],
+          ...(brings ?
+            [
+              [
+                seg(plural(brings, 'advisory', 'advisories'), {
+                  colour: ADVISORY_COLOURS.advisories,
+                  bold: true,
+                }),
+                seg('  '),
+              ],
+            ]
+          : []),
+          ...(fixes ?
+            [
+              [
+                seg(`fixes ${fixes}`, {
+                  colour: ADVISORY_COLOURS.fixed,
+                }),
+              ],
+            ]
+          : []),
+        ],
+        { hang: 4 },
+      ),
+    ]
+  })
+}
 
 /** a dependency of the package that differs between its versions */
 const slotPara = ({ name, from, to }: SlotChange) => {
@@ -764,6 +911,19 @@ export const detailOf = ({
     ]
 
     const { target, dependents } = s
+    // what a lookup says of its version: first on a row of `SECURITY`;
+    // of a family, which of its packages bring some in or fix some
+    const { advised } = rows
+    const advisories = (target && advised?.brings(target)) ?? []
+    const fixes = (target && advised?.fixes(target)) ?? []
+    const said =
+      advised && row.kind === 'family' ?
+        memberParas(advised, row.members)
+      : advisories.length || fixes.length ?
+        advisoryParas(advisories, fixes)
+      : []
+    if (said.length) out.push(...heading('ADVISORIES'), ...said)
+
     const found = target && waysOf(target)
     const ways = found?.ways ?? []
     // the workspaces and the packages it moved for

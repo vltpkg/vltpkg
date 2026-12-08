@@ -14,6 +14,7 @@ import type {
   ViewerRow,
 } from '../../../src/commands/diff/sections.ts'
 import {
+  ADVISORY_COLOURS,
   BAR,
   BAR_CHAR,
   CURSOR,
@@ -29,6 +30,7 @@ import {
   ROUTE,
   RULE,
   SECTION_COLOURS,
+  severityColour,
   TAGS,
 } from '../../../src/commands/diff/theme.ts'
 import { alsoSection } from '../../../src/commands/diff/text-direct.ts'
@@ -78,6 +80,7 @@ t.test('every section and glyph has its colour', async t => {
     're-resolved',
     'edited',
     'check',
+    'security',
     'workspace',
     'workspace-added',
     'workspace-removed',
@@ -96,6 +99,7 @@ t.test('every section and glyph has its colour', async t => {
       '→ blue',
       '~ blue',
       '! yellow',
+      '! red',
       '· gray',
       '+ green',
       '- red',
@@ -124,6 +128,21 @@ t.test('every section and glyph has its colour', async t => {
   t.equal(HEADING, 'gray')
   t.strictSame(ROUTE, { branch: '└─', join: '›', colour: 'gray' })
   t.equal(MISSING, 'red')
+  t.strictSame(ADVISORY_COLOURS, {
+    advisories: 'red',
+    fixed: 'green',
+    lookup: 'yellow',
+  })
+})
+
+t.test('the colour of a severity, as the lookup says it', async t => {
+  t.strictSame(
+    ['critical', 'high', 'medium', 'low', 'unrated', ''].map(
+      severityColour,
+    ),
+    ['red', 'red', 'yellow', 'gray', 'yellow', 'yellow'],
+    'red for critical and high, gray for low, yellow for any other',
+  )
 })
 
 t.test('what each glyph and tag means', async t => {
@@ -138,12 +157,16 @@ t.test('what each glyph and tag means', async t => {
     're-resolved',
     'edited',
     'check',
+    'security',
     'workspace',
     'workspace-added',
     'workspace-removed',
     'workspace-moved',
     'hidden',
   ])
+  // the two `!` read apart without colour
+  t.match(GLYPHS.check.means, /^check first: /)
+  t.match(GLYPHS.security.means, /^an advisory /)
   const meanings = [...Object.values(GLYPHS), MORE, FEWER].map(
     m => m.means,
   )

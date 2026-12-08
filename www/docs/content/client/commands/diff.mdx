@@ -120,13 +120,18 @@ Also
 
 - **Header**: the two sides, how many packages changed, the packages
   added, removed and changed, how many changes are hidden, and a bar
-  of the kinds of change. Under `--scope` or `--target` the counts are
-  the filter's, and a third line names the filter. That line also
-  shows a chip for each narrowing of the list (below).
-- **List**: the rows by kind of change, the riskiest first:
-  `CHECK FIRST`, `MAJOR VERSIONS`, `DOWNGRADED`, `REMOVED`, `ADDED`,
-  `UPGRADED` and `RE-RESOLVED`. Each heading counts its rows. A row
-  has a glyph, the package, its versions, where it lands (the
+  of the kinds of change. With `--audit` it also says how many
+  advisories the new versions bring in and how many they fix, or
+  `no new advisories`, and in yellow a lookup that did not complete or
+  checked no package: `advisories: 290 of 303 packages checked`,
+  `advisory lookup timed out` or `advisory lookup failed`, in a
+  shorter form when the line is short. Under `--scope` or `--target`
+  the counts are the filter's, and a third line names the filter. That
+  line also shows a chip for each narrowing of the list (below).
+- **List**: the rows by kind of change, the riskiest first: `SECURITY`
+  (below), `CHECK FIRST`, `MAJOR VERSIONS`, `DOWNGRADED`, `REMOVED`,
+  `ADDED`, `UPGRADED` and `RE-RESOLVED`. Each heading counts its rows.
+  A row has a glyph, the package, its versions, where it lands (the
   workspace, or how many; in `RE-RESOLVED`, the dependent it moved
   for) and tags such as `direct`, `dev`, `optional`, `outside ^1.2.3`
   or `next to 2.8.3`. A section shows its first 6 rows and `▾ N more`,
@@ -143,12 +148,22 @@ Also
   dependent's own update are counted as hidden; `i` lists them by
   class under `HIDDEN BY DEFAULT`, and so does the viewer when nothing
   else changed. `--all` starts with every section open and the hidden
-  rows listed.
+  rows listed. With `--audit`, `SECURITY` comes first: one row per
+  version that brings advisories in, with how many, the worst severity
+  first, then the most advisories. Every row whose version brings
+  advisories in, in any section, ends with a flag such as `4!` that
+  says how many.
 - **Detail**: what the cursor's row is about. From 100 columns it is
   beside the list and follows the cursor; in a narrower terminal Enter
   opens it on the whole screen. Its first lines are the package, its
   versions, the kind of change, whether it is a direct dependency and
   the row's tags, then a block for each thing there is to say:
+  - `ADVISORIES`: with `--audit`, first: the advisories the version
+    brings in by severity, as the lookup names it (red for `critical`
+    and `high`, gray for `low`, yellow for any other), each by its CVE
+    id, else its advisory id, else its alert type; then `fixes N` and
+    the advisories the version it replaces had and it does not. A
+    family's lists its packages that bring some in or fix some
   - `WHY IT IS HERE`: the dependents it moved for, then the shortest
     ways down from the workspaces to the version, on the base side for
     a version that left
@@ -181,16 +196,17 @@ Also
   keeps the query and gives the keys back to the list, Esc or `←`
   clears it. Enter on a `WORKSPACES` row lists only the rows that land
   in that workspace, a re-resolution where the packages it is for are
-  reached (`CHECK FIRST` stays, `WORKSPACES` is not listed, and a
-  query that found the workspace by its path goes): a row's where then
-  says how many other workspaces it goes to (`+42 workspaces`), and
-  nothing when it goes to no other. `d` lists the direct dependencies
-  only (`CHECK FIRST` stays), `i` the hidden rows, and `a` opens every
-  section or folds them all back. Narrowings combine, each shown as a
-  chip on the third line; each heading counts what it lists, while the
-  header's counts stay those of the whole diff. Esc undoes the latest
-  narrowing first, the query or the workspace. When nothing is left,
-  the list says `nothing matches`.
+  reached (`SECURITY` and `CHECK FIRST` stay, `WORKSPACES` is not
+  listed, and a query that found the workspace by its path goes): a
+  row's where then says how many other workspaces it goes to
+  (`+42 workspaces`), and nothing when it goes to no other. `d` lists
+  the direct dependencies only (`SECURITY` and `CHECK FIRST` stay),
+  `i` the hidden rows, and `a` opens every section or folds them all
+  back. Narrowings combine, each shown as a chip on the third line;
+  each heading counts what it lists, while the header's counts stay
+  those of the whole diff. Esc undoes the latest narrowing first, the
+  query or the workspace. When nothing is left, the list says
+  `nothing matches`.
 - **Legend**: `?` shows what each glyph and tag means, and the counts
   of the two lockfiles: their entries and workspaces, the peer
   variants added or dropped, and the packages that changed to another

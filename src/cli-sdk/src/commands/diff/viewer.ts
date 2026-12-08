@@ -39,6 +39,9 @@ export const viewer = async (
       ...r,
       color: !!options.colors,
       all,
+      // a filter's own lookup compares nothing
+      advisories:
+        flags.audit === true ? r.diff.advisories : undefined,
     }),
     // Ctrl+C reaches the app, which knows its exit status
     { alternateScreen: true, exitOnCtrlC: false },

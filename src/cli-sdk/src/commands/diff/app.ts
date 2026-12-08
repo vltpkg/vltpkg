@@ -10,8 +10,15 @@ import type { ReactElement } from 'react'
 import { detailOf, linesOf, reachedOn, words } from './detail.ts'
 import type { Para } from './detail.ts'
 import type { DirectRow, NonEmpty, TransitiveRow } from './rows.ts'
-import { queryOpens, viewerRows, workspaceOf } from './sections.ts'
+import {
+  advisoryCount,
+  queryOpens,
+  viewerRows,
+  withAdvisories,
+  workspaceOf,
+} from './sections.ts'
 import type {
+  Advised,
   Entry,
   Listed,
   ViewerRow,
@@ -34,6 +41,7 @@ import {
   sideText,
 } from './text.ts'
 import {
+  ADVISORY_COLOURS,
   BAR,
   BAR_CHAR,
   COUNT_COLOURS,
@@ -51,6 +59,7 @@ import {
 } from './theme.ts'
 import type { Colour, Mark } from './theme.ts'
 
+type Advisories = LockfileDiffTypes.Advisories
 type Movement = LockfileDiffTypes.Movement
 type PackageRef = LockfileDiffTypes.PackageRef
 
@@ -62,6 +71,12 @@ export type AppProps = {
   color: boolean
   /** every section open from the start, as `--all` */
   all: boolean
+  /**
+   * What `--audit` looked up. `diff.advisories` is not read: a filter
+   * that reads advisories sets it to its own lookup, which compares
+   * nothing.
+   */
+  advisories?: Advisories
 }
 
 /** what a row of the list says, its strings printed as plain data */
@@ -246,6 +261,17 @@ export const cellsOf = (diff: LockfileDiff) => {
 
   const of = (row: ViewerRow): Cells => {
     switch (row.kind) {
+      case 'advisory': {
+        // the version, and how many advisories it brings in
+        const { ref, advisories } = row.row
+        return cells(
+          row,
+          pkgText({ ...ref, version: '' }),
+          short(ref.version),
+          plural(advisories.length, 'advisory', 'advisories'),
+          [],
+        )
+      }
       case 'check':
         return {
           kind: 'sentence',
@@ -360,37 +386,58 @@ const WHERE = 18
 
 /**
  * The widths of a row's cells, the blank column that ends each one
- * included.
+ * included. `flag` is 0 without a lookup of advisories.
  */
-type Widths = { name: number; versions: number; tags: number }
+type Widths = {
+  name: number
+  versions: number
+  tags: number
+  flag: number
+}
+
+/** a row's flag: how many advisories its version brings in, if any */
+const flagText = (n: number) => (n ? `${n}!` : '')
 
 /**
  * The widths of the cells of the rows listed: versions 2 columns wider
  * than the longest, at most 20; the name 2 wider than the longest, at
- * most `most`, giving way to where; the tags take the rest.
+ * most `most`, giving way to where; with a lookup of advisories, the
+ * flag 4 columns at the right edge, wider for a flag that needs it; the
+ * tags take the rest.
  */
 const widthsOf = (
   stops: Stop[],
   cellsOf: (row: ViewerRow) => Cells,
   width: number,
   most: number,
+  flagOf?: (row: ViewerRow) => number,
 ): Widths => {
   let names = 0
   let versions = 0
+  let flags = 3
   for (const { entry } of stops) {
     if (entry.kind !== 'row') continue
+    if (flagOf) {
+      flags = Math.max(flags, flagText(flagOf(entry.row)).length)
+    }
     const c = cellsOf(entry.row)
     if (c.kind === 'sentence') continue
     names = Math.max(names, lengthOf(c.name) + (entry.of ? 2 : 0))
     versions = Math.max(versions, lengthOf(c.versions))
   }
   versions = Math.min(20, versions + 2)
+  const flag = flagOf ? flags + 1 : 0
   const name = Math.min(
     most,
     names + 2,
-    Math.max(8, width - 4 - versions - WHERE),
+    Math.max(8, width - 4 - versions - WHERE - flag),
   )
-  return { name, versions, tags: width - 4 - name - versions - WHERE }
+  return {
+    name,
+    versions,
+    tags: width - 4 - name - versions - WHERE - flag,
+    flag,
+  }
 }
 
 /** as many whole tags as fit in `width`, `direct` first */
@@ -435,13 +482,15 @@ const whereText = (
 
 /**
  * The segments of an entry of the list, without its marker. `within` a
- * workspace, where says how far past it the row goes.
+ * workspace, where says how far past it the row goes. With a lookup of
+ * advisories, a row's flag ends it.
  */
 const entrySegs = (
   entry: Entry,
   cellsOf: (row: ViewerRow) => Cells,
   widths: Widths,
   within?: readonly number[],
+  flagOf?: (row: ViewerRow) => number,
 ): Seg[] => {
   if (entry.kind === 'more') {
     return [glyph(MORE), seg(`${entry.more} more`, { dim: true })]
@@ -456,12 +505,26 @@ const entrySegs = (
   const { mark, name, bold, versions, tags } = cells
   // a member, under its family or class
   const indent = entry.of ? '  ' : ''
+  const tagged = tagsText(tags, widths.tags - 1)
   return [
     glyph(mark),
     seg(cell(indent + name, widths.name), { bold }),
     seg(cell(versions, widths.versions), { colour: mark.colour }),
     seg(cell(whereText(cells, within), WHERE), { dim: true }),
-    seg(tagsText(tags, widths.tags - 1), { dim: true }),
+    ...(flagOf ?
+      [
+        // the flag at the right edge, after a blank column of its own
+        seg(
+          tagged +
+            ' '.repeat(Math.max(0, widths.tags - lengthOf(tagged))),
+          { dim: true },
+        ),
+        seg(
+          `${flagText(flagOf(entry.row)).padStart(widths.flag - 1)} `,
+          { colour: ADVISORY_COLOURS.advisories, bold: true },
+        ),
+      ]
+    : [seg(tagged, { dim: true })]),
   ]
 }
 
@@ -604,8 +667,13 @@ const once = <K, V>(make: (key: K) => V) => {
   }
 }
 
-const modelOf = ({ diff, base, head }: AppProps) => {
-  const rows = viewerRows(diff, reachedOn(diff, head))
+const modelOf = ({ diff, base, head, advisories }: AppProps) => {
+  const rows = withAdvisories(
+    viewerRows(diff, reachedOn(diff, head)),
+    diff,
+    advisories,
+  )
+  const { advised } = rows
   const cells = once(cellsOf(diff))
   const totals = diff.filter?.totals ?? diff.totals
   return {
@@ -614,6 +682,9 @@ const modelOf = ({ diff, base, head }: AppProps) => {
     cells,
     totals,
     detail: detailOf({ diff, base, head, rows, cells }),
+    /** with a lookup, how many advisories a row's version brings in */
+    flag:
+      advised && ((row: ViewerRow) => advisoryCount(advised, row)),
     /** the legend in a width */
     legend: once((width: number) => legendOf(diff, width)),
   }
@@ -652,6 +723,55 @@ const barOf = (rows: ViewerRows): Seg[] => {
 }
 
 type Props = { m: Model; columns: number; color: boolean }
+
+/**
+ * What line 2 says of a lookup of advisories: how many the new
+ * versions bring in, or that they bring none, and how many they fix;
+ * then, in a long and a short form, a lookup that did not complete or
+ * that checked no package
+ */
+const lookupOf = (
+  advised?: Advised,
+): { counts: Seg[][]; said?: [long: Seg, short: Seg] } => {
+  if (!advised) return { counts: [] }
+  const { status, checked, unchecked, introduced, fixed } =
+    advised.lookup
+  // a package on both sides, or for two reasons, is one
+  const left = new Set(
+    unchecked.map(u => JSON.stringify([u.kind, u.name, u.version])),
+  ).size
+  // a complete lookup that checked none is not one that found none
+  const said: [long: string, short: string] | undefined =
+    status === 'timeout' ?
+      ['advisory lookup timed out', 'lookup timed out']
+    : status === 'failed' ?
+      ['advisory lookup failed', 'lookup failed']
+    : status === 'partial' || (!checked && left) ?
+      [
+        `advisories: ${checked} of ${plural(checked + left, 'package')} checked`,
+        `${checked} of ${checked + left} checked`,
+      ]
+    : undefined
+  const counts = [
+    introduced.length ?
+      seg(plural(introduced.length, 'advisory', 'advisories'), {
+        colour: ADVISORY_COLOURS.advisories,
+        bold: true,
+      })
+    : !said &&
+      seg('no new advisories', { colour: ADVISORY_COLOURS.fixed }),
+    fixed.length > 0 &&
+      seg(`${fixed.length} fixed`, {
+        colour: ADVISORY_COLOURS.fixed,
+      }),
+  ]
+    .filter((s): s is Seg => !!s)
+    .map(s => [s])
+  if (!said) return { counts }
+  const yellow = (text: string) =>
+    seg(text, { colour: ADVISORY_COLOURS.lookup })
+  return { counts, said: [yellow(said[0]), yellow(said[1])] }
+}
 
 /** A chip of line 3: one that gives way is cut when the line is short. */
 type Chip = { text: string; gives?: boolean }
@@ -729,28 +849,53 @@ export const Header = ({
       ]
     : []
   const sides = `${safe(sideText(diff.base))} → ${safe(sideText(diff.head))}`
+  const lookup = lookupOf(rows.advised)
   const counts = [
-    totals.added &&
-      seg(`+${totals.added} added`, { colour: COUNT_COLOURS.added }),
-    totals.removed &&
-      seg(`-${totals.removed} removed`, {
-        colour: COUNT_COLOURS.removed,
-      }),
-    totals.changed &&
-      seg(`${totals.changed} changed`, {
-        colour: COUNT_COLOURS.changed,
-      }),
-    rows.hidden && seg(`${rows.hidden} hidden`, { dim: true }),
+    ...[
+      totals.added &&
+        seg(`+${totals.added} added`, {
+          colour: COUNT_COLOURS.added,
+        }),
+      totals.removed &&
+        seg(`-${totals.removed} removed`, {
+          colour: COUNT_COLOURS.removed,
+        }),
+      totals.changed &&
+        seg(`${totals.changed} changed`, {
+          colour: COUNT_COLOURS.changed,
+        }),
+    ]
+      .filter((s): s is Seg => !!s)
+      .map(s => [s]),
+    ...lookup.counts,
   ]
-    .filter((s): s is Seg => !!s)
-    .map(s => [s])
+  const hidden =
+    rows.hidden ? [[seg(`${rows.hidden} hidden`, { dim: true })]] : []
   const second = (groups: Seg[][]) => [
     seg(' '),
     ...groups.flatMap((g, i) => (i ? [seg('   '), ...g] : g)),
   ]
-  // the bar drops under 70 columns, and where it does not fit whole
+  // the bar drops under 70 columns, and where it does not fit whole;
+  // then the hidden count; then what a lookup says takes its short
+  // form and stays, and the counts before it give way whole from the
+  // end. Without a lookup's words, its counts give way whole and the
+  // package counts are cut.
   const bar = barOf(rows)
-  const withBar = second([...counts, bar])
+  const { said } = lookup
+  const long = said ? [[said[0]]] : []
+  const short = said ? [[said[1]]] : []
+  const drops = said ? counts.length : lookup.counts.length
+  const tries = [
+    ...(bar.length > 0 && columns >= 70 ?
+      [[...counts, ...long, ...hidden, bar]]
+    : []),
+    [...counts, ...long, ...hidden],
+    [...counts, ...long],
+    ...Array.from({ length: drops + 1 }, (_, n) => [
+      ...counts.slice(0, counts.length - n),
+      ...short,
+    ]),
+  ].map(second)
   const lines = [
     [
       ...fit(
@@ -762,9 +907,10 @@ export const Header = ({
       ),
       ...right,
     ],
-    bar.length > 0 && columns >= 70 && widthOf(withBar) <= columns ?
-      withBar
-    : second(counts),
+    // the first that fits, else the last
+    tries.reduceRight((last, l) =>
+      widthOf(l) <= columns ? l : last,
+    ),
     ...(diff.filter || chips.length ?
       [chipsLine(m, chips, clears, columns)]
     : []),
@@ -830,7 +976,7 @@ export const Row = ({
   /** the importers of the workspace the list is narrowed to */
   within?: readonly number[]
 }): ReactElement => {
-  const segs = entrySegs(entry, m.cells, widths, within)
+  const segs = entrySegs(entry, m.cells, widths, within, m.flag)
   return line(
     entry.key,
     paint(
@@ -1052,7 +1198,13 @@ export const App = (props: AppProps): ReactElement => {
     } else {
       const width = pane ? columns - pane - 1 : columns
       const top = windowTop(here?.line ?? 0, lines.length, height)
-      const widths = widthsOf(stops, m.cells, width, pane ? 36 : 30)
+      const widths = widthsOf(
+        stops,
+        m.cells,
+        width,
+        pane ? 36 : 30,
+        m.flag,
+      )
       const within = workspaceOf(m.rows, state.workspace)?.workspaces
       // what a list with no row says
       const empty =

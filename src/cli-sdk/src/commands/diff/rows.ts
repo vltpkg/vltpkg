@@ -1121,20 +1121,45 @@ export const checkRows = (
     }
   }
 
-  const advised = grouped(diff.advisories?.introduced ?? [], a =>
-    JSON.stringify([a.name, a.version]),
-  )
-  for (const advisories of advised.values()) {
+  for (const row of advisoryRows(
+    diff,
+    diff.advisories?.introduced ?? [],
+  )) {
+    add(row)
+  }
+  return rows
+}
+
+/** A row of the advisories a version brings in. */
+export type AdvisoryRow = Extract<CheckRow, { kind: 'advisory' }>
+
+/**
+ * The advisories each version brings in, one row per `name@version` in
+ * the order of their first advisory, each with the version it
+ * replaces: the rows `checkRows` ends with.
+ */
+export const advisoryRows = (
+  diff: LockfileDiff,
+  introduced: Advisory[],
+): AdvisoryRow[] =>
+  [
+    ...grouped(introduced, a =>
+      JSON.stringify([a.name, a.version]),
+    ).values(),
+  ].map(advisories => {
     const [ref] = advisories
-    add({
-      key: key('advisory', ref.name, ref.version),
+    return {
+      key: JSON.stringify([
+        'check',
+        'advisory',
+        ref.name,
+        ref.version,
+      ]),
       kind: 'advisory',
       ref,
       advisories,
       from: replacementsOf(diff, ref.name).find(
         r => r.to === ref.version,
       )?.from,
-    })
-  }
-  return rows
-}
+    }
+  })

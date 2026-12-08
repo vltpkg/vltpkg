@@ -125,8 +125,12 @@ const load = async (t: Test, { ci = false } = {}) => {
     },
   })
   /** the viewer, ended by `keys` */
-  const open = async (conf: LoadedConfig, keys: string) => {
-    const done = viewer(changed, { colors: true }, conf)
+  const open = async (
+    conf: LoadedConfig,
+    keys: string,
+    r = changed,
+  ) => {
+    const done = viewer(r, { colors: true }, conf)
     await setTimeout(100)
     stdin.write(keys)
     return done
@@ -202,5 +206,43 @@ t.test('the viewer', async t => {
     process.exitCode = 1
     t.equal(await open(terminal(t, tui), '\u0003'), undefined)
     t.equal(process.exitCode, 130)
+  })
+
+  t.test('the lookup of --audit, and no other', async t => {
+    // a filter that reads advisories leaves its own lookup in the diff
+    const audited: DiffResult = {
+      ...changed,
+      diff: {
+        ...changed.diff,
+        advisories: {
+          status: 'complete',
+          checked: 2,
+          unchecked: [],
+          introduced: [
+            {
+              name: 'ms',
+              version: '2.1.3',
+              type: 'cve',
+              id: 'CVE-1',
+              severity: 'high',
+            },
+          ],
+          fixed: [],
+          carried: 0,
+        },
+      },
+    }
+    const cases: [string[], boolean][] = [
+      [[...tui, '--audit'], true],
+      [[...tui, '--target=:cve'], false],
+    ]
+    for (const [args, shown] of cases) {
+      t.test(args.join(' '), async t => {
+        const { open, output } = await load(t)
+        await open(terminal(t, args), 'q', audited)
+        t.equal(output().includes('SECURITY'), shown, 'SECURITY')
+        t.equal(output().includes('1 advisory'), shown, 'line 2')
+      })
+    }
   })
 })
