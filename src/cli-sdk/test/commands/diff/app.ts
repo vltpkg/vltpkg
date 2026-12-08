@@ -31,6 +31,8 @@ import {
   TAGS,
 } from '../../../src/commands/diff/theme.ts'
 
+type Advisories = LockfileDiffTypes.Advisories
+type Advisory = LockfileDiffTypes.Advisory
 type Side = LockfileDiffTypes.Side
 type Nodes = Record<string, unknown[]>
 
@@ -1380,10 +1382,11 @@ t.test('d, i and a', async t => {
 })
 
 t.test('the legend', async t => {
+  // a window that holds all of it
   const { press, lines, raw } = mount(
     t,
     {},
-    { columns: 120, rows: 36 },
+    { columns: 120, rows: 37 },
   )
   await setTimeout(60)
   const before = lines()
@@ -1418,7 +1421,7 @@ t.test('the legend', async t => {
       '   workspaces        2',
     ],
   )
-  t.equal(frame.length, 36)
+  t.equal(frame.length, 37)
   t.notOk(frame.some(l => Array.from(l).length > 120))
   frame = await press('j')
   t.equal(frame[3], ' LEGEND', 'all of it on the screen: no scroll')
@@ -1772,6 +1775,643 @@ t.test('a diff the list has no row for', async t => {
       [BOLD, WHITE, ON_BLUE],
       'a blue glyph, white on the bar',
     )
+  })
+})
+
+// severities as the lookup returns them: any word, or none
+const advisory = (
+  ref: string,
+  severity: string | undefined,
+  id?: string,
+  type = 'cve',
+): Advisory => {
+  const at = ref.lastIndexOf('@')
+  return {
+    name: ref.slice(0, at),
+    version: ref.slice(at + 1),
+    ...(id === undefined ? {} : { id }),
+    type,
+    severity: severity as Advisory['severity'],
+  }
+}
+
+/** a diff with the lookup of advisories `--audit` made */
+const withLookup = (
+  p: AppProps,
+  lookup: Partial<Advisories> = {},
+): AppProps => {
+  const advisories: Advisories = {
+    status: 'complete',
+    checked: 17,
+    unchecked: [],
+    introduced: [],
+    fixed: [],
+    carried: 0,
+    ...lookup,
+  }
+  return { ...p, diff: { ...p.diff, advisories }, advisories }
+}
+
+// the showcase pair: a version of MAJOR VERSIONS, of ADDED and
+// RE-RESOLVED, two of UPGRADED (one a direct dependency) bring
+// advisories in; the version one replaces had one it does not
+const introduced = [
+  advisory('ansi-regex@6.3.0', 'high', 'CVE-2026-1001'),
+  advisory('ansi-regex@6.3.0', 'low', 'CVE-2026-1002'),
+  advisory('yaml@2.9.0', 'critical', undefined, 'malware'),
+  advisory('prettier@3.9.6', 'unrated', 'CVE-2026-1003'),
+  advisory('@astrojs/check@0.9.10', 'medium', 'GHSA-aaaa-bbbb-cccc'),
+]
+const fixed = [advisory('prettier@3.9.5', 'high', 'CVE-2025-1001')]
+const audited = withLookup(props, { introduced, fixed })
+
+/** a lookup in which each registry version new on head brings one in */
+const everyNew = (p: AppProps): AppProps =>
+  withLookup(p, {
+    introduced: p.diff.packages.flatMap(
+      ({ kind, name, versions = [] }) =>
+        kind ?
+          []
+        : versions
+            .filter(v => v.on === 'head')
+            .map(v =>
+              advisory(`${name}@${v.version}`, 'high', 'CVE-1'),
+            ),
+    ),
+  })
+
+/**
+ * The flag of a row: at the right edge of the list's part of a line,
+ * before its last column, if any
+ */
+const flagOf = (line: string, columns: number) => {
+  const part = listPart(line, columns)
+  const width = columns - (paneOf(columns) && paneOf(columns) + 1)
+  const flag = /(\d+)!$/.exec(part.trimEnd())?.[1]
+  return Array.from(part.trimEnd()).length === width - 1 ?
+      flag
+    : undefined
+}
+
+t.test('advisories', async t => {
+  const unscanned = (ref: string, side: 'base' | 'head') => {
+    const { name, version } = advisory(ref, undefined)
+    return { name, version, side, reason: 'unscanned' as const }
+  }
+  const statuses: [string, AppProps][] = [
+    ['complete', audited],
+    ['complete, none brought in', withLookup(props)],
+    [
+      'partial',
+      withLookup(props, {
+        status: 'partial',
+        introduced,
+        // a package on both sides is one
+        unchecked: [
+          unscanned('cliui@8.0.1', 'base'),
+          unscanned('wrap-ansi@9.0.2', 'base'),
+          unscanned('wrap-ansi@9.0.2', 'head'),
+          {
+            ...unscanned('x@1.0.0', 'head'),
+            reason: 'not-registry',
+          },
+        ],
+      }),
+    ],
+    [
+      'timeout',
+      withLookup(props, {
+        status: 'timeout',
+        introduced: introduced.slice(0, 2),
+      }),
+    ],
+    ['failed', withLookup(props, { status: 'failed', checked: 0 })],
+    [
+      'complete, nothing checked',
+      withLookup(props, {
+        checked: 0,
+        unchecked: [
+          { ...unscanned('yaml@2.9.0', 'head'), reason: 'registry' },
+          { ...unscanned('cliui@9.0.1', 'head'), reason: 'registry' },
+        ],
+      }),
+    ],
+  ]
+  for (const [name, more] of statuses) {
+    t.test(name, async t => {
+      const { lines, raw } = mount(
+        t,
+        { ...more, color: true },
+        { columns: 120, rows: 36 },
+      )
+      await setTimeout(60)
+      const frame = lines()
+      fits(t, frame, 120, 36)
+      t.matchSnapshot(frame.join('\n'))
+      const is = (text: string, styles: number[], line = text) =>
+        t.strictSame(styleAt(raw(), text, line), styles, text)
+      const [, second = ''] = frame
+      if (name === 'complete') {
+        t.match(
+          second,
+          /^ \+6 added {3}-4 removed {3}13 changed {3}5 advisories {3}1 fixed {3}32 hidden/,
+        )
+        is('5 advisories', [BOLD, RED])
+        is('1 fixed', [GREEN])
+        is('SECURITY', [BOLD, RED])
+        is('4 SECURITY', [GRAY])
+        // the worst severity first, then the most advisories
+        t.match(
+          frame.slice(3, 9).map(l => listPart(l, 120).trimEnd()),
+          [
+            /^ 4 SECURITY ─+$/,
+            /^ {2}! yaml {2,}2\.9\.0 {2,}1 advisory {2,}1!$/,
+            /^ {2}! ansi-regex {2,}6\.3\.0 {2,}2 advisories {2,}2!$/,
+            /^ {2}! @astrojs\/check {2,}0\.9\.10 {2,}1 advisory {2,}1!$/,
+            /^ {2}! prettier {2,}3\.9\.6 {2,}1 advisory {2,}1!$/,
+            /^$/,
+          ],
+        )
+        is('! ansi-regex', [RED], '! ansi-regex')
+        is('6.3.0', [RED], '! ansi-regex')
+        is('2 advisories', [DIM], '! ansi-regex')
+        is('2!', [BOLD, RED], '! ansi-regex')
+        is('2!', [BOLD, RED], '▲ ansi-regex')
+        is('1!', [BOLD, RED], '+ yaml')
+      }
+      if (name === 'complete, none brought in') {
+        t.match(
+          second,
+          / {3}13 changed {3}no new advisories {3}32 hidden/,
+        )
+        is('no new advisories', [GREEN])
+        t.notOk(frame.some(l => l.includes('SECURITY')))
+        t.notOk(
+          frame.some(l => flagOf(l, 120)),
+          'no flag',
+        )
+      }
+      if (name === 'partial') {
+        // the packages left unchecked, whatever the reason, each once
+        t.match(
+          second,
+          / {3}13 changed {3}5 advisories {3}advisories: 17 of 20 packages checked {3}32 hidden$/,
+        )
+        is('advisories: 17 of 20 packages checked', [YELLOW])
+      }
+      if (name === 'timeout') {
+        t.match(
+          second,
+          / {3}2 advisories {3}advisory lookup timed out {3}32 hidden {3}━/,
+        )
+        is('advisory lookup timed out', [YELLOW])
+      }
+      if (name === 'failed') {
+        t.match(
+          second,
+          / {3}13 changed {3}advisory lookup failed {3}32 hidden/,
+        )
+        is('advisory lookup failed', [YELLOW])
+        t.notOk(frame.some(l => l.includes('SECURITY')))
+      }
+      if (name === 'complete, nothing checked') {
+        // not that none were found
+        t.match(
+          second,
+          / {3}13 changed {3}advisories: 0 of 2 packages checked {3}32 hidden/,
+        )
+        is('advisories: 0 of 2 packages checked', [YELLOW])
+        t.notOk(second.includes('no new advisories'))
+      }
+    })
+  }
+
+  t.test('what a lookup says stays when line 2 is short', async t => {
+    const cases: [string, Partial<Advisories>, string, string][] = [
+      [
+        'partial',
+        {
+          status: 'partial',
+          introduced,
+          fixed,
+          unchecked: [unscanned('cliui@8.0.1', 'base')],
+        },
+        '   5 advisories   1 fixed   17 of 18 checked',
+        '   17 of 18 checked',
+      ],
+      [
+        'timeout',
+        { status: 'timeout', introduced, fixed },
+        '   5 advisories   1 fixed   lookup timed out',
+        '   lookup timed out',
+      ],
+      [
+        'failed',
+        { status: 'failed', checked: 0 },
+        '   advisory lookup failed   32 hidden',
+        '   advisory lookup failed',
+      ],
+    ]
+    for (const [name, lookup, at80, at60] of cases) {
+      t.test(name, async t => {
+        const { lines, resize, raw } = mount(
+          t,
+          { ...withLookup(props, lookup), color: true },
+          { columns: 80, rows: 24 },
+        )
+        await setTimeout(60)
+        const counts = ' +6 added   -4 removed   13 changed'
+        t.equal(lines()[1], counts + at80, '80 columns')
+        t.equal(
+          (await resize(60, 24))[1],
+          counts + at60,
+          '60 columns',
+        )
+        t.strictSame(
+          styleAt(raw(), at60.trim(), counts),
+          [YELLOW],
+          'in yellow',
+        )
+      })
+    }
+  })
+
+  t.test('a complete lookup that left some out', async t => {
+    // packages from no registry or another one are not asked about:
+    // the lookup still completed
+    const { lines, raw } = mount(
+      t,
+      {
+        ...withLookup(props, {
+          unchecked: [
+            {
+              name: 'x',
+              version: '1.0.0',
+              side: 'head',
+              reason: 'not-registry',
+            },
+            {
+              name: 'yaml',
+              version: '2.9.0',
+              side: 'head',
+              reason: 'registry',
+            },
+          ],
+        }),
+        color: true,
+      },
+      { columns: 120, rows: 36 },
+    )
+    await setTimeout(60)
+    const [, second = ''] = lines()
+    t.match(
+      second,
+      / {3}13 changed {3}no new advisories {3}32 hidden {3}━/,
+    )
+    t.strictSame(styleAt(raw(), 'no new advisories'), [GREEN])
+    t.notOk(second.includes('checked'))
+  })
+
+  t.test('the counts of a lookup give way whole', async t => {
+    const many = (n: number, ref: string) =>
+      Array.from({ length: n }, (_, i) =>
+        advisory(ref, 'high', `CVE-2026-${1000 + i}`),
+      )
+    const { lines, resize } = mount(
+      t,
+      withLookup(props, {
+        introduced: many(23, 'yaml@2.9.0'),
+        fixed: many(27, 'prettier@3.9.5'),
+      }),
+      { columns: 80, rows: 24 },
+    )
+    await setTimeout(60)
+    const counts =
+      ' +6 added   -4 removed   13 changed   23 advisories'
+    t.equal(
+      lines()[1],
+      `${counts}   27 fixed   32 hidden`,
+      '80 columns',
+    )
+    t.equal((await resize(62, 24))[1], `${counts}   27 fixed`)
+    t.equal((await resize(61, 24))[1], counts, 'never cut')
+    t.equal((await resize(60, 24))[1], counts)
+  })
+
+  t.test('the detail of a version that brings some', async t => {
+    const { press, lines, raw } = mount(
+      t,
+      { ...audited, color: true },
+      { columns: 120, rows: 36 },
+    )
+    await setTimeout(60)
+    const detail = () => lines().map(l => right(l))
+    t.strictSame(detail().slice(3, 9), [
+      '! yaml  2.9.0',
+      '1 advisory this version brings',
+      '',
+      'ADVISORIES',
+      '  critical  malware',
+      '',
+    ])
+    const is = (text: string, styles: number[], line = text) =>
+      t.strictSame(styleAt(raw(), text, line), styles, text)
+    is('critical', [BOLD, RED])
+    await press('j')
+    is('high', [BOLD, RED], 'high ')
+    is('low', [BOLD, GRAY], 'low ')
+    await press('j')
+    is('medium', [BOLD, YELLOW], 'medium ')
+    // an unknown severity printed as given; what it fixes
+    await press('j')
+    t.strictSame(detail().slice(6, 9), [
+      'ADVISORIES',
+      '  unrated  CVE-2026-1003',
+      '  fixes 1  CVE-2025-1001',
+    ])
+    is('unrated', [BOLD, YELLOW], 'unrated ')
+    is('fixes 1', [GREEN])
+    is('CVE-2025-1001', [DIM])
+    // the row of its update says it first too, under the chip of the
+    // query
+    await press('/prettier\rj')
+    t.strictSame(detail().slice(4, 10), [
+      '↑ prettier  3.9.5 → 3.9.6',
+      'patch update · transitive',
+      '',
+      'ADVISORIES',
+      '  unrated  CVE-2026-1003',
+      '  fixes 1  CVE-2025-1001',
+    ])
+  })
+
+  t.test('d and a workspace keep SECURITY', async t => {
+    const { press } = mount(t, audited, { columns: 80, rows: 24 })
+    await setTimeout(60)
+    let frame = await press('d')
+    t.match(
+      frame.filter(l => /^ \d+ [A-Z]/.test(l)),
+      [/^ 4 SECURITY ─/, /^ 1 UPGRADED ─/],
+    )
+    await press('d')
+    frame = await press('G\r')
+    t.match(frame[2], /in www\/docs/)
+    t.ok(frame.some(l => l.startsWith(' 4 SECURITY')))
+  })
+
+  t.test(
+    'the flag on a row of each section that can have one',
+    async t => {
+      const flags = async (p: AppProps, keys = '') => {
+        const { press, lines } = mount(
+          t,
+          { ...p, all: true },
+          { columns: 120, rows: 80 },
+        )
+        await setTimeout(60)
+        if (keys) await press(keys)
+        // its glyph, the first word of its name, its flag
+        return lines().flatMap(l => {
+          const flag = flagOf(l, 120)
+          const [, glyph, indent, name] =
+            /^[ >] (\S) ( *)(\S+)/.exec(listPart(l, 120)) ?? []
+          return flag ? [`${glyph} ${indent}${name} ${flag}`] : []
+        })
+      }
+      t.strictSame(await flags(audited), [
+        '! yaml 1',
+        '! ansi-regex 2',
+        '! @astrojs/check 1',
+        '! prettier 1',
+        '▲ ansi-regex 2',
+        '+ yaml 1',
+        '↑ @astrojs/check 1',
+        '↑ prettier 1',
+        '→ yaml 1',
+      ])
+      t.strictSame(
+        await flags(everyNew(pair('downgrade-patch'))),
+        ['! debug 1', '! ms 1', '↓ debug 1', '↓ ms 1'],
+        'DOWNGRADED',
+      )
+      // a family: its packages' together, and each listed under it
+      t.strictSame(
+        await flags(everyNew(pair('vltpkg-7b624ae1d')), '/keyv\rG\r'),
+        [
+          '! @keyv/bigmap 1',
+          '! @keyv/serialize 1',
+          '! keyv 1',
+          '+ 11 11',
+          '+   @keyv/bigmap 1',
+          '+   @keyv/serialize 1',
+          '+   keyv 1',
+        ],
+      )
+      // a member of a class hidden by default
+      t.strictSame(
+        await flags(
+          withLookup(props, {
+            introduced: [
+              advisory('wrap-ansi@9.0.2', 'high', 'CVE-1'),
+            ],
+          }),
+          '/wrap-ansi',
+        ),
+        ['! wrap-ansi 1', '▲ wrap-ansi 1', '=   wrap-ansi 1'],
+      )
+    },
+  )
+
+  t.test('with a flag, no line is wider than the window', async t => {
+    const long = 'p'.repeat(70)
+    const named = (version: string) =>
+      lock(
+        [pkg(`${long}@${version}`), pkg('ok@1.0.0')],
+        [
+          [root, long, `prod * ${pkg(`${long}@${version}`)}`],
+          [root, 'ok', `prod * ${pkg('ok@1.0.0')}`],
+        ],
+      )
+    const cases: [string, AppProps][] = [
+      ['vltpkg-f9956d13', { ...everyNew(props), all: true }],
+      [
+        'a name of 70 characters',
+        {
+          ...everyNew(
+            propsOf(
+              named('1.0.0'),
+              named('2.0.0-a-very-long-prerelease'),
+            ),
+          ),
+          all: true,
+        },
+      ],
+      ['cells their text fills', everyNew(filled)],
+      [
+        'a flag of 3 digits',
+        withLookup(props, {
+          introduced: Array.from({ length: 100 }, (_, i) =>
+            advisory('yaml@2.9.0', 'high', `CVE-${i}`),
+          ),
+        }),
+      ],
+    ]
+    for (const [name, more] of cases) {
+      for (const columns of [60, 80, 100, 120, 200]) {
+        t.test(`${name}, ${columns} columns`, async t => {
+          const { press, lines } = mount(t, more, {
+            columns,
+            rows: 20,
+          })
+          await setTimeout(60)
+          let frame = lines()
+          fits(t, frame, columns, 20)
+          // every flag at the right edge of the list, a blank after it
+          const ends = (f: string[]) =>
+            f.filter(l => flagOf(l, columns)).length
+          let flagged = ends(frame)
+          for (let i = 0; i < 6; i++) {
+            frame = await press(pageDown)
+            fits(t, frame, columns, 20)
+            flagged += ends(frame)
+          }
+          t.ok(flagged, 'some rows flagged')
+        })
+      }
+    }
+  })
+
+  t.test('in the legend', async t => {
+    const { press } = mount(t, audited, { columns: 120, rows: 40 })
+    await setTimeout(60)
+    const frame = (await press('?')).map(l => l.trimEnd())
+    const at = frame.indexOf(
+      '   !         check first: the lockfile records something differently',
+    )
+    t.equal(
+      frame[at + 1],
+      '   !         an advisory this version brings; a number says how many',
+      'the red ! after the yellow one, said apart',
+    )
+  })
+
+  t.test('without a lookup, no flag column', async t => {
+    const { lines } = mount(t, props, { columns: 120, rows: 36 })
+    await setTimeout(60)
+    t.notOk(lines().some(l => flagOf(l, 120)))
+    t.notOk(lines().some(l => l.includes('SECURITY')))
+  })
+
+  t.test('a filter that reads advisories is no lookup', async t => {
+    // what a filter's own lookup leaves in the diff: it compares
+    // nothing, so nothing is said of it
+    const { lines } = mount(
+      t,
+      {
+        ...props,
+        diff: {
+          ...props.diff,
+          advisories: {
+            status: 'complete',
+            checked: 4,
+            unchecked: [],
+            introduced: [],
+            fixed: [],
+            carried: 0,
+          },
+        },
+      },
+      { columns: 120, rows: 36 },
+    )
+    await setTimeout(60)
+    const frame = lines()
+    t.match(
+      frame[1],
+      /^ \+6 added {3}-4 removed {3}13 changed {3}32 hidden {3}━/,
+    )
+    t.notOk(frame.some(l => l.includes('advisor')))
+    t.notOk(frame.some(l => flagOf(l, 120)))
+    t.match(
+      listPart(String(frame[4]), 120).trimEnd(),
+      /^> ▲ ansi-regex {2,}5\.0\.1 → 6\.3\.0 {2,}www\/docs$/,
+      'no flag column',
+    )
+  })
+
+  t.test('the name of a direct dependency is bold', async t => {
+    const { raw } = mount(
+      t,
+      { ...audited, color: true },
+      { columns: 120, rows: 36 },
+    )
+    await setTimeout(60)
+    const is = (text: string, styles: number[], line = text) =>
+      t.strictSame(styleAt(raw(), text, line), styles, line)
+    is('@astrojs/check', [BOLD], '! @astrojs/check')
+    is('@astrojs/check', [BOLD], '↑ @astrojs/check')
+    is('ansi-regex', [], '! ansi-regex')
+  })
+
+  t.test('without colour', async t => {
+    const { lines, raw } = mount(
+      t,
+      withLookup(props, { status: 'timeout', introduced, fixed }),
+      { columns: 80, rows: 24 },
+    )
+    await setTimeout(60)
+    t.notOk(raw().includes('\u{1b}'), 'no escape sequence')
+    const frame = lines()
+    t.match(
+      frame[1],
+      / {3}5 advisories {3}1 fixed {3}lookup timed out$/,
+    )
+    t.match(
+      cursorRows(frame),
+      [/^> ! yaml {2,}2\.9\.0 {2,}1 advisory {2,}1! *$/],
+      'the cursor row, its flag at the right edge',
+    )
+    t.equal(flagOf(String(cursorRows(frame)[0]), 80), '1')
+  })
+
+  t.test('text from a lookup prints as data', async t => {
+    const bad =
+      '\u{0}\u{7}\u{1b}[2J\u{1b}]8;;https://x.example\u{7}\r\n'
+    const odd = '\u{9b}\u{202e}\u{200b}'
+    const { press, raw: frame } = mount(
+      t,
+      withLookup(props, {
+        introduced: [
+          advisory(
+            `aa${bad}@1.0.0${odd}`,
+            `high${odd}`,
+            undefined,
+            `t${odd}`,
+          ),
+          advisory('prettier@3.9.6', `unrated${bad}`, `CVE-${odd}1`),
+        ],
+        fixed: [advisory('prettier@3.9.5', 'high', `CVE-${bad}2`)],
+      }),
+      { columns: 120, rows: 36 },
+    )
+    await setTimeout(60)
+    const clean = (what: string) =>
+      t.strictSame(
+        frame()
+          .split('\n')
+          .filter(l => raw.test(l)),
+        [],
+        what,
+      )
+    clean('the list and the detail of the first SECURITY row')
+    t.match(frame(), /! aa\\u\{0\}\\u\{7\}\\u\{1b\}\[2J/)
+    t.match(frame(), /1\.0\.0\\u\{9b\}\\u\{202e\}\\u\{200b\}/)
+    t.match(frame(), /high\\u\{9b\}\\u\{202e\}\\u\{200b\}/)
+    t.match(frame(), /t\\u\{9b\}\\u\{202e\}\\u\{200b\}/)
+    await press('j')
+    clean('a row that fixes some')
+    t.match(frame(), /unrated\\u\{0\}\\u\{7\}/)
+    t.match(frame(), /CVE-\\u\{9b\}\\u\{202e\}\\u\{200b\}1/)
+    t.match(frame(), /CVE-\\u\{0\}\\u\{7\}\\u\{1b\}\[2J/)
   })
 })
 

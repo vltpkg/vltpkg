@@ -195,8 +195,15 @@ export const push = <K, T>(map: Map<K, T[]>, key: K, value: T) => {
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low']
 
-/** a severity's place: the known ones first, then other words, then none */
-const rank = (severity: string) => {
+/** an advisory's severity as the lookup returns it, which may be none */
+export const severityOf = (a: Advisory) =>
+  (a.severity as string | undefined) ?? ''
+
+/**
+ * A severity's place, as the lookup says it: the known ones first, then
+ * other words, then none
+ */
+export const severityRank = (severity: string) => {
   const i = SEVERITIES.indexOf(severity)
   return (
     i !== -1 ? i
@@ -208,13 +215,11 @@ const rank = (severity: string) => {
 /** the identifiers of advisories by severity: `high A, B; medium C` */
 const severityWords = (list: Advisory[]) => {
   const ids = new Map<string, string[]>()
-  for (const a of list) {
-    // as the lookup returns it, which may be none
-    const severity = (a.severity as string | undefined) ?? ''
-    push(ids, severity, esc(a.id ?? a.type))
-  }
+  for (const a of list) push(ids, severityOf(a), esc(a.id ?? a.type))
   return [...ids]
-    .sort(([a], [b]) => rank(a) - rank(b) || cmp(a, b))
+    .sort(
+      ([a], [b]) => severityRank(a) - severityRank(b) || cmp(a, b),
+    )
     .map(
       ([severity, list]) =>
         (severity ? `${esc(severity)} ` : '') +

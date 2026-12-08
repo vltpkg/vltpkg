@@ -10,6 +10,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import t from 'tap'
 import {
+  advisoryRows,
   checkRows,
   directRows,
   families,
@@ -1842,6 +1843,12 @@ t.test('check rows of results the fixtures do not give', async t => {
       from: undefined,
     },
   ])
+  // the rows it ends with, from any list of advisories
+  t.strictSame(
+    advisoryRows(result, result.advisories.introduced),
+    checkRows(result).filter(r => r.kind === 'advisory'),
+  )
+  t.strictSame(advisoryRows(result, []), [])
 
   // keys that say two values alike make them one row
   const names: CheckKeys = {

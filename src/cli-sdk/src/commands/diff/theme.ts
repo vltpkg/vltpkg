@@ -77,6 +77,11 @@ export const GLYPHS: Record<Glyph, Meant> = {
     colour: 'yellow',
     means: 'check first: the lockfile records something differently',
   },
+  security: {
+    char: '!',
+    colour: 'red',
+    means: 'an advisory this version brings; a number says how many',
+  },
   workspace: {
     char: '·',
     colour: 'gray',
@@ -172,6 +177,26 @@ export const ROUTE = {
 
 /** what the lockfile should hold and does not: no integrity */
 export const MISSING: Colour = 'red'
+
+/**
+ * The colour of a severity as the lookup says it: red for critical and
+ * high, gray for low, yellow for any other word, or none
+ */
+export const severityColour = (severity: string): Colour =>
+  severity === 'critical' || severity === 'high' ? 'red'
+  : severity === 'low' ? 'gray'
+  : 'yellow'
+
+/**
+ * What a lookup of advisories says: how many advisories versions bring
+ * in (bold, and at a row's right edge), how many they fix, and that it
+ * did not complete
+ */
+export const ADVISORY_COLOURS = {
+  advisories: 'red',
+  fixed: 'green',
+  lookup: 'yellow',
+} as const satisfies Record<string, Colour>
 
 /** the header's counts of packages */
 export const COUNT_COLOURS = {

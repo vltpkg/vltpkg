@@ -21,12 +21,15 @@ import type {
   TransitiveRow,
 } from '../../../src/commands/diff/rows.ts'
 import {
+  advisoryCount,
   CAP,
   entriesOf,
   listOf,
   queryOpens,
   SECTIONS,
+  versionOf,
   viewerRows,
+  withAdvisories,
   workspaceOf,
 } from '../../../src/commands/diff/sections.ts'
 import type {
@@ -45,9 +48,13 @@ import { transitiveSection } from '../../../src/commands/diff/text-transitive.ts
 import {
   checkFirstRows,
   cmp,
+  severityOf,
+  severityRank,
   short,
 } from '../../../src/commands/diff/text.ts'
 
+type Advisories = LockfileDiffTypes.Advisories
+type Advisory = LockfileDiffTypes.Advisory
 type Side = LockfileDiffTypes.Side
 type WorkspaceSlot = LockfileDiffTypes.WorkspaceSlot
 
@@ -145,6 +152,63 @@ const valuesOf = (r: CheckRow) =>
 const checks = (result: LockfileDiff) =>
   checkFirstRows(result, true).filter(r => r.row.kind !== 'advisory')
 
+/** severities as a lookup may return them: known words, others, none */
+const SEVERITIES: (string | undefined)[] = [
+  'high',
+  'unrated',
+  'critical',
+  undefined,
+  'low',
+  'medium',
+]
+
+/**
+ * A lookup of advisories made up from a diff: the i-th registry
+ * version new on head brings in i % 4 advisories, and every third
+ * fixes one the version it replaces had
+ */
+const stubbed = (result: LockfileDiff): Advisories => {
+  const introduced: Advisory[] = []
+  const fixed: Advisory[] = []
+  let i = 0
+  for (const p of result.packages) {
+    if (p.kind) continue
+    const { name, versions = [], replacements = [] } = p
+    for (const { version, on } of versions) {
+      if (on !== 'head') continue
+      for (let n = 0; n < i % 4; n++) {
+        introduced.push({
+          name,
+          version,
+          id: `CVE-${i}-${n}`,
+          type: 'cve',
+          severity: SEVERITIES[
+            (i + n) % SEVERITIES.length
+          ] as Advisory['severity'],
+        })
+      }
+      const from = replacements.find(r => r.to === version)?.from
+      if (from !== undefined && i % 3 === 0) {
+        fixed.push({
+          name,
+          version: from,
+          type: 'malware',
+          severity: 'critical',
+        })
+      }
+      i++
+    }
+  }
+  return {
+    status: 'complete',
+    checked: i,
+    unchecked: [],
+    introduced,
+    fixed,
+    carried: 0,
+  }
+}
+
 /** the dependencies of each workspace added or removed, by place */
 const slotsOf = (result: LockfileDiff) =>
   new Map(
@@ -158,16 +222,13 @@ const slotsOf = (result: LockfileDiff) =>
     ),
   )
 
-/**
- * The values of the four functions and of the workspaces, each once,
- * but advisories
- */
+/** The values of the four functions and of the workspaces, each once */
 const values = (result: LockfileDiff) => [
   ...directRows(result).map(r => r.key),
   ...slotsOf(result).values(),
   ...transitiveRows(result).map(r => r.key),
   ...foldedRows(result).map(r => r.key),
-  ...checks(result).map(r => valuesOf(r.row)),
+  ...checkFirstRows(result, true).map(r => valuesOf(r.row)),
 ]
 
 /** the values rows hold, as often as they hold them */
@@ -181,7 +242,7 @@ const held = (
         'workspace' in d ? String(slots.get(d.slot)) : d.key,
       )
     : r.kind === 'transitive' || r.kind === 'folded' ? [r.row.key]
-    : r.kind === 'check' ? [valuesOf(r.row)]
+    : r.kind === 'check' || r.kind === 'advisory' ? [valuesOf(r.row)]
     : r.kind === 'member' || r.kind === 'workspace' ? []
     : held(r.members, slots),
   )
@@ -316,9 +377,14 @@ t.test('every fixture pair', async t => {
   for (const [name, base, head] of cases) {
     const result = diff(base, head)
     const reach = reachedIn(result)
-    const built = viewerRows(result, reach)
+    // with a lookup made up from it: SECURITY holds the text's rows of
+    // advisories
+    const lookup = stubbed(result)
+    const audited = { ...result, advisories: lookup }
+    const unaudited = viewerRows(result, reach)
+    const built = withAdvisories(unaudited, result, lookup)
     const rows = everyRow(built)
-    const want = values(result)
+    const want = values(audited)
     t.equal(new Set(want).size, want.length, `${name}: values`)
     t.strictSame(
       held(
@@ -343,8 +409,44 @@ t.test('every fixture pair', async t => {
       rows.flatMap(r =>
         r.kind === 'check' ? [{ row: r.row, text: r.text }] : [],
       ),
-      checks(result),
+      checks(audited),
       `${name}: the text's checks and sentences, in its order`,
+    )
+    const security = built.sections.find(s => s.key === 'security')
+    t.strictSame(
+      rows.filter(r => r.kind === 'advisory'),
+      security?.rows ?? [],
+      `${name}: the advisories in SECURITY and nowhere else`,
+    )
+    t.equal(
+      security?.rows.length ?? 0,
+      checkFirstRows(audited).filter(r => r.row.kind === 'advisory')
+        .length,
+      `${name}: a row per version that brings advisories in`,
+    )
+    const worst = (r: ViewerRow) =>
+      r.kind === 'advisory' ?
+        Math.min(
+          ...r.row.advisories.map(a => severityRank(severityOf(a))),
+        )
+      : 0
+    t.ok(
+      (security?.rows ?? []).every((r, i, list) => {
+        const prev = list[i - 1]
+        if (!prev) return true
+        if (prev.kind !== 'advisory' || r.kind !== 'advisory') {
+          return false
+        }
+        const a = prev.row
+        const b = r.row
+        return (
+          (worst(prev) - worst(r) ||
+            b.advisories.length - a.advisories.length ||
+            cmp(a.ref.name, b.ref.name) ||
+            cmp(a.ref.version, b.ref.version)) < 0
+        )
+      }),
+      `${name}: the worst first, then the most, then name and version`,
     )
     t.strictSame(
       viewerFamilies(built),
@@ -380,9 +482,16 @@ t.test('every fixture pair', async t => {
       )
     }
     t.strictSame(
-      everyRow(viewerRows(result, reach)).map(r => r.key),
+      everyRow(
+        withAdvisories(viewerRows(result, reach), result, lookup),
+      ).map(r => r.key),
       keys,
       `${name}: the same keys each time, where packages are reached`,
+    )
+    t.strictSame(
+      everyRow(unaudited).map(r => r.key),
+      keys.filter(k => !security?.rows.some(r => r.key === k)),
+      `${name}: the same keys with or without a lookup`,
     )
     const at = built.sections.map(s => order.indexOf(s.key))
     t.ok(
@@ -394,7 +503,9 @@ t.test('every fixture pair', async t => {
         walk(s.rows).every(r => r.section === s.key),
         `${name}: ${s.label}: its rows`,
       )
-      if (!['hidden', 'check', 'workspaces'].includes(s.key)) {
+      if (
+        !['hidden', 'check', 'workspaces', 'security'].includes(s.key)
+      ) {
         t.ok(inOrder(s.rows), `${name}: ${s.label}: sorted`)
       }
       for (const r of s.rows) {
@@ -464,7 +575,12 @@ t.test('every fixture pair', async t => {
       .flatMap(s => s.rows)
       .filter(r => r.kind === 'workspace')
     const counted = built.sections
-      .filter(s => !['check', 'workspaces', 'hidden'].includes(s.key))
+      .filter(
+        s =>
+          !['security', 'check', 'workspaces', 'hidden'].includes(
+            s.key,
+          ),
+      )
       .flatMap(s => s.rows)
     const units = counted.flatMap(r =>
       r.kind === 'family' ? r.members : [r],
@@ -527,6 +643,7 @@ t.test('every fixture pair', async t => {
         built.sections.flatMap(s => {
           const rows = s.rows.filter(
             r =>
+              s.key === 'security' ||
               s.key === 'check' ||
               (s.key !== 'workspaces' && lands(r)),
           )
@@ -536,7 +653,7 @@ t.test('every fixture pair', async t => {
       )
       // what it lists agrees with its counts
       const listed = narrowed
-        .filter(s => s.key !== 'check' && s.key !== 'hidden')
+        .filter(s => !['security', 'check', 'hidden'].includes(s.key))
         .flatMap(s => s.rows)
       t.equal(
         listed.reduce(
@@ -562,7 +679,9 @@ t.test('every fixture pair', async t => {
     t.strictSame(
       kept(listOf(built, switches({ hidden: true, direct: true }))),
       built.sections.flatMap(s => {
-        const rows = s.rows.filter(r => r.direct || s.key === 'check')
+        const rows = s.rows.filter(
+          r => r.direct || s.key === 'check' || s.key === 'security',
+        )
         return rows.length ? [[s.key, rows]] : []
       }),
       `${name}: direct only`,
@@ -753,7 +872,7 @@ t.test('sections and glyphs', async t => {
     'versions that are not semver',
   )
 
-  // the advisories are not this section's
+  // the advisories come in as an argument, in SECURITY first
   const result = structuredClone(
     pair('upgrade-patch/before.json', 'upgrade-patch/after.json'),
   )
@@ -769,6 +888,13 @@ t.test('sections and glyphs', async t => {
         id: 'CVE-1',
         severity: 'high',
       },
+      {
+        name: 'debug',
+        version: '4.3.7',
+        type: 'cve',
+        id: 'CVE-2',
+        severity: 'high',
+      },
     ],
     fixed: [],
     carried: 0,
@@ -776,6 +902,30 @@ t.test('sections and glyphs', async t => {
   t.strictSame(
     viewerRows(result).sections.map(s => s.key),
     ['upgraded', 'workspaces'],
+  )
+  const audited = withAdvisories(
+    viewerRows(result),
+    result,
+    result.advisories,
+  )
+  t.strictSame(
+    audited.sections.map(s => [s.label, ...s.rows.map(r => r.glyph)]),
+    [
+      ['SECURITY', 'security', 'security'],
+      ['UPGRADED', 'upgrade', 'upgrade'],
+      ['WORKSPACES', 'workspace'],
+    ],
+  )
+  // a version a workspace depends on is a direct dependency's
+  t.strictSame(
+    audited.sections[0]?.rows.map(r => [
+      r.kind === 'advisory' && r.row.ref.name,
+      r.direct,
+    ]),
+    [
+      ['debug', true],
+      ['ms', false],
+    ],
   )
 })
 
@@ -2275,4 +2425,243 @@ t.test('fast enough to list on every key', async t => {
     // one frame: a hundred times or more what it takes
     t.ok(list < 16, `${name}: listed on a key`)
   }
+})
+
+t.test('SECURITY', async t => {
+  const result = pair(
+    'upgrade-patch/before.json',
+    'upgrade-patch/after.json',
+  )
+  const rows = viewerRows(result)
+  t.equal(
+    withAdvisories(rows, result, undefined),
+    rows,
+    'no lookup: the rows as they are',
+  )
+  // severities as the lookup returns them: any word, or none
+  const advisory = (
+    ref: string,
+    severity: string | undefined,
+    id?: string,
+  ): Advisory => {
+    const at = ref.lastIndexOf('@')
+    return {
+      name: ref.slice(0, at),
+      version: ref.slice(at + 1),
+      ...(id === undefined ? {} : { id }),
+      type: 'cve',
+      severity: severity as Advisory['severity'],
+    }
+  }
+  const lookup = (
+    introduced: Advisory[],
+    fixed: Advisory[] = [],
+  ): Advisories => ({
+    status: 'complete',
+    checked: 2,
+    unchecked: [],
+    introduced,
+    fixed,
+    carried: 0,
+  })
+  const security = (built: ViewerRows) =>
+    (built.sections.find(s => s.key === 'security')?.rows ?? []).map(
+      r =>
+        r.kind === 'advisory' ?
+          `${r.row.ref.name}@${r.row.ref.version} ${r.row.advisories.length}`
+        : r.kind,
+    )
+  const said = withAdvisories(
+    rows,
+    result,
+    lookup(
+      [
+        advisory('debug@4.3.7', 'high', 'CVE-1'),
+        advisory('debug@4.3.7', 'high', 'CVE-2'),
+        advisory('ms@2.1.3', 'high', 'CVE-3'),
+        advisory('b@1.0.0', 'unrated', 'CVE-4'),
+        advisory('a@1.0.0', undefined),
+        advisory('c@1.0.0', 'low', 'CVE-5'),
+        advisory('z@1.0.0', 'critical', 'CVE-6'),
+        advisory('m@2.0.0', 'medium', 'CVE-7'),
+        advisory('m@1.0.0', 'medium', 'CVE-8'),
+      ],
+      [advisory('ms@2.1.2', 'low', 'CVE-0')],
+    ),
+  )
+  t.strictSame(security(said), [
+    // the worst severity first: known ones, another word, none
+    'z@1.0.0 1',
+    // then the most advisories, then name and version
+    'debug@4.3.7 2',
+    'ms@2.1.3 1',
+    'm@1.0.0 1',
+    'm@2.0.0 1',
+    'c@1.0.0 1',
+    'b@1.0.0 1',
+    'a@1.0.0 1',
+  ])
+  t.strictSame(
+    said.sections.map(s => s.key),
+    ['security', 'upgraded', 'workspaces'],
+  )
+  t.equal(said.hidden, rows.hidden)
+  const [z] = said.sections[0]?.rows ?? []
+  t.match(z, {
+    key: JSON.stringify(['check', 'advisory', 'z', '1.0.0']),
+    section: 'security',
+    glyph: 'security',
+    direct: false,
+    workspaces: [],
+    kind: 'advisory',
+  })
+
+  // what it says of each version
+  const { advised } = said
+  t.ok(advised)
+  if (!advised) return
+  t.strictSame(
+    advised
+      .brings({ name: 'debug', version: '4.3.7' })
+      .map(a => a.id),
+    ['CVE-1', 'CVE-2'],
+  )
+  t.strictSame(
+    advised.brings({ name: 'debug', version: '4.3.4' }),
+    [],
+  )
+  t.strictSame(
+    advised.brings({ kind: 'git', name: 'debug', version: '4.3.7' }),
+    [],
+    'another kind of package',
+  )
+  t.strictSame(
+    advised.fixes({ name: 'ms', version: '2.1.3' }).map(a => a.id),
+    ['CVE-0'],
+    'what the version it replaces had',
+  )
+  t.strictSame(advised.fixes({ name: 'debug', version: '4.3.7' }), [])
+  t.strictSame(
+    advised.fixes({ name: 'm', version: '2.0.0' }),
+    [],
+    'it replaces nothing',
+  )
+  t.strictSame(
+    advised.fixes({ kind: 'git', name: 'ms', version: '2.1.3' }),
+    [],
+  )
+
+  // how many a row's version brings in: its `to`, or its one version
+  const upgraded = said.sections.find(s => s.key === 'upgraded')?.rows
+  t.strictSame(
+    upgraded?.map(r => [versionOf(r), advisoryCount(advised, r)]),
+    [
+      [{ name: 'debug', version: '4.3.7' }, 2],
+      [{ name: 'ms', version: '2.1.3' }, 1],
+    ],
+  )
+  t.strictSame(
+    said.sections[0]?.rows.map(r => advisoryCount(advised, r)),
+    [1, 2, 1, 1, 1, 1, 1, 1],
+  )
+  const [place] =
+    said.sections.find(s => s.key === 'workspaces')?.rows ?? []
+  t.equal(
+    place && versionOf(place),
+    undefined,
+    'a workspace has none',
+  )
+  t.equal(place && advisoryCount(advised, place), 0)
+  // a query finds a version by its name; `d` and a workspace keep them
+  t.strictSame(shown(listOf(said, switches({ query: 'DEBUG' }))), [
+    ['1 SECURITY', 'advisory'],
+    ['1 UPGRADED', 'debug'],
+  ])
+  t.strictSame(
+    listOf(said, switches({ direct: true }))[0]?.count,
+    8,
+    'direct only',
+  )
+  t.strictSame(
+    listOf(said, switches({ workspace: place?.key }))[0]?.count,
+    8,
+    'in a workspace',
+  )
+
+  // a family's packages, each once
+  const families = pair(
+    'vltpkg-7b624ae1d/before.json',
+    'vltpkg-7b624ae1d/after.json',
+  )
+  const all = everyRow(viewerRows(families))
+  const family = all.find(
+    r => r.kind === 'family' && r.section === 'added',
+  )
+  const members =
+    family?.kind === 'family' ?
+      family.members.flatMap(m => {
+        const ref = versionOf(m)
+        return ref ? [ref] : []
+      })
+    : []
+  t.ok(members.length > 1)
+  const familyLookup = withAdvisories(
+    viewerRows(families),
+    families,
+    lookup(
+      members.flatMap((m, i) =>
+        Array.from({ length: i + 1 }, (_, n) =>
+          advisory(`${m.name}@${m.version}`, 'high', `CVE-${i}-${n}`),
+        ),
+      ),
+    ),
+  )
+  t.equal(
+    family &&
+      familyLookup.advised &&
+      advisoryCount(familyLookup.advised, family),
+    members.reduce((n, _, i) => n + i + 1, 0),
+  )
+  // the versions of other kinds of rows
+  const removed = all.find(
+    r => r.kind === 'transitive' && r.section === 'removed',
+  )
+  const kinds = new Map(all.map(r => [r.kind, r]))
+  for (const kind of [
+    'family',
+    'folded',
+    'follows',
+    'check',
+  ] as const) {
+    const row = kinds.get(kind)
+    if (row) t.equal(versionOf(row), undefined, kind)
+  }
+  const member = all.find(r => r.kind === 'member')
+  t.strictSame(
+    member?.kind === 'member' && versionOf(member),
+    member?.kind === 'member' && member.member,
+  )
+  t.strictSame(
+    removed?.kind === 'transitive' && versionOf(removed),
+    removed?.kind === 'transitive' && removed.row.from,
+    'a version that left',
+  )
+  const dropped = viewerRows(
+    pair('remove-prod-dep/before.json', 'remove-prod-dep/after.json'),
+  )
+    .sections.flatMap(s => s.rows)
+    .find(r => r.kind === 'direct')
+  t.strictSame(
+    dropped?.kind === 'direct' && versionOf(dropped),
+    dropped?.kind === 'direct' && dropped.rows[0].from,
+    'a dependency removed: the version it had',
+  )
+
+  // a complete lookup that found none: no SECURITY, what it says kept
+  const none = withAdvisories(rows, result, lookup([]))
+  t.strictSame(
+    none.sections.map(s => s.key),
+    ['upgraded', 'workspaces'],
+  )
+  t.ok(none.advised)
 })

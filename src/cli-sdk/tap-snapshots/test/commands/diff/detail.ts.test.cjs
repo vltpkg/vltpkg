@@ -75,3 +75,25 @@ INTEGRITY
   ansi-styles@4.3.0  integrity sha512-Ks2…
   chalk@4.1.2  integrity sha512-h93UASIeC…
 `
+
+exports[`test/commands/diff/detail.ts > TAP > ADVISORIES > a row of SECURITY 1`] = `
+! debug  4.3.7
+8 advisories this version brings
+
+ADVISORIES
+  critical  malware
+  high      CVE-1  CVE-5
+  medium    GHSA-1
+  low       CVE-2
+  grave     CVE-3
+  unrated   CVE-4
+  (none)    obfuscatedFile
+  fixes 2   CVE-0  CVE-00
+
+REACHES
+  root
+
+ARTIFACT
+  registry.vlt.io/upstream/npm  .tar.br
+  sha512-uPp5DdMDW4y+Y/UOKkISSUpDJk+Wswqw8c+lfT…
+`

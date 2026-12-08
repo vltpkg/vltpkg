@@ -13,7 +13,10 @@ import {
 } from '../../../src/commands/diff/detail.ts'
 import type { Para } from '../../../src/commands/diff/detail.ts'
 import type { FoldedRow } from '../../../src/commands/diff/rows.ts'
-import { viewerRows } from '../../../src/commands/diff/sections.ts'
+import {
+  viewerRows,
+  withAdvisories,
+} from '../../../src/commands/diff/sections.ts'
 import type {
   Entry,
   ViewerRow,
@@ -21,6 +24,8 @@ import type {
 import { seg, widthOf } from '../../../src/commands/diff/segs.ts'
 import type { Seg } from '../../../src/commands/diff/segs.ts'
 
+type Advisories = LockfileDiffTypes.Advisories
+type Advisory = LockfileDiffTypes.Advisory
 type Side = LockfileDiffTypes.Side
 type Nodes = Record<string, unknown[]>
 
@@ -62,6 +67,7 @@ const diffOf = (base: LockfileData, head: LockfileData) => {
   const cells = cellsOf(diff)
   return {
     diff,
+    base: b.graph,
     head: h.graph,
     rows,
     cells,
@@ -1532,6 +1538,345 @@ t.test(
   },
 )
 
+/** a diff with a lookup of advisories, as the viewer builds it */
+const audited = (d: Diffed, lookup: Advisories): Diffed => {
+  const rows = withAdvisories(d.rows, d.diff, lookup)
+  return {
+    ...d,
+    rows,
+    all: walk(rows.sections.flatMap(s => s.rows)),
+    detail: detailOf({ ...d, rows }),
+  }
+}
+
+// severities as the lookup returns them: any word, or none
+const advisory = (
+  ref: string,
+  severity: string | undefined,
+  id?: string,
+  type = 'cve',
+): Advisory => {
+  const at = ref.lastIndexOf('@')
+  return {
+    name: ref.slice(0, at),
+    version: ref.slice(at + 1),
+    ...(id === undefined ? {} : { id }),
+    type,
+    severity: severity as Advisory['severity'],
+  }
+}
+
+const lookupOf = (
+  introduced: Advisory[],
+  fixed: Advisory[] = [],
+): Advisories => ({
+  status: 'complete',
+  checked: 2,
+  unchecked: [],
+  introduced,
+  fixed,
+  carried: 0,
+})
+
+t.test('ADVISORIES', async t => {
+  const patch = audited(
+    pair('upgrade-patch'),
+    lookupOf(
+      [
+        advisory('debug@4.3.7', 'low', 'CVE-2'),
+        advisory('debug@4.3.7', 'high', 'CVE-5'),
+        advisory('debug@4.3.7', 'high', 'CVE-1'),
+        advisory('debug@4.3.7', 'unrated', 'CVE-4'),
+        advisory('debug@4.3.7', 'grave', 'CVE-3'),
+        advisory('debug@4.3.7', 'critical', undefined, 'malware'),
+        advisory('debug@4.3.7', 'medium', 'GHSA-1'),
+        advisory(
+          'debug@4.3.7',
+          undefined,
+          undefined,
+          'obfuscatedFile',
+        ),
+        advisory('ms@2.1.3', 'high', 'CVE-7'),
+      ],
+      [
+        advisory('debug@4.3.4', 'high', 'CVE-0'),
+        advisory('debug@4.3.4', 'low', 'CVE-00'),
+      ],
+    ),
+  )
+  const security = patch.all.filter(r => r.kind === 'advisory')
+  t.equal(security.length, 2)
+  const [debug] = security
+  t.ok(debug)
+  if (!debug) return
+  const lines = said(patch, debug)
+  t.strictSame(lines.slice(0, 2), [
+    '! debug  4.3.7',
+    '8 advisories this version brings',
+  ])
+  t.equal(blocks(lines)[0], 'ADVISORIES', 'its first block')
+  // the known severities first, then any other word, then none; the
+  // identifiers in a column; then what the version it replaces had
+  t.strictSame(block(lines, 'ADVISORIES'), [
+    '  critical  malware',
+    '  high      CVE-1  CVE-5',
+    '  medium    GHSA-1',
+    '  low       CVE-2',
+    '  grave     CVE-3',
+    '  unrated   CVE-4',
+    '  (none)    obfuscatedFile',
+    '  fixes 2   CVE-0  CVE-00',
+  ])
+  t.matchSnapshot(lines.join('\n'), 'a row of SECURITY')
+
+  // the same block first in the detail of the row that brings it
+  const upgrade = find(patch, 'debug')
+  const moved = said(patch, upgrade)
+  t.equal(blocks(moved)[0], 'ADVISORIES')
+  t.strictSame(block(moved, 'ADVISORIES'), block(lines, 'ADVISORIES'))
+  t.strictSame(block(said(patch, find(patch, 'ms')), 'ADVISORIES'), [
+    '  high     CVE-7',
+  ])
+
+  // its colours: red for critical and high, yellow for others, gray
+  // for low; what it fixes green
+  const segs = linesOf(patch.detail(entryOf(debug)), 48, false).flat()
+  const styleOf = (text: string) => segs.find(s => s.text === text)
+  t.match(styleOf('! '), { colour: 'red' })
+  t.match(styleOf('4.3.7'), { colour: 'red' })
+  t.match(styleOf('ADVISORIES'), { bold: true, colour: 'gray' })
+  t.match(styleOf('critical'), { colour: 'red', bold: true })
+  t.match(styleOf('high'), { colour: 'red', bold: true })
+  t.match(styleOf('medium'), { colour: 'yellow', bold: true })
+  t.match(styleOf('low'), { colour: 'gray', bold: true })
+  t.match(styleOf('unrated'), { colour: 'yellow', bold: true })
+  t.match(styleOf('grave'), { colour: 'yellow', bold: true })
+  t.match(styleOf('(none)'), { colour: 'yellow', bold: true })
+  t.match(styleOf('fixes 2'), { colour: 'green' })
+  t.match(styleOf('CVE-1  '), { dim: false })
+  t.match(styleOf('CVE-0  '), { dim: true })
+
+  // many identifiers wrap under their column; one wider than the line
+  // goes under it, cut beside the list
+  const many = audited(
+    pair('upgrade-patch'),
+    lookupOf([
+      ...Array.from({ length: 9 }, (_, i) =>
+        advisory('ms@2.1.3', 'high', `CVE-2026-1${i}0000`),
+      ),
+      advisory('ms@2.1.3', 'low', `GHSA-${'x'.repeat(60)}`),
+    ]),
+  )
+  const ms = many.all.find(r => r.kind === 'advisory')
+  t.ok(ms)
+  if (!ms) return
+  t.strictSame(block(said(many, ms), 'ADVISORIES'), [
+    '  high     CVE-2026-100000  CVE-2026-110000',
+    '           CVE-2026-120000  CVE-2026-130000',
+    '           CVE-2026-140000  CVE-2026-150000',
+    '           CVE-2026-160000  CVE-2026-170000',
+    '           CVE-2026-180000',
+    '  low',
+    `           GHSA-${'x'.repeat(31)}…`,
+  ])
+  t.strictSame(
+    block(said(many, ms, 48, true), 'ADVISORIES')?.slice(-3),
+    [
+      '  low',
+      `           GHSA-${'x'.repeat(32)}`,
+      `           ${'x'.repeat(28)}`,
+    ],
+    'in full with the keys',
+  )
+
+  // a version that fixes some and brings none in
+  const fixes = audited(
+    pair('upgrade-patch'),
+    lookupOf([], [advisory('ms@2.1.2', 'high', 'CVE-9')]),
+  )
+  t.equal(fixes.all.filter(r => r.kind === 'advisory').length, 0)
+  t.strictSame(block(said(fixes, find(fixes, 'ms')), 'ADVISORIES'), [
+    '  fixes 1  CVE-9',
+  ])
+  t.equal(
+    block(said(fixes, find(fixes, 'debug')), 'ADVISORIES'),
+    undefined,
+    'nothing to say',
+  )
+  t.equal(
+    block(
+      said(pair('upgrade-patch'), find(patch, 'ms')),
+      'ADVISORIES',
+    ),
+    undefined,
+    'no lookup',
+  )
+
+  // a family: which of its packages bring some in, and how many; each
+  // says its own
+  const families = pair('vltpkg-7b624ae1d')
+  const family = families.all.find(
+    r => r.kind === 'family' && r.section === 'added',
+  )
+  const [member, other] =
+    family?.kind === 'family' ? family.members : []
+  const refOf = (r?: ViewerRow) =>
+    r?.kind === 'transitive' ?
+      `${r.row.target.name}@${r.row.target.version}`
+    : ''
+  t.ok(family && member && other)
+  if (!family || !member) return
+  const advised = audited(
+    families,
+    lookupOf([
+      advisory(refOf(member), 'high', 'CVE-3'),
+      advisory(refOf(other), 'high', 'CVE-4'),
+      advisory(refOf(other), 'low', 'CVE-5'),
+    ]),
+  )
+  t.strictSame(block(said(advised, family), 'ADVISORIES'), [
+    '  + @cacheable/memory  2.2.0  1 advisory',
+    '  + @cacheable/utils  2.5.0  2 advisories',
+  ])
+  t.strictSame(block(said(advised, member), 'ADVISORIES'), [
+    '  high     CVE-3',
+  ])
+  t.equal(
+    block(
+      said(audited(families, lookupOf([])), family),
+      'ADVISORIES',
+    ),
+    undefined,
+    'a family none of whose packages brings any',
+  )
+  // a family of updates: what each fixes too
+  const bumped = pair(
+    'optional-platform-packages',
+    'esbuild-added.json',
+    'esbuild-bumped.json',
+  )
+  const updates = bumped.all.find(r => r.kind === 'family')
+  const moves =
+    updates?.kind === 'family' ?
+      updates.members.flatMap(m =>
+        m.kind === 'transitive' && m.row.from ?
+          [{ from: m.row.from, to: m.row.target }]
+        : [],
+      )
+    : []
+  const [one, two] = moves
+  t.ok(updates && one && two)
+  if (!updates || !one || !two) return
+  const at = (r: { name: string; version: string }) =>
+    `${r.name}@${r.version}`
+  const fixing = audited(
+    bumped,
+    lookupOf(
+      [advisory(at(one.to), 'high', 'CVE-6')],
+      [
+        advisory(at(one.from), 'high', 'CVE-7'),
+        advisory(at(two.from), 'high', 'CVE-8'),
+      ],
+    ),
+  )
+  t.strictSame(block(said(fixing, updates, 64), 'ADVISORIES'), [
+    `  ↑ ${one.to.name}  ${one.to.version}  1 advisory  fixes 1`,
+    `  ↑ ${two.to.name}  ${two.to.version}  fixes 1`,
+  ])
+  t.strictSame(
+    block(said(fixing, updates), 'ADVISORIES')?.slice(0, 2),
+    [
+      `  ↑ ${one.to.name}  ${one.to.version}  1 advisory`,
+      '    fixes 1',
+    ],
+    'wrapped under the name',
+  )
+  const familySegs = linesOf(
+    advised.detail(entryOf(family)),
+    48,
+    false,
+  ).flat()
+  t.match(
+    familySegs.find(s => s.text === '2 advisories'),
+    { colour: 'red', bold: true },
+  )
+
+  // a severity wider than `critical`: its identifiers under it, the
+  // others still in their column
+  const wide = audited(
+    pair('upgrade-patch'),
+    lookupOf([
+      advisory('ms@2.1.3', 'high', 'CVE-1'),
+      advisory('ms@2.1.3', 'not-yet-rated', 'CVE-2'),
+      advisory('ms@2.1.3', 'v'.repeat(70), 'CVE-3'),
+    ]),
+  )
+  const wideRow = wide.all.find(r => r.kind === 'advisory')
+  t.ok(wideRow)
+  if (!wideRow) return
+  t.strictSame(block(said(wide, wideRow), 'ADVISORIES'), [
+    '  high      CVE-1',
+    '  not-yet-rated',
+    '            CVE-2',
+    `  ${'v'.repeat(45)}…`,
+    '            CVE-3',
+  ])
+  t.strictSame(
+    block(said(wide, wideRow, 48, true), 'ADVISORIES')?.slice(3),
+    [
+      `  ${'v'.repeat(46)}`,
+      `  ${'v'.repeat(24)}`,
+      '            CVE-3',
+    ],
+    'in full with the keys',
+  )
+
+  // printed as plain data: a severity, an identifier, an alert type,
+  // what it fixes
+  const bidi = String.fromCodePoint(0x202e)
+  const odd = audited(
+    pair('upgrade-patch'),
+    lookupOf(
+      [
+        advisory(
+          'ms@2.1.3',
+          `high${String.fromCodePoint(7)}`,
+          `CVE-${bidi}6`,
+        ),
+        advisory(
+          'ms@2.1.3',
+          'low',
+          undefined,
+          `type${String.fromCodePoint(0x9b)}${bidi}`,
+        ),
+      ],
+      [
+        advisory(
+          'ms@2.1.2',
+          'high',
+          `CVE-${String.fromCodePoint(0x1b)}7`,
+        ),
+      ],
+    ),
+  )
+  const oddRow = odd.all.find(r => r.kind === 'advisory')
+  t.ok(oddRow)
+  if (!oddRow) return
+  t.strictSame(
+    linesOf(odd.detail(entryOf(oddRow)), 48, true)
+      .flat()
+      .filter(s => raw.test(s.text)),
+    [],
+  )
+  // `low` is known, a severity with a control character is not
+  t.strictSame(block(said(odd, oddRow), 'ADVISORIES'), [
+    '  low       type\\u{9b}\\u{202e}',
+    '  high\\u{7}',
+    '            CVE-\\u{202e}6',
+    '  fixes 1   CVE-\\u{1b}7',
+  ])
+})
+
 t.test('every row of every fixture pair', async t => {
   for (const dir of readdirSync(fixtures)) {
     const files = readdirSync(resolve(fixtures, dir)).filter(f =>
@@ -1540,7 +1885,36 @@ t.test('every row of every fixture pair', async t => {
     for (const a of files) {
       for (const b of files) {
         if (a === b) continue
-        const d = pair(dir, a, b)
+        // with a lookup: each registry version new on head brings one
+        // advisory in and fixes one the version it replaces had
+        const plain = pair(dir, a, b)
+        const d = audited(
+          plain,
+          lookupOf(
+            plain.diff.packages.flatMap(
+              ({ kind, name, versions = [] }) =>
+                kind ?
+                  []
+                : versions
+                    .filter(v => v.on === 'head')
+                    .map(v =>
+                      advisory(
+                        `${name}@${v.version}`,
+                        'high',
+                        'CVE-1',
+                      ),
+                    ),
+            ),
+            plain.diff.packages.flatMap(
+              ({ kind, name, replacements = [] }) =>
+                kind ?
+                  []
+                : replacements.map(r =>
+                    advisory(`${name}@${r.from}`, 'low', 'CVE-0'),
+                  ),
+            ),
+          ),
+        )
         for (const row of d.all) {
           for (const full of [false, true]) {
             const lines = linesOf(d.detail(entryOf(row)), 42, full)

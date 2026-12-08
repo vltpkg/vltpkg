@@ -1,12 +1,15 @@
 import type { DepID } from '@vltpkg/dep-id'
 import type { LockfileDiff, LockfileDiffTypes } from '@vltpkg/graph'
 import {
+  advisoryRows,
   directRows,
   families,
   foldedRows,
+  replacementsOf,
   transitiveRows,
 } from './rows.ts'
 import type {
+  AdvisoryRow,
   CheckRow,
   DirectRow,
   FoldedRow,
@@ -14,9 +17,18 @@ import type {
   TransitiveRow,
 } from './rows.ts'
 import { familyName, familyText } from './text-transitive.ts'
-import { checkFirstRows, cmp, push, refText } from './text.ts'
+import {
+  checkFirstRows,
+  cmp,
+  push,
+  refText,
+  severityOf,
+  severityRank,
+} from './text.ts'
 import type { TextRow } from './text.ts'
 
+type Advisories = LockfileDiffTypes.Advisories
+type Advisory = LockfileDiffTypes.Advisory
 type Movement = LockfileDiffTypes.Movement
 type PackageRef = LockfileDiffTypes.PackageRef
 type WorkspaceChange = LockfileDiffTypes.WorkspaceChange
@@ -38,6 +50,7 @@ export type SectionKey =
 /** the sections, in the order they print */
 export const SECTIONS: readonly { key: SectionKey; label: string }[] =
   [
+    { key: 'security', label: 'SECURITY' },
     { key: 'check', label: 'CHECK FIRST' },
     { key: 'major', label: 'MAJOR VERSIONS' },
     { key: 'downgraded', label: 'DOWNGRADED' },
@@ -75,6 +88,7 @@ const OWN_ORDER = new Set<SectionKey>([
  * - `edited`: an instance whose own dependencies changed, or a
  *   dependency whose spec or type changed and nothing else
  * - `check`: a row of `CHECK FIRST`
+ * - `security`: a version that brings advisories in
  * - `workspace`: a workspace rows land in
  * - `workspace-added`, `workspace-removed`, `workspace-moved`: a
  *   workspace added, removed, or moved to another path
@@ -90,6 +104,7 @@ export type Glyph =
   | 're-resolved'
   | 'edited'
   | 'check'
+  | 'security'
   | 'workspace'
   | 'workspace-added'
   | 'workspace-removed'
@@ -166,6 +181,14 @@ export type ViewerRow = {
     }
   | {
       /**
+       * A version that brings advisories in: the text's row of them,
+       * which the viewer says in `SECURITY` and nowhere else
+       */
+      kind: 'advisory'
+      row: AdvisoryRow
+    }
+  | {
+      /**
        * A class of changes hidden by default, with the count its row
        * says and the members it lists, each a `member` row
        */
@@ -216,12 +239,30 @@ export type Section = {
   rows: ViewerRow[]
 }
 
+/**
+ * What a lookup of advisories says of the versions of a diff. A
+ * version's advisories are as the lookup returns them.
+ */
+export type Advised = {
+  /** the lookup, as it came */
+  lookup: Advisories
+  /** the advisories a version brings in */
+  brings: (ref: PackageRef) => Advisory[]
+  /**
+   * The advisories of the version it replaces that it does not have,
+   * that version as the lookup paired them
+   */
+  fixes: (ref: PackageRef) => Advisory[]
+}
+
 /** The rows of a diff, built once. */
 export type ViewerRows = {
   /** the sections that have rows, `HIDDEN BY DEFAULT` included */
   sections: Section[]
   /** the sum of the counts of the hidden classes */
   hidden: number
+  /** with a lookup of advisories, what it says */
+  advised?: Advised
 }
 
 type Place = [SectionKey, Glyph]
@@ -663,6 +704,116 @@ export const viewerRows = (
   return { sections, hidden: total }
 }
 
+/** a package at a version, as a key */
+const refKey = ({ kind, name, version }: PackageRef) =>
+  JSON.stringify([kind, name, version])
+
+/**
+ * The rows of a diff with what a lookup of advisories says: `SECURITY`
+ * first, one row per `name@version` that brings advisories in, the
+ * worst severity first, then the most advisories, then name and
+ * version. The other rows, and every key, are those given, so a
+ * cursor on a row stays on it when a lookup comes later; a cursor not
+ * yet moved is on the first row, which `SECURITY` then is.
+ */
+export const withAdvisories = (
+  rows: ViewerRows,
+  diff: LockfileDiff,
+  lookup?: Advisories,
+): ViewerRows => {
+  if (!lookup) return rows
+  const brings = new Map<string, Advisory[]>()
+  const fixed = new Map<string, Advisory[]>()
+  for (const a of lookup.introduced) push(brings, refKey(a), a)
+  for (const a of lookup.fixed) push(fixed, refKey(a), a)
+  const advised: Advised = {
+    lookup,
+    brings: ref => brings.get(refKey(ref)) ?? [],
+    fixes: ({ kind, name, version }) => {
+      // the version it replaces, as the lookup paired them
+      const from =
+        kind ? undefined : (
+          replacementsOf(diff, name).find(r => r.to === version)?.from
+        )
+      return from === undefined ?
+          []
+        : (fixed.get(refKey({ name, version: from })) ?? [])
+    },
+  }
+  const worst = (r: AdvisoryRow) =>
+    Math.min(...r.advisories.map(a => severityRank(severityOf(a))))
+  // the versions a workspace depends on
+  const direct = new Set(
+    rows.sections
+      .flatMap(s => s.rows)
+      .map(r => r.kind === 'direct' && versionOf(r))
+      .filter((r): r is PackageRef => !!r)
+      .map(refKey),
+  )
+  const security = advisoryRows(diff, lookup.introduced)
+    .map(row => ({ row, worst: worst(row) }))
+    .sort(
+      (a, b) =>
+        a.worst - b.worst ||
+        b.row.advisories.length - a.row.advisories.length ||
+        cmp(a.row.ref.name, b.row.ref.name) ||
+        cmp(a.row.ref.version, b.row.ref.version),
+    )
+    .map(({ row }): ViewerRow => ({
+      key: row.key,
+      section: 'security',
+      glyph: 'security',
+      direct: direct.has(refKey(row.ref)),
+      workspaces: [],
+      kind: 'advisory',
+      row,
+    }))
+  return {
+    ...rows,
+    sections: SECTIONS.flatMap(({ key, label }) =>
+      key !== 'security' ? rows.sections.filter(s => s.key === key)
+      : security.length ? [{ key, label, rows: security }]
+      : [],
+    ),
+    advised,
+  }
+}
+
+/** the version a row is about: its `to`, or its one version */
+export const versionOf = (row: ViewerRow): PackageRef | undefined => {
+  switch (row.kind) {
+    case 'direct': {
+      const [{ from, to }] = row.rows
+      return to ?? from
+    }
+    case 'transitive':
+      return row.row.target
+    case 'member':
+      return row.member
+    case 'advisory':
+      return row.row.ref
+    default:
+      return undefined
+  }
+}
+
+/**
+ * How many advisories the version of a row brings in; a family's, its
+ * packages'
+ */
+export const advisoryCount = (advised: Advised, row: ViewerRow) => {
+  const refs = new Map(
+    (row.kind === 'family' ? row.members : [row]).flatMap(r => {
+      const ref = versionOf(r)
+      return ref ? [[refKey(ref), ref]] : []
+    }),
+  )
+  return [...refs.values()].reduce(
+    (n, ref) => n + advised.brings(ref).length,
+    0,
+  )
+}
+
 /** A section shows this many rows, and says how many more it has. */
 export const CAP = 6
 
@@ -727,6 +878,7 @@ const holds = (row: ViewerRow, query: string): boolean => {
     case 'member':
       return has(row.member.name)
     case 'check':
+    case 'advisory':
       return checkNames(row.row).some(has)
     case 'workspace':
       return [
