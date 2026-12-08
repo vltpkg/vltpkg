@@ -18,6 +18,8 @@
 /src/*/tap-snapshots
 /src/*/test/fixtures/**/*.json
 /src/*/src/assets/public/dist
+/src/*/native/target
+/src/*/native/prebuilds
 
 /infra/*/.*/
 /infra/*/dist
