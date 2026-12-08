@@ -86,7 +86,7 @@ t.test('files and directories', t => {
 })
 
 t.test('path rules', t => {
-  const read = (chunks: (string | Buffer | HeaderData)[]) =>
+  const read = (chunks: (string | Uint8Array | HeaderData)[]) =>
     shape(readEntries(makeTar(chunks)))
 
   t.strictSame(
@@ -301,8 +301,61 @@ t.test('path option', t => {
   t.end()
 })
 
+t.test('headers that tar programs read in different ways', t => {
+  t.throws(
+    () =>
+      readEntries(
+        makeTar([{ path: 'package/dir/', size: 1 }, 'x', ...pjEntry]),
+      ),
+    {
+      message:
+        'Invalid tarball: entry with a body and a directory name',
+      cause: { offset: 0 },
+    },
+    'a body under a directory name',
+  )
+  for (const kv of ['size=1', 'path=package/x', 'linkpath=x']) {
+    const record = paxRecord(kv)
+    t.throws(
+      () =>
+        readEntries(
+          makeTar([
+            {
+              path: 'pax_global_header',
+              type: 'GlobalExtendedHeader',
+              size: record.length,
+            },
+            record,
+            ...pjEntry,
+          ]),
+        ),
+      {
+        message:
+          'Invalid tarball: size or path in a global pax header',
+        cause: { offset: 0 },
+      },
+      kv,
+    )
+  }
+  t.throws(
+    () =>
+      readEntries(
+        makeTar([
+          { path: 'PaxHeader/x', type: 'ExtendedHeader', size: 8 },
+          'garbage\n',
+          ...pjEntry,
+        ]),
+      ),
+    {
+      message: 'Invalid tarball: unreadable header',
+      cause: { offset: 0, cause: { message: 'invalid PAX record' } },
+    },
+    'a malformed pax record',
+  )
+  t.end()
+})
+
 t.test('entry sizes that are not safe integers', t => {
-  // tar drops the pax record, the header size stands
   for (const size of ['1.5', '9007199254740993', '1e400']) {
     const record = paxRecord(`size=${size}`)
     const tar = makeTar([
@@ -315,11 +368,17 @@ t.test('entry sizes that are not safe integers', t => {
       { path: 'package/x', size: 1 },
       'x',
     ])
-    t.strictSame(shape(readEntries(tar)), ['x x'], size)
-    unpackSync(tar, t.testdirName)
-    t.equal(
-      readFileSync(t.testdirName + '/x', 'utf8'),
-      'x',
+    t.throws(
+      () => readEntries(tar),
+      {
+        message: 'Invalid tarball: unreadable header',
+        cause: { offset: 0, cause: { message: 'invalid PAX size' } },
+      },
+      size,
+    )
+    t.throws(
+      () => unpackSync(tar, t.testdirName),
+      { message: 'Invalid tarball: unreadable header' },
       `unpack, ${size}`,
     )
   }
@@ -331,13 +390,7 @@ t.test('entry sizes that are not safe integers', t => {
   })
   t.throws(() => readEntries(makeTar([huge, 'x'])), {
     message: 'Invalid tarball: unreadable header',
-    cause: {
-      offset: 0,
-      cause: {
-        message:
-          'parsed number outside of javascript safe integer range',
-      },
-    },
+    cause: { offset: 0 },
   })
   t.end()
 })

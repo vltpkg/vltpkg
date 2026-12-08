@@ -28,7 +28,7 @@ import {
   statSync,
 } from 'node:fs'
 import { basename, resolve } from 'node:path'
-import { extract } from 'tar'
+import { extractSync } from 'tar'
 import { clientCache } from './client-cache.ts'
 
 // pin the `npm` alias to npmjs, not the built-in public mirror, so
@@ -131,7 +131,7 @@ export const mockPackageInfo = {
       symlinkSync(artifact, target)
     } else {
       mkdirSync(target, { recursive: true })
-      extract({ sync: true, file: artifact, strip: 1, cwd: target })
+      extractSync({ file: artifact, strip: 1, cwd: target })
     }
     // Return Resolution object to match PackageInfoClient.extract signature
     const res = await mockPackageInfo.resolve(spec, options)

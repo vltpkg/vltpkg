@@ -9,7 +9,6 @@ import { minimatch } from 'minimatch'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
-import { pipeline } from 'node:stream/promises'
 import { create as tarCreate, extract as tarExtract } from 'tar'
 import type { LoadedConfig } from '../config/index.ts'
 import { commandUsage } from '../config/usage.ts'
@@ -288,11 +287,14 @@ const copyPackage = async (
   const skipRel =
     within(skip, src) ? relative(src, skip).replaceAll('\\', '/') : ''
   await mkdir(dest, { recursive: true })
-  await pipeline(
-    tarCreate(
+  await tarExtract({
+    cwd: dest,
+    input: tarCreate(
       {
         cwd: src,
         portable: true,
+        // a path that is gone or changes as it packs fails the copy
+        strict: true,
         filter: (path, entry) => {
           const p = path.replace(/^\.\//, '')
           if (p === 'package.json') return false
@@ -306,8 +308,7 @@ const copyPackage = async (
       },
       ['.'],
     ),
-    tarExtract({ cwd: dest }),
-  )
+  })
   await writeFile(
     join(dest, 'package.json'),
     JSON.stringify(manifest, null, 2) + '\n',

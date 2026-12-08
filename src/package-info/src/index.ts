@@ -88,6 +88,20 @@ export {
 const debug = debuglog('vlt')
 
 const xdg = new XDG('vlt')
+
+// a gzipped tarball of `paths`, relative to `cwd`. strict: tar only
+// warns, and leaves the path out, when one is gone or changes as it packs
+const tarGz = async (cwd: string, paths: string[]) => {
+  const chunks: Uint8Array[] = []
+  for await (const chunk of tarC(
+    { cwd, gzip: true, strict: true },
+    paths,
+  )) {
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+
 export const delimiter = '~'
 
 /**
@@ -1423,7 +1437,7 @@ export class PackageInfoClient {
                 await rename(src, pkg)
               }
             }
-            return tarC({ cwd, gzip: true }, ['package']).concat()
+            return tarGz(cwd, ['package'])
           })
         }
         // fallthrough if remoteURL set
@@ -1459,7 +1473,7 @@ export class PackageInfoClient {
           const p = dirname(path)
           const b = basename(path)
           // TODO: Pack properly, ignore stuff, bundleDeps, etc
-          return tarC({ cwd: p, gzip: true }, [b]).concat()
+          return tarGz(p, [b])
         }
         return readFile(path)
       }
@@ -1469,7 +1483,7 @@ export class PackageInfoClient {
         const ws = this.#getWS(spec, options)
         const p = dirname(ws.fullpath)
         const b = basename(ws.fullpath)
-        return tarC({ cwd: p, gzip: true }, [b]).concat()
+        return tarGz(p, [b])
       }
     }
   }

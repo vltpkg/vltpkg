@@ -1,5 +1,5 @@
 import type { NormalizedManifest } from '@vltpkg/types'
-import { create as tarCreate, list as tarList } from 'tar'
+import { create as tarCreate, listSync as tarListSync } from 'tar'
 import { minimatch } from 'minimatch'
 import { error } from '@vltpkg/error-cause'
 import * as ssri from 'ssri'
@@ -10,8 +10,7 @@ import {
   readFileSync,
   statSync,
 } from 'node:fs'
-import type { Stats } from 'node:fs'
-import type { ReadEntry } from 'tar'
+import type { CreateStats, ReadEntry } from 'tar'
 import { Spec } from '@vltpkg/spec'
 import type { LoadedConfig } from './config/index.ts'
 import { join } from 'node:path'
@@ -224,7 +223,7 @@ const readIgnoreFile = (
 export const buildPackFilter = (
   manifest: NormalizedManifest,
   packDir: string,
-): ((path: string, entry: Stats | ReadEntry) => boolean) => {
+): ((path: string, entry: CreateStats | ReadEntry) => boolean) => {
   const manifestWithFiles = manifest as NormalizedManifest & {
     files?: string[]
   }
@@ -407,38 +406,39 @@ export const packTarball = async (
 
     const packFilter = buildPackFilter(manifest, packDir)
 
-    const tarballData = await tarCreate(
+    const chunks: Uint8Array[] = []
+    for await (const chunk of tarCreate(
       {
         cwd: packDir,
         gzip: true,
         portable: true,
         prefix: 'package/',
         filter: packFilter,
+        // tar only warns, and leaves the path out, when one is gone or
+        // changes as it packs
+        strict: true,
       },
       ['.'],
-    ).concat()
+    )) {
+      chunks.push(chunk)
+    }
+    const tarballData = Buffer.concat(chunks)
 
     let unpackedSize = 0
     const files: string[] = []
-    await new Promise<void>((resolve, reject) => {
-      const stream = tarList({
-        onReadEntry: entry => {
-          if (entry.type === 'File') {
-            unpackedSize += entry.size
-            // Remove the package/ prefix for cleaner file listing
-            const cleanPath = entry.path.replace(/^[^/]+\//, '')
-            if (cleanPath) {
-              // Skip empty paths
-              files.push(cleanPath)
-            }
+    tarListSync({
+      input: tarballData,
+      onEntry: entry => {
+        if (entry.type === 'File') {
+          unpackedSize += entry.size
+          // Remove the package/ prefix for cleaner file listing
+          const cleanPath = entry.path.replace(/^[^/]+\//, '')
+          if (cleanPath) {
+            // Skip empty paths
+            files.push(cleanPath)
           }
-        },
-      })
-      stream
-        .on('end', () => resolve())
-        .on('error', reject)
-        .write(tarballData)
-      stream.end()
+        }
+      },
     })
 
     const integrityMap = ssri.fromData(tarballData, {

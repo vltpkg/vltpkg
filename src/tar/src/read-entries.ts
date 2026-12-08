@@ -1,8 +1,7 @@
 import { error } from '@vltpkg/error-cause'
 import { posix } from 'node:path'
-import { Header } from 'tar/header'
-import type { HeaderData } from 'tar/header'
-import { Pax } from 'tar/pax'
+import { Header, Pax } from 'tar'
+import type { HeaderData } from 'tar'
 import {
   brotliDecompress as brotliCB,
   brotliDecompressSync as brotliSyncCB,
@@ -342,16 +341,17 @@ const checkLimits = (options: ReadEntriesLimits) => {
   }
 }
 
-const readHeader = (
-  buffer: Buffer,
-  offset: number,
+// the pax records of an extended header, which tar refuses when one is
+// malformed or sets a size that is not a safe integer
+const readPax = (
+  body: Buffer,
   ex: HeaderData | undefined,
-  gex: HeaderData | undefined,
-): Header => {
+  global: boolean,
+  offset: number,
+): HeaderData => {
   try {
-    return new Header(buffer, offset, ex, gex)
+    return Pax.parseBytes(body, ex, global)
   } catch (er) {
-    // a base-256 number field that is malformed or beyond 2^53
     throw error('Invalid tarball: unreadable header', {
       offset,
       cause: er,
@@ -423,7 +423,8 @@ export const parseEntries = (
   let headers = 0
   let totalPathBytes = 0
   while (offset < buffer.length) {
-    const h = readHeader(buffer, offset, ex, gex)
+    const at = offset
+    const h = new Header(buffer, at, ex, gex)
     if (h.nullBlock) break
     headers++
     if (maxEntries !== undefined && headers > maxEntries) {
@@ -439,9 +440,14 @@ export const parseEntries = (
     gex = undefined
     // skip invalid headers
     if (!h.cksumValid) continue
-    // tar drops a pax `size` that is not a safe integer, and refuses a
-    // base-256 one beyond 2^53
-    const size = h.size ?? 0
+    // a size field tar can't read, such as a base-256 number that is
+    // malformed or beyond 2^53, has no value
+    const size = h.size
+    if (size === undefined) {
+      throw error('Invalid tarball: unreadable header', {
+        offset: at,
+      })
+    }
     const end = offset + 512 * Math.ceil(size / 512)
     // the body may not run into the two zero blocks that end the tarball
     if (end > buffer.length - 1024) {
@@ -456,6 +462,15 @@ export const parseEntries = (
     switch (h.type) {
       case 'File':
       case 'Directory': {
+        // a file with a name that ends in `/` is a directory, and tar
+        // keeps its size: tar programs read such a body in different
+        // ways, so like tar, refuse it
+        if (h.type === 'Directory' && size) {
+          throw error(
+            'Invalid tarball: entry with a body and a directory name',
+            { offset: at },
+          )
+        }
         if (!h.path) continue
         if (
           maxPathBytes !== undefined ||
@@ -537,12 +552,24 @@ export const parseEntries = (
           )
         }
         if (h.type === 'GlobalExtendedHeader') {
-          gex = Pax.parse(body.toString(), gex, true)
+          gex = readPax(body, gex, true, at)
+          // tar programs differ on whether these apply to the entries
+          // after a global header, so like tar, refuse them
+          if (
+            gex.size !== undefined ||
+            gex.path !== undefined ||
+            gex.linkpath !== undefined
+          ) {
+            throw error(
+              'Invalid tarball: size or path in a global pax header',
+              { offset: at },
+            )
+          }
         } else if (
           h.type === 'ExtendedHeader' ||
           h.type === 'OldExtendedHeader'
         ) {
-          ex = Pax.parse(body.toString(), ex, false)
+          ex = readPax(body, ex, false, at)
         } else {
           ex ??= Object.create(null) as HeaderData
           ex.path = body.toString().replace(/\0.*/, '')
