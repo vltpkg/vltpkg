@@ -1,5 +1,7 @@
 import type { LockfileDiff, LockfileDiffTypes } from '@vltpkg/graph'
 import { escapeUntrusted as esc } from './escape.ts'
+import { families, FOLD, foldedRows, transitiveRows } from './rows.ts'
+import type { TransitiveRow } from './rows.ts'
 import {
   capped,
   changeText,
@@ -12,19 +14,13 @@ import { cmp, pathText, plural, refText, short } from './text.ts'
 import type { TextOptions, TextRow, TextSection } from './text.ts'
 
 type Consumer = LockfileDiffTypes.Consumer
-type Movement = LockfileDiffTypes.Movement
-type PackageRef = LockfileDiffTypes.PackageRef
 type SlotMove = LockfileDiffTypes.SlotMove
-type VersionEntry = LockfileDiffTypes.VersionEntry
 type Via = LockfileDiffTypes.Via
 type WorkspaceSlot = LockfileDiffTypes.WorkspaceSlot
 
-/** a fold stands for at least this many rows */
-const FOLD = 10
-
 /** a row of the section, before it is folded */
 type Item = {
-  /** see `rankOf`, then 5 next to a present version, 6 added, 7 removed */
+  /** see `TransitiveRow` */
   rank: number
   /** name, then version: the order inside a rank */
   order: string
@@ -49,20 +45,9 @@ type Item = {
   update?: string
   /** a re-resolution that comes with its dependents' own update */
   retarget?: true
+  /** what the row of its family says, as it prints */
+  family?: string
 }
-
-/**
- * A movement's rank: 0 downgrade, 1 major, 2 outside the caret range
- * or not semver, else `rest`.
- */
-const rankOf = (
-  { direction, releaseType, withinCaret }: Movement,
-  rest: number,
-) =>
-  direction === 'down' ? 0
-  : releaseType?.endsWith('major') ? 1
-  : direction === 'other' || !withinCaret ? 2
-  : rest
 
 const viaText = (via?: Via) =>
   !via ? '' : (
@@ -74,38 +59,6 @@ const consumerText = (c: Consumer) =>
   pkgText(c) +
   (c.was ? ` (was ${short(c.was)})` : '') +
   (c.as ? ` as ${esc(c.as)}` : '')
-
-const onlyOf = (
-  v: VersionEntry | undefined,
-  side: 'base' | 'head',
-) =>
-  v?.optionalOnly?.[side] ? 'optional'
-  : v?.devOnly?.[side] ? 'dev'
-  : undefined
-
-const versionKey = (
-  side: 'base' | 'head',
-  { kind, name, version }: PackageRef,
-) => JSON.stringify([side, kind, name, version])
-
-/** the versions a row of `Workspaces` or `Direct dependencies` names */
-const directVersions = (diff: LockfileDiff) => {
-  const said = new Set<string>()
-  const add = (side: 'base' | 'head', t?: PackageRef) => {
-    if (t) said.add(versionKey(side, t))
-  }
-  for (const d of diff.dependencies) {
-    add('base', d.from?.target)
-    add('head', d.to?.target)
-  }
-  for (const w of diff.workspaces) {
-    for (const s of w.slots) {
-      if (w.change !== 'added') add('base', s.target)
-      if (w.change !== 'removed') add('head', s.target)
-    }
-  }
-  return said
-}
 
 /** a row's cells, without the empty ones it ends with */
 const cellsOf = (...cells: string[]) => {
@@ -128,19 +81,6 @@ export const transitiveSection = (
   { all = false }: TextOptions = {},
   where = placeText(diff, all),
 ): TextSection => {
-  const said = directVersions(diff)
-  const moveKey = (
-    { kind, name }: Pick<PackageRef, 'kind' | 'name'>,
-    from: string,
-    to: string,
-  ) => JSON.stringify([kind, name, from, to])
-  const directMoves = new Set(
-    diff.dependencies.flatMap(({ movement, from, to }) =>
-      movement && from?.target && to?.target ?
-        [moveKey(to.target, from.target.version, to.target.version)]
-      : [],
-    ),
-  )
   const forText = (names: string[]) =>
     names.length ? `for ${capped([...new Set(names)], all)}` : ''
   /** the importers and packages whose slot moved */
@@ -148,159 +88,101 @@ export const transitiveSection = (
     ...(m.importers === undefined ? [] : pathsOf(diff, m.importers)),
     ...consumers.map(consumerText),
   ]
-  /** a direct row moves between the two versions */
-  const directMove = (
-    p: Pick<PackageRef, 'kind' | 'name'>,
-    from: string,
-    to: string,
-  ) => directMoves.has(moveKey(p, from, to))
-  const subOf = (moves: SlotMove[]) =>
-    all ?
-      [
-        ...new Set(
-          moves.flatMap(m => (m.dependencies ?? []).map(changeText)),
-        ),
-      ]
-    : []
+  const subOf = (r: TransitiveRow) =>
+    all ? [...new Set(r.slots.map(changeText))] : []
 
-  const items: Item[] = []
-  for (const p of diff.packages) {
-    const name = pkgText({ ...p, version: '' })
-    const versions = new Map(
-      (p.versions ?? []).map(v => [v.version, v]),
-    )
-    const on = (version: string) =>
-      versions.get(version)?.on ?? 'both'
-    const moves = [...(p.moves ?? []), ...(p.retargets ?? [])]
-    const between = (from: string, to: string) =>
-      moves.filter(m => m.from === from && m.to === to)
-    const base = (version: string) =>
-      ({
-        order: `${p.kind ?? ''}\0${p.name}\0${version}`,
-        sub: [],
-        words: '',
-        by: '',
-        at: '',
-        move: '',
-      }) satisfies Partial<Item>
-
-    const ends = new Set<string>()
-    for (const r of p.replacements ?? []) {
-      ends.add(r.from).add(r.to)
-      if (directMove(p, r.from, r.to)) continue
-      const to = versions.get(r.to)
-      const only = onlyOf(to, 'head')
-      const rank = rankOf(r, 4)
-      const mine = between(r.from, r.to)
-      const move = `${short(r.from)} → ${short(r.to)}`
-      items.push({
-        ...base(r.from),
-        rank,
+  const itemOf = (r: TransitiveRow): Item => {
+    const {
+      target,
+      from = target,
+      to = target,
+      replacement,
+      movement,
+    } = r
+    const name = pkgText({ ...target, version: '' })
+    const item = {
+      rank: r.rank,
+      order: r.order,
+      sign: r.sign,
+      sub: [],
+      words: '',
+      by: '',
+      at: '',
+      move: '',
+    }
+    if (r.kind === 'replacement' && replacement) {
+      const move = `${short(from.version)} → ${short(to.version)}`
+      return {
+        ...item,
         what: `${name} ${move}`,
         move,
-        words: movementWords(r, { ...p, version: r.from }),
-        only:
-          onlyOf(versions.get(r.from), 'base') === only ? only : (
-            undefined
-          ),
-        by: viaText(to?.via),
-        set: to?.reach?.head,
+        words: movementWords(replacement, from),
+        only: r.only,
+        by: viaText(r.via),
+        set: r.set,
         dependents:
-          all ? forText(mine.flatMap(m => dependents(m))) : '',
-        sub: subOf(mine),
-        update: rank === 4 ? r.releaseType : undefined,
-      })
-    }
-
-    for (const v of p.versions ?? []) {
-      if (v.on === 'both' || ends.has(v.version)) continue
-      if (said.has(versionKey(v.on, { ...p, version: v.version }))) {
-        continue
+          all ? forText(r.moves.flatMap(m => dependents(m))) : '',
+        sub: subOf(r),
+        update: r.update,
       }
-      // the versions that stay, from which a slot moved to this one
-      const next =
-        v.on === 'head' ?
-          [
-            ...new Set(
-              moves
-                .filter(
-                  m => m.to === v.version && on(m.from) !== 'base',
-                )
-                .map(m => short(m.from)),
-            ),
-          ].sort(cmp)
-        : []
-      items.push({
-        ...base(v.version),
-        rank:
-          v.on === 'base' ? 7
-          : next.length ? 5
-          : 6,
-        sign: v.on === 'head' ? '+' : '-',
-        what: `${name} ${short(v.version)}`,
+    }
+    if (r.kind === 'version') {
+      const next = [...new Set(r.next.map(short))].sort(cmp)
+      return {
+        ...item,
+        what: `${name} ${short(target.version)}`,
         words: next.length ? `next to ${next.join(', ')}` : '',
-        only: onlyOf(v, v.on),
-        by: viaText(v.via),
-        set: v.reach?.[v.on],
-      })
-    }
-
-    for (const m of moves) {
-      if (m.from === m.to) {
-        // links moved between instances of one version are an `Also`
-        // count
-        if (!m.dependencies) continue
-        items.push({
-          ...base(m.from),
-          rank: 3,
-          what: refText({ ...p, version: m.from }),
-          words: 'its dependencies changed',
-          by: forText(dependents(m)),
-          sub: m.dependencies.map(changeText),
-        })
-        continue
+        only: r.only,
+        by: viaText(r.via),
+        set: r.set,
       }
-      // a replacement's own move, or an importer's, is a row of its
-      // own, and so are the peers a direct row names
-      const own = directMove(p, m.from, m.to)
-      const consumers = (m.consumers ?? []).filter(
-        c => !own || !c.peer || c.was,
-      )
-      if (!m.movement || !consumers.length) continue
-      const kept = consumers.filter(c => !c.was)
-      items.push({
-        ...base(m.from),
-        rank: rankOf(m.movement, 3),
-        what: `${name} ${short(m.from)} → ${short(m.to)}`,
-        words: movementWords(m.movement, { ...p, version: m.from }),
+    }
+    if (r.kind === 're-resolution' && movement) {
+      return {
+        ...item,
+        what: `${name} ${short(from.version)} → ${short(to.version)}`,
+        words: movementWords(movement, from),
         by: forText(
           all ?
-            dependents(m, consumers)
-          : (kept.length ? kept : consumers).map(consumerText),
+            r.moves.flatMap(m => dependents(m, r.consumers))
+          : (r.follows ? r.consumers : r.kept).map(consumerText),
         ),
         at: [
-          on(m.from) === 'base' ? '' : `${short(m.from)} stays`,
-          on(m.to) === 'head' ? '' : (
-            `${short(m.to)} was already locked`
-          ),
+          r.stays ? `${short(from.version)} stays` : '',
+          r.alreadyLocked ?
+            `${short(to.version)} was already locked`
+          : '',
         ]
           .filter(Boolean)
           .join(', '),
-        sub: subOf([m]),
-        retarget: kept.length ? undefined : true,
-      })
+        sub: subOf(r),
+        retarget: r.follows,
+      }
     }
-
-    for (const d of p.dependencies ?? []) {
-      items.push({
-        ...base(d.version),
-        rank: 3,
-        what: refText({ ...p, version: d.version }),
-        words: 'its dependencies changed',
-        sub: d.changes.map(changeText),
-      })
+    // an instance whose own dependencies changed
+    return {
+      ...item,
+      what: refText(target),
+      words: 'its dependencies changed',
+      by: forText(r.moves.flatMap(m => dependents(m))),
+      sub: r.slots.map(changeText),
     }
   }
+  const items = transitiveRows(diff).map(r => {
+    const i = itemOf(r)
+    return r.family === undefined ?
+        i
+      : {
+          ...i,
+          family: JSON.stringify([
+            i.sign,
+            i.move,
+            i.words,
+            i.only,
+            i.by,
+          ]),
+        }
+  })
 
   const byOrder = (a: Item, b: Item) => cmp(a.order, b.order)
   const rest = new Set(items)
@@ -321,22 +203,9 @@ export const transitiveSection = (
   }
 
   // a dev-only or optional-only family: the same versions or sign, the
-  // same words and the same direct dependency
-  const families = new Map<string, { i: Item; members: Item[] }>()
-  for (const i of items) {
-    if (!i.only || i.rank < 2) continue
-    const key = JSON.stringify([
-      i.sign,
-      i.move,
-      i.words,
-      i.only,
-      i.by,
-    ])
-    const family = families.get(key)
-    if (family) family.members.push(i)
-    else families.set(key, { i, members: [i] })
-  }
-  for (const { i, members } of families.values()) {
+  // same words and the same direct dependency, as they print
+  for (const members of families(items)) {
+    const [i] = members
     fold(
       cellsOf(
         `${members.length} ${i.only}-only packages` +
@@ -500,12 +369,13 @@ export const allOnlyRows = (
       sub: lone.sort((a, b) => cmp(a.slice(2), b.slice(2))),
     })
   }
-  for (const c of diff.content) {
-    if (c.field !== 'dev' && c.field !== 'optional') continue
-    const names = [...new Set(c.members.map(refText))].sort(cmp)
+  for (const f of foldedRows(diff)) {
+    if (f.kind !== 'stored-flag') continue
+    const { field, to } = f.content
+    const names = [...new Set(f.members.map(refText))].sort(cmp)
     rows.push({
       cells: [
-        `stored ${c.field} flag ${c.to ? 'added' : 'removed'}: ${names.join(', ')}`,
+        `stored ${field} flag ${to ? 'added' : 'removed'}: ${names.join(', ')}`,
       ],
     })
   }

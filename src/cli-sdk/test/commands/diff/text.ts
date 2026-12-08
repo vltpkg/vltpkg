@@ -15,6 +15,7 @@ import { basename, resolve } from 'node:path'
 import { stripVTControlCharacters, styleText } from 'node:util'
 import t from 'tap'
 import {
+  checkFirstRows,
   cmp,
   lockfileDiffDocument,
   lockfileDiffText,
@@ -357,6 +358,102 @@ t.test(
     t.matchSnapshot(text)
   },
 )
+
+t.test('two values that print alike print once', async t => {
+  const result = structuredClone(
+    pair('upgrade-patch/before.json', 'upgrade-patch/after.json'),
+  )
+  const ms = { name: 'ms', version: '2.1.3' }
+  // a control character, and the text of its escape
+  for (const found of [`ms${String.fromCodePoint(7)}`, 'ms\\u{7}']) {
+    result.inconsistencies.push({
+      side: 'head',
+      id: registry('ms@2.1.3'),
+      package: ms,
+      kind: 'name',
+      found,
+    })
+  }
+  const ids = (name: string) => ({
+    name,
+    version: '1.0.0',
+    id: registry(`${name}@1.0.0`),
+  })
+  result.content.push({
+    field: 'location',
+    change: 'changed',
+    members: [
+      {
+        ...ids('a'),
+        from: './a',
+        to: `./b${String.fromCodePoint(7)}`,
+      },
+      { ...ids('b'), from: './a', to: './b\\u{7}' },
+    ],
+  })
+  t.strictSame(
+    lockfileDiffText(result)
+      .split('\n')
+      .filter(line => /stored under the name|location/.test(line))
+      .map(line => line.trim()),
+    [
+      'location  ./a → ./b\\u{7}  2 of 2 lockfile entries: a@1.0.0, b@1.0.0',
+      'head lockfile: ms@2.1.3 is stored under the name "ms\\u{7}"',
+    ],
+    'one row, one bucket',
+  )
+  const rows = checkFirstRows(result)
+  t.strictSame(
+    rows.map(r => r.text),
+    lockfileDiffDocument(result).sections.find(
+      s => s.title === 'Check first',
+    )?.rows,
+    'the rows of Check first',
+  )
+  t.strictSame(
+    rows.map(r => r.row.kind),
+    ['content', 'name'],
+    'with their values',
+  )
+})
+
+t.test('buckets of other packages that print alike', async t => {
+  const result = structuredClone(
+    pair('upgrade-patch/before.json', 'upgrade-patch/after.json'),
+  )
+  const members = (...names: string[]) =>
+    names.map(name => ({
+      name,
+      version: '1.0.0',
+      id: registry(`${name}@1.0.0`),
+    }))
+  const many = (prefix: string) =>
+    members(...Array.from({ length: 11 }, (_, i) => `${prefix}${i}`))
+  // a number and a string
+  for (const [from, to, list] of [
+    [0, 8, members('a', 'b')],
+    ['0', '8', members('c', 'd')],
+    [1, 9, many('p')],
+    ['1', '9', many('q')],
+  ] as const) {
+    result.content.push({
+      field: 'flags',
+      change: 'changed',
+      from,
+      to,
+      members: [...list],
+    })
+  }
+  t.strictSame(
+    checkFirstRows(result, true).map(r => r.text.cells),
+    [
+      ['flags  0 → 8  2 of 2 lockfile entries: a@1.0.0, b@1.0.0'],
+      ['flags  0 → 8  2 of 2 lockfile entries: c@1.0.0, d@1.0.0'],
+      ['flags  1 → 9  11 of 2 lockfile entries'],
+    ],
+    'a row names its packages, and a sentence prints once',
+  )
+})
 
 t.test('rows of results the fixtures do not give', async t => {
   const result = structuredClone(

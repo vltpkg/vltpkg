@@ -1,6 +1,6 @@
 import type { LockfileDiff, LockfileDiffTypes } from '@vltpkg/graph'
 import { escapeUntrusted as esc } from './escape.ts'
-import { directRows } from './rows.ts'
+import { directRows, foldedRows, replacementsOf } from './rows.ts'
 import type { DirectRow } from './rows.ts'
 import {
   advisoryGroups,
@@ -11,16 +11,15 @@ import {
   plural,
   push,
   refText,
-  replacementsOf,
   short,
 } from './text.ts'
 import type { TextOptions, TextRow, TextSection } from './text.ts'
 
 type Advisories = LockfileDiffTypes.Advisories
-type ContentField = LockfileDiffTypes.ContentField
 type Movement = LockfileDiffTypes.Movement
 type PackageRef = LockfileDiffTypes.PackageRef
 type SlotChange = LockfileDiffTypes.SlotChange
+type SlotMove = LockfileDiffTypes.SlotMove
 type SlotSide = LockfileDiffTypes.SlotSide
 type UncheckedReason = LockfileDiffTypes.UncheckedReason
 
@@ -204,20 +203,6 @@ export const placeText = (diff: LockfileDiff, all: boolean) => {
   }
 }
 
-/**
- * Versions on both sides with another number of instances, and how
- * many more (or, below 0, fewer) head has.
- */
-export const peerVariants = (diff: LockfileDiff) =>
-  diff.packages.flatMap(p =>
-    (p.versions ?? []).flatMap(v => {
-      const n = (v.head?.length ?? 0) - (v.base?.length ?? 0)
-      return v.on === 'both' && n ?
-          [{ name: refText({ ...p, version: v.version }), n }]
-        : []
-    }),
-  )
-
 /** `Also`: one counted line per class of change the text folds. */
 export const alsoSection = (
   diff: LockfileDiff,
@@ -227,118 +212,70 @@ export const alsoSection = (
   const counted = (text: string) =>
     all ? text : `${text} (--all lists them)`
   const fold = (text: string, members: string[]) => {
-    if (members.length) rows.push({ cells: [counted(text)], members })
+    rows.push({ cells: [counted(text)], members })
   }
+  /** the workspaces and packages whose dependency moved */
+  const linked = (m: SlotMove) => [
+    ...(m.importers === undefined ? [] : pathsOf(diff, m.importers)),
+    ...(m.consumers ?? []).map(refText),
+  ]
 
-  const rekeyed = diff.packages.flatMap(p =>
-    (p.rekeyed ?? []).map(version => refText({ ...p, version })),
-  )
-  fold(
-    `${plural(rekeyed.length, 'package')} re-keyed: other instance ids, same version, artifact and dependencies`,
-    rekeyed,
-  )
-
-  const variants = peerVariants(diff).map(
-    ({ name, n }) => `${name} (${n > 0 ? '+' : ''}${n})`,
-  )
-  if (variants.length) {
-    rows.push({
-      cells: [
-        `${plural(variants.length, 'package')} with more or fewer peer variants: ${capped(variants, all)}`,
-      ],
-    })
-  }
-
-  // a dependency that went to another instance of the same version,
-  // and nothing else changed with it
-  let links = 0
-  const linked: string[] = []
-  for (const p of diff.packages) {
-    for (const m of [...(p.moves ?? []), ...(p.retargets ?? [])]) {
-      if (m.from !== m.to || m.dependencies) continue
-      const who = [
-        ...(m.importers === undefined ?
-          []
-        : pathsOf(diff, m.importers)),
-        ...(m.consumers ?? []).map(refText),
-      ]
-      links += who.length
-      linked.push(
-        `${refText({ ...p, version: m.from })}  for ${who.join(', ')}`,
+  for (const f of foldedRows(diff)) {
+    if (f.kind === 'rekeyed') {
+      fold(
+        `${plural(f.members.length, 'package')} re-keyed: other instance ids, same version, artifact and dependencies`,
+        f.members.map(refText),
       )
-    }
-  }
-  if (links) {
-    rows.push({
-      cells: [
-        counted(
-          `${plural(links, 'dependency link')} moved between instances of one version`,
-        ),
-      ],
-      sub: all ? linked : [],
-    })
-  }
-
-  const stored = new Map<ContentField, PackageRef[]>()
-  for (const c of diff.content) {
-    if (c.storedOnly) {
-      stored.set(c.field, [
-        ...(stored.get(c.field) ?? []),
-        ...c.members,
-      ])
-    }
-  }
-  for (const [field, members] of stored) {
-    fold(
-      `${plural(members.length, 'record')} stored differently and loading the same (${FIELD_WORDS[field]})`,
-      unique(members.map(refText)),
-    )
-  }
-
-  // dev-only as each side's edges say, whatever the stored flags
-  const now = (diff.devOnly?.head ?? []).map(refText)
-  const before = (diff.devOnly?.base ?? []).map(refText)
-  for (const p of diff.packages) {
-    for (const { from, to } of p.replacements ?? []) {
-      const was = p.versions?.find(v => v.version === from)?.devOnly
-      const is = p.versions?.find(v => v.version === to)?.devOnly
-      if (!was?.base !== !is?.head) {
-        ;(is?.head ? now : before).push(
-          refText({ ...p, version: to }),
-        )
-      }
-    }
-  }
-  const nowNames = unique(now)
-  const beforeNames = unique(before)
-  fold(`${plural(nowNames.length, 'package')} now dev-only`, nowNames)
-  if (beforeNames.length) {
-    rows.push({
-      cells: [
-        `${plural(beforeNames.length, 'package')} no longer dev-only: ${capped(beforeNames, all)}`,
-      ],
-    })
-  }
-
-  // stored flags that the edges contradict
-  if (all) {
-    for (const side of ['base', 'head'] as const) {
-      for (const flag of ['dev', 'optional'] as const) {
-        const names = unique(
-          diff.inconsistencies.flatMap(i =>
-            i.kind === 'flag' && i.side === side && i.found === flag ?
-              [refText(i.package)]
-            : [],
+    } else if (f.kind === 'variants') {
+      const variants = f.members.map(
+        m => `${refText(m)} (${m.n > 0 ? '+' : ''}${m.n})`,
+      )
+      rows.push({
+        cells: [
+          `${plural(variants.length, 'package')} with more or fewer peer variants: ${capped(variants, all)}`,
+        ],
+      })
+    } else if (f.kind === 'links') {
+      // a dependency that went to another instance of the same
+      // version, and nothing else changed with it
+      rows.push({
+        cells: [
+          counted(
+            `${plural(f.links, 'dependency link')} moved between instances of one version`,
           ),
-        )
-        if (names.length) {
-          rows.push({
-            cells: [
-              `${side} lockfile: ${plural(names.length, 'package')} stored with the ${flag} flag and reached without ${flag === 'dev' ? 'a dev' : 'an optional'} dependency: ${names.join(', ')}`,
-            ],
-          })
-        }
+        ],
+        sub:
+          all ?
+            f.members.map(
+              m => `${refText(m)}  for ${linked(m.move).join(', ')}`,
+            )
+          : [],
+      })
+    } else if (f.kind === 'stored') {
+      fold(
+        `${plural(f.members.length, 'record')} stored differently and loading the same (${FIELD_WORDS[f.field]})`,
+        unique(f.members.map(refText)),
+      )
+    } else if (f.kind === 'dev-only') {
+      // dev-only as each side's edges say, whatever the stored flags
+      const names = unique(f.members.map(refText))
+      if (f.side === 'head') {
+        fold(`${plural(names.length, 'package')} now dev-only`, names)
+      } else {
+        rows.push({
+          cells: [
+            `${plural(names.length, 'package')} no longer dev-only: ${capped(names, all)}`,
+          ],
+        })
       }
+    } else if (f.kind === 'flag' && all) {
+      // stored flags that the edges contradict
+      const names = unique(f.members.map(refText))
+      rows.push({
+        cells: [
+          `${f.side} lockfile: ${plural(names.length, 'package')} stored with the ${f.flag} flag and reached without ${f.flag === 'dev' ? 'a dev' : 'an optional'} dependency: ${names.join(', ')}`,
+        ],
+      })
     }
   }
 
