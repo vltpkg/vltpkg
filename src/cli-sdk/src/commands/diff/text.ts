@@ -132,32 +132,47 @@ const sentence = ({ added, removed, changed }: Filter['totals']) => {
   return msg.join('') || 'no packages added, removed or changed'
 }
 
-const counts = (diff: LockfileDiff) => {
+/**
+ * The counts of the text's line under its first, as values: the
+ * lockfile entries and workspaces of each side, then, from the package
+ * entries a filter cuts, the peer variants more and fewer and the
+ * changed packages that moved to another version or stayed at theirs.
+ */
+export const countsOf = (diff: LockfileDiff) => {
   const { totals, packages } = diff
   const { entries, importers } = totals
-  const records =
-    `${entries.base} → ${entries.head} lockfile entries, ` +
-    (importers.base === importers.head ?
-      plural(importers.head, 'workspace')
-    : `${importers.base} → ${importers.head} workspaces`)
-  // the rest is counted from the package entries, which a filter cuts
-  if (diff.filter) return records
-  const other = packages.reduce(
+  const counts = {
+    entries,
+    importers,
+    more: 0,
+    fewer: 0,
+    other: 0,
+    same: 0,
+  }
+  if (diff.filter) return counts
+  counts.other = packages.reduce(
     (n, p) => n + (p.replacements?.length ?? 0),
     0,
   )
-  const same = totals.changed - other
-  let more = 0
-  let fewer = 0
+  counts.same = totals.changed - counts.other
   for (const f of foldedRows(diff)) {
     if (f.kind !== 'variants') continue
     for (const { n } of f.members) {
-      if (n > 0) more += n
-      else fewer -= n
+      if (n > 0) counts.more += n
+      else counts.fewer -= n
     }
   }
+  return counts
+}
+
+const counts = (diff: LockfileDiff) => {
+  const { entries, importers, more, fewer, other, same } =
+    countsOf(diff)
   return (
-    records +
+    `${entries.base} → ${entries.head} lockfile entries, ` +
+    (importers.base === importers.head ?
+      plural(importers.head, 'workspace')
+    : `${importers.base} → ${importers.head} workspaces`) +
     (more ? `, ${plural(more, 'more peer variant')}` : '') +
     (fewer ? `, ${plural(fewer, 'fewer peer variant')}` : '') +
     (other && same ?

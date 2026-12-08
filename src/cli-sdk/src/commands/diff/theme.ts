@@ -13,6 +13,9 @@ export type Colour =
 /** A character the list draws, and its colour. */
 export type Mark = { char: string; colour: Colour }
 
+/** A mark, and what the legend says it means. */
+export type Meant = Mark & { means: string }
+
 /** the colour of each section's label; none for `WORKSPACES` */
 export const SECTION_COLOURS: Record<SectionKey, Colour | undefined> =
   {
@@ -28,23 +31,83 @@ export const SECTION_COLOURS: Record<SectionKey, Colour | undefined> =
     hidden: 'gray',
   }
 
-/** the glyph of each kind of row: its versions take its colour */
-export const GLYPHS: Record<Glyph, Mark> = {
-  major: { char: '▲', colour: 'yellow' },
-  downgrade: { char: '↓', colour: 'magenta' },
-  removed: { char: '-', colour: 'red' },
-  added: { char: '+', colour: 'green' },
-  upgrade: { char: '↑', colour: 'cyan' },
-  outside: { char: '↑', colour: 'yellow' },
-  're-resolved': { char: '→', colour: 'blue' },
-  edited: { char: '~', colour: 'blue' },
-  check: { char: '!', colour: 'yellow' },
-  hidden: { char: '=', colour: 'gray' },
+/**
+ * The glyph of each kind of row: its versions take its colour. The
+ * legend lists each, in this order.
+ */
+export const GLYPHS: Record<Glyph, Meant> = {
+  major: { char: '▲', colour: 'yellow', means: 'major version' },
+  downgrade: { char: '↓', colour: 'magenta', means: 'downgrade' },
+  removed: {
+    char: '-',
+    colour: 'red',
+    means: 'removed from the lockfile',
+  },
+  added: {
+    char: '+',
+    colour: 'green',
+    means: 'added to the lockfile',
+  },
+  upgrade: {
+    char: '↑',
+    colour: 'cyan',
+    means: 'minor or patch update, inside the caret range',
+  },
+  outside: {
+    char: '↑',
+    colour: 'yellow',
+    means:
+      'update outside the caret range (tagged outside), or not semver',
+  },
+  're-resolved': {
+    char: '→',
+    colour: 'blue',
+    means: 'a dependent now resolves to another locked version',
+  },
+  edited: {
+    char: '~',
+    colour: 'blue',
+    means: 'same version, its dependencies or spec changed',
+  },
+  check: {
+    char: '!',
+    colour: 'yellow',
+    means: 'check first: the lockfile records something differently',
+  },
+  hidden: {
+    char: '=',
+    colour: 'gray',
+    means:
+      "hidden by default: bookkeeping, or a re-resolution that follows a dependent's update",
+  },
 }
 
 /** `▾ N more` lists the rest of a section, `▴ show fewer` folds it */
-export const MORE: Mark = { char: '▾', colour: 'gray' }
-export const FEWER: Mark = { char: '▴', colour: 'gray' }
+export const MORE: Meant = {
+  char: '▾',
+  colour: 'gray',
+  means: 'more rows in the section: ⏎ lists them',
+}
+export const FEWER: Meant = {
+  char: '▴',
+  colour: 'gray',
+  means: 'the end of an open section: ⏎ folds it',
+}
+
+/**
+ * The tags a row can end with, by their first words, and what each
+ * means: the legend lists them in this order.
+ */
+export const TAGS: Record<string, string> = {
+  direct: 'a workspace depends on it itself',
+  dev: 'dev, or reached only through dev dependencies',
+  optional: 'optional, or reached only through optional dependencies',
+  peer: 'a peer dependency',
+  outside: 'past the caret range of the version it replaces',
+  'next to': 'a second version, beside one that stays',
+  'already locked': 'the version was in the lockfile already',
+  'stays locked': 'the version stays in the lockfile for others',
+}
 
 /** a heading's count, the word of a key in the footer */
 export const MUTED: Colour = 'gray'

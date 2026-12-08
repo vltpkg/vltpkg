@@ -528,24 +528,79 @@ export type Entry =
     }
 
 /**
+ * The names a check row is about, not the words its sentence adds: an
+ * option's section and key, a record's key, the packages it counts.
+ */
+const checkNames = (row: CheckRow): (string | undefined)[] => {
+  switch (row.kind) {
+    case 'option':
+      return [row.option.section, row.option.key]
+    case 'unclassified':
+      return [row.record]
+    case 'name':
+      return [row.inconsistency.package.name, row.inconsistency.found]
+    case 'advisory':
+      return [row.ref.name]
+    default:
+      return row.members.map(m => m.name)
+  }
+}
+
+/**
+ * Whether a row holds `query` (lower case) in its name: a package's
+ * name, a dependency's name in its workspaces, what a check row is
+ * about, or the name of a member of a family or class.
+ */
+const holds = (row: ViewerRow, query: string): boolean => {
+  const has = (text?: string) =>
+    !!text && text.toLowerCase().includes(query)
+  switch (row.kind) {
+    case 'direct':
+      return row.rows.some(
+        r => has(r.name) || has(r.from?.name) || has(r.to?.name),
+      )
+    case 'transitive':
+      return has(row.row.name)
+    case 'member':
+      return has(row.member.name)
+    case 'check':
+      return checkNames(row.row).some(has)
+    default:
+      return row.members.some(m => holds(m, query))
+  }
+}
+
+/**
+ * Whether a query lists a row's members without Enter: a hidden class
+ * only says how many it has, so the members a query finds show.
+ */
+export const queryOpens = (row: ViewerRow, query: string) =>
+  !!query && row.section === 'hidden' && 'members' in row
+
+/**
  * The entries a section lists: its first `CAP` rows and a `more`
  * entry, or every row when it has at most one more than that. Open,
- * every row, then a `fewer` entry when it has more. A row in
- * `openMembers` lists its members after it.
+ * every row, then a `fewer` entry when it has more; `uncapped`, every
+ * row and neither. A row in `openMembers` lists its members after it;
+ * with a query, only those that hold it, and a hidden class lists them
+ * anyway.
  */
 export const entriesOf = (
   { key, rows }: Section,
-  open: boolean,
+  open: boolean | 'uncapped',
   openMembers: ReadonlySet<string>,
+  query = '',
 ): Entry[] => {
-  const long = rows.length > CAP + 1
+  const q = query.toLowerCase()
+  const long = open !== 'uncapped' && rows.length > CAP + 1
   const entries: Entry[] = []
   for (const row of long && !open ? rows.slice(0, CAP) : rows) {
     entries.push({ kind: 'row', key: row.key, row })
-    if ('members' in row && openMembers.has(row.key)) {
-      for (const m of row.members) {
-        entries.push({ kind: 'row', key: m.key, row: m, of: row })
-      }
+    if (!('members' in row)) continue
+    if (!openMembers.has(row.key) && !queryOpens(row, q)) continue
+    for (const m of row.members) {
+      if (q && !holds(m, q)) continue
+      entries.push({ kind: 'row', key: m.key, row: m, of: row })
     }
   }
   if (long) {
@@ -571,12 +626,22 @@ export const entriesOf = (
 export type Switches = {
   /** list `HIDDEN BY DEFAULT` */
   hidden: boolean
-  /** the sections listed past their first `CAP` rows */
-  open: ReadonlySet<SectionKey>
   /** every section listed past its first `CAP` rows */
   all: boolean
+  /**
+   * The sections folded the other way from `all`: listed past their
+   * first rows, or with `all` back to them
+   */
+  open: ReadonlySet<SectionKey>
   /** the keys of the families and classes whose members are listed */
   openMembers: ReadonlySet<string>
+  /** only direct dependencies, and the rows to check first */
+  direct: boolean
+  /**
+   * Only the rows whose name holds it, case ignored, hidden rows and
+   * family members included, and no section capped; empty, every row
+   */
+  query: string
 }
 
 /** A section as the list shows it. */
@@ -589,15 +654,42 @@ export type Listed = Section & {
   entries: Entry[]
 }
 
-/** The sections the list shows, each with its entries. */
+/** the sections a list of direct dependencies keeps whole */
+const WHOLE = new Set<SectionKey>(['security', 'check'])
+
+/**
+ * The sections the list shows, each with the rows the switches keep and
+ * its entries. A section left with no row is not shown.
+ */
 export const listOf = (
   rows: ViewerRows,
-  { hidden, open, all, openMembers }: Switches,
-): Listed[] =>
-  rows.sections
-    .filter(s => hidden || s.key !== 'hidden')
-    .map(s => ({
-      ...s,
-      count: s.rows.length,
-      entries: entriesOf(s, all || open.has(s.key), openMembers),
-    }))
+  { hidden, all, open, openMembers, direct, query }: Switches,
+): Listed[] => {
+  const q = query.toLowerCase()
+  const listed: Listed[] = []
+  for (const s of rows.sections) {
+    // the hidden rows a query finds are listed, `i` or not
+    if (s.key === 'hidden' && !hidden && !q) continue
+    const kept =
+      direct || q ?
+        s.rows.filter(
+          r =>
+            (!direct || r.direct || WHOLE.has(s.key)) &&
+            (!q || holds(r, q)),
+        )
+      : s.rows
+    if (!kept.length) continue
+    const section = { ...s, rows: kept }
+    listed.push({
+      ...section,
+      count: kept.length,
+      entries: entriesOf(
+        section,
+        q ? 'uncapped' : all !== open.has(s.key),
+        openMembers,
+        q,
+      ),
+    })
+  }
+  return listed
+}

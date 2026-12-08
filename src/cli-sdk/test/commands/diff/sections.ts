@@ -22,6 +22,7 @@ import {
   CAP,
   entriesOf,
   listOf,
+  queryOpens,
   SECTIONS,
   viewerRows,
 } from '../../../src/commands/diff/sections.ts'
@@ -105,9 +106,11 @@ const empty = lock([], [])
 const none = new Set<never>()
 const switches = (s: Partial<Switches> = {}): Switches => ({
   hidden: false,
-  open: none,
   all: false,
+  open: none,
   openMembers: none,
+  direct: false,
+  query: '',
   ...s,
 })
 
@@ -410,6 +413,37 @@ t.test('every fixture pair', async t => {
         listed,
         `${name}: ${s.label}: shown and more`,
       )
+    }
+
+    // direct only: the direct rows and the checks, in their order
+    const kept = (l: Listed[]) => l.map(s => [s.key, s.rows])
+    t.strictSame(
+      kept(listOf(built, switches({ hidden: true, direct: true }))),
+      built.sections.flatMap(s => {
+        const rows = s.rows.filter(r => r.direct || s.key === 'check')
+        return rows.length ? [[s.key, rows]] : []
+      }),
+      `${name}: direct only`,
+    )
+    // a query for the name of a package of a row finds that row
+    const found = rows.find(r => r.kind === 'transitive')
+    if (found?.kind === 'transitive') {
+      const q = found.row.name.toUpperCase()
+      const listed = listOf(built, switches({ query: q }))
+      // the row, or its family or class
+      const has = (r: ViewerRow) =>
+        r === found || ('members' in r && r.members.includes(found))
+      t.ok(
+        listed.some(l => l.rows.some(has)),
+        `${name}: a query for ${found.row.name}`,
+      )
+      for (const l of listed) {
+        t.equal(
+          l.count,
+          l.rows.length,
+          `${name}: ${l.label}: counted`,
+        )
+      }
     }
   }
 })
@@ -1190,6 +1224,11 @@ t.test('a section shows its first rows', async t => {
   ])
   t.strictSame(list(8, { all: true }), list(8, { open }), 'all open')
   t.strictSame(
+    list(8, { all: true, open }),
+    list(8),
+    'with all, an open section is folded',
+  )
+  t.strictSame(
     list(8, { open: new Set<SectionKey>(['upgraded']) }),
     list(8),
     'another section open',
@@ -1207,6 +1246,11 @@ t.test('a section shows its first rows', async t => {
         .filter(e => e.kind === 'row')
         .map(e => e.key),
       section.rows.slice(0, CAP).map(r => r.key),
+    )
+    t.strictSame(
+      entriesOf(section, 'uncapped', none).map(e => e.key),
+      section.rows.map(r => r.key),
+      'uncapped: every row, no `more` and no `fewer`',
     )
   }
 })
@@ -1461,6 +1505,247 @@ t.test('hidden by default', async t => {
       pair('upgrade-patch/before.json', 'upgrade-patch/after.json'),
     ).hidden,
     0,
+  )
+})
+
+/** what a listing shows: each heading's count and label, its entries */
+const shown = (l: Listed[]) =>
+  l.map(({ count, label, entries }) => [
+    `${count} ${label}`,
+    ...entries.map(e =>
+      e.kind !== 'row' ? e.kind
+      : e.row.kind === 'direct' ?
+        `${e.of ? '  ' : ''}${e.row.rows[0].name}`
+      : e.row.kind === 'transitive' ?
+        `${e.of ? '  ' : ''}${e.row.row.name}`
+      : e.row.kind === 'member' ? `  ${e.row.member.name}`
+      : e.row.kind,
+    ),
+  ])
+
+t.test('a query narrows the list', async t => {
+  const showcase = viewerRows(
+    pair('vltpkg-f9956d13/before.json', 'vltpkg-f9956d13/after.json'),
+  )
+  const query = (q: string, s: Partial<Switches> = {}) =>
+    shown(listOf(showcase, switches({ query: q, ...s })))
+  // the rows whose name holds it, case ignored, in their sections and
+  // order; a hidden class lists the members it finds, `i` or not
+  t.strictSame(query('ANSI-'), [
+    ['2 MAJOR VERSIONS', 'ansi-regex', 'ansi-styles'],
+    [
+      '2 HIDDEN BY DEFAULT',
+      'folded',
+      '  ansi-regex',
+      '  ansi-styles',
+      'folded',
+      '  ansi-regex',
+      '  ansi-styles',
+    ],
+  ])
+  t.strictSame(query('ansi-', { hidden: true }), query('ANSI-'))
+  // no section capped: 9 rows, no `more` and no `fewer`
+  const nine = many(9)
+  t.strictSame(
+    listOf(nine, switches({ query: 'P' })).map(l => [
+      l.count,
+      l.entries.length,
+      l.entries.every(e => e.kind === 'row'),
+    ]),
+    [[9, 9, true]],
+  )
+  t.strictSame(
+    listOf(nine, switches({ query: 'p', all: true })),
+    listOf(nine, switches({ query: 'p' })),
+    'open or not',
+  )
+  t.strictSame(query('zzz'), [], 'nothing matches')
+  t.strictSame(
+    query(''),
+    shown(listOf(showcase, switches())),
+    'an empty query narrows nothing',
+  )
+  // a dependency of a workspace by its name or its package's
+  t.strictSame(query('ASTROJS/CHECK'), [
+    ['1 UPGRADED', '@astrojs/check'],
+  ])
+
+  // a family stays when a member holds it; listed, only those members
+  const families = viewerRows(
+    pair(
+      'vltpkg-7b624ae1d/before.json',
+      'vltpkg-7b624ae1d/after.json',
+    ),
+  )
+  const keys = new Set(everyRow(families).map(r => r.key))
+  t.strictSame(shown(listOf(families, switches({ query: 'keyv' }))), [
+    ['1 REMOVED', 'family'],
+    ['1 ADDED', 'family'],
+  ])
+  t.strictSame(
+    shown(
+      listOf(
+        families,
+        switches({ query: 'keyv', openMembers: keys }),
+      ),
+    ),
+    [
+      ['1 REMOVED', 'family', '  keyv'],
+      [
+        '1 ADDED',
+        'family',
+        '  @keyv/bigmap',
+        '  @keyv/serialize',
+        '  keyv',
+      ],
+    ],
+  )
+
+  // a check row by what it is about: its option, the packages it
+  // counts; not by the words its sentence adds
+  const check = viewerRows(
+    pair('url-userinfo/before.json', 'url-userinfo/after.json'),
+  )
+  const listed = (q: string) =>
+    shown(listOf(check, switches({ query: q })))
+  t.strictSame(listed('Registries'), [['1 CHECK FIRST', 'check']])
+  t.strictSame(listed('acme'), [['1 CHECK FIRST', 'check']])
+  t.strictSame(listed('local-'), [['2 ADDED', 'local-a', 'local-b']])
+  const moved = viewerRows(
+    pair(
+      'registry-moved/before.json',
+      'registry-moved/after-relock.json',
+    ),
+  )
+  const kinds = (q: string) =>
+    listOf(moved, switches({ query: q })).flatMap(l =>
+      l.rows.map(r => (r.kind === 'check' ? r.row.kind : r.kind)),
+    )
+  t.strictSame(kinds(''), ['option', 'content', 'content'])
+  t.strictSame(kinds('CHALK'), ['content', 'content'])
+  t.strictSame(kinds('format'), [], 'not `artifact format`')
+  t.strictSame(kinds('url'), [], 'not `registry url`')
+  t.strictSame(kinds('option'), [], 'not the word `option`')
+  // and the record, the stored name or the package of the others
+  const others = (row: CheckRow): ViewerRow => ({
+    key: row.key,
+    section: 'check',
+    glyph: 'check',
+    direct: false,
+    workspaces: [],
+    kind: 'check',
+    row,
+    text: { cells: ['the words of its sentence'] },
+  })
+  const rare: ViewerRows = {
+    sections: [
+      {
+        key: 'check',
+        label: 'CHECK FIRST',
+        rows: [
+          others({
+            key: 'unclassified',
+            kind: 'unclassified',
+            record: '~npm~left-pad@1.0.0',
+            differences: [
+              { kind: 'node', key: '~npm~left-pad@1.0.0' },
+            ],
+          }),
+          others({
+            key: 'name',
+            kind: 'name',
+            inconsistency: {
+              side: 'head',
+              id: pkg('right-pad@1.0.0'),
+              package: { name: 'right-pad', version: '1.0.0' },
+              kind: 'name',
+              found: 'stored-as',
+            },
+          }),
+          others({
+            key: 'advisory',
+            kind: 'advisory',
+            ref: { name: 'pad-advised', version: '1.0.0' },
+            advisories: [
+              {
+                name: 'pad-advised',
+                version: '1.0.0',
+                type: 'cve',
+                severity: 'high',
+              },
+            ],
+          }),
+        ],
+      },
+    ],
+    hidden: 0,
+  }
+  const about = (q: string) =>
+    listOf(rare, switches({ query: q })).flatMap(l =>
+      l.rows.map(r => r.key),
+    )
+  t.strictSame(about('pad'), ['unclassified', 'name', 'advisory'])
+  t.strictSame(about('left'), ['unclassified'])
+  t.strictSame(about('right'), ['name'])
+  t.strictSame(about('stored-as'), ['name'], 'the name it stores')
+  t.strictSame(about('advised'), ['advisory'])
+  t.strictSame(about('sentence'), [], 'not the words of its sentence')
+
+  // only a hidden class's own members open without Enter
+  const [cls] =
+    showcase.sections.find(s => s.key === 'hidden')?.rows ?? []
+  const [major] = showcase.sections[0]?.rows ?? []
+  t.ok(cls && queryOpens(cls, 'ansi'))
+  t.notOk(cls && queryOpens(cls, ''), 'no query')
+  t.notOk(
+    major && queryOpens(major, 'ansi'),
+    'not a row of a section',
+  )
+  const fam = everyRow(families).find(r => r.kind === 'family')
+  t.notOk(fam && queryOpens(fam, 'keyv'), 'not a family')
+})
+
+t.test('direct dependencies only', async t => {
+  const check = viewerRows(
+    pair('url-userinfo/before.json', 'url-userinfo/after.json'),
+  )
+  t.strictSame(shown(listOf(check, switches())), [
+    ['1 CHECK FIRST', 'check'],
+    ['4 ADDED', 'local-a', 'local-b', 'ms-tarball', 'ms'],
+  ])
+  // the checks stay; each heading counts what is left
+  t.strictSame(shown(listOf(check, switches({ direct: true }))), [
+    ['1 CHECK FIRST', 'check'],
+    ['3 ADDED', 'local-a', 'local-b', 'ms-tarball'],
+  ])
+  t.strictSame(
+    shown(listOf(check, switches({ direct: true, query: 'ms' }))),
+    [['1 ADDED', 'ms-tarball']],
+    'with a query: both',
+  )
+  // the hidden rows are no dependency of a workspace
+  const showcase = viewerRows(
+    pair('vltpkg-f9956d13/before.json', 'vltpkg-f9956d13/after.json'),
+  )
+  t.strictSame(
+    shown(listOf(showcase, switches({ direct: true, hidden: true }))),
+    [['1 UPGRADED', '@astrojs/check']],
+  )
+  t.strictSame(
+    shown(
+      listOf(showcase, switches({ direct: true, query: 'yargs' })),
+    ),
+    [],
+    'nothing matches',
+  )
+  // capped as before, on the rows that are left
+  t.strictSame(
+    listOf(many(9), switches({ direct: true })).map(l => [
+      l.count,
+      l.entries.length,
+      l.entries.at(-1)?.kind,
+    ]),
+    [[9, CAP + 1, 'more']],
   )
 })
 

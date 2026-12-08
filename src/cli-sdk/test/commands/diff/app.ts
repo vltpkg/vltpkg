@@ -18,11 +18,18 @@ import type { Test } from 'tap'
 import {
   App,
   cellsOf,
-  packageOf,
+  legendOf,
 } from '../../../src/commands/diff/app.ts'
 import type { AppProps } from '../../../src/commands/diff/app.ts'
 import { viewerRows } from '../../../src/commands/diff/sections.ts'
+import { lockfileDiffDocument } from '../../../src/commands/diff/text.ts'
 import type { ViewerRow } from '../../../src/commands/diff/sections.ts'
+import {
+  FEWER,
+  GLYPHS,
+  MORE,
+  TAGS,
+} from '../../../src/commands/diff/theme.ts'
 
 type Side = LockfileDiffTypes.Side
 type Nodes = Record<string, unknown[]>
@@ -189,7 +196,7 @@ const cursorRows = (lines: string[]) =>
 
 /** what each line is: a heading, an entry, a blank line */
 const shape =
-  /^(| \d+ [A-Z][A-Z -]*[A-Z] ─*| \d+ [A-Z][A-Z -]*[A-Z]…?|[ >] [▲↓\-+↑→~!=▾▴] .*)$/
+  /^(| \d+ [A-Z][A-Z -]*[A-Z] ─*| \d+ [A-Z][A-Z -]*[A-Z]…?|[ >] [▲↓\-+↑→~!=▾▴] .*| nothing matches( {2}esc clears)?)$/
 
 /** the columns of the detail beside the list, 0 below 100 */
 const paneOf = (columns: number) =>
@@ -283,7 +290,7 @@ t.test('the list', async t => {
   // the place of the cursor among the 23 rows, `▾ 3 more` not counted
   t.match(
     first.at(-1),
-    /^ ↑↓ move {3}⏎ open {3}\/ find {3}q quit +1\/23$/,
+    /^ ↑↓ move {3}⏎ open {3}\/ find {3}d direct {3}i hidden {3}\? legend {3}q quit +1\/23$/,
   )
   t.equal(cursorRows(first).length, 1, 'one cursor row')
 
@@ -342,6 +349,7 @@ const stylesOf = (line: string) => {
       else if (code === 22) off(1, 2)
       else if (code === 39) (off(30, 37), off(90, 97))
       else if (code === 49) off(40, 47)
+      else if (code === 27) on.delete(7)
       else {
         if (code >= 40 && code <= 47) off(40, 47)
         else if (code >= 30) (off(30, 37), off(90, 97))
@@ -376,6 +384,7 @@ const CYAN = 36
 const WHITE = 37
 const GRAY = 90
 const ON_BLUE = 44
+const INVERSE = 7
 
 t.test('colours', async t => {
   // no detail beside the list
@@ -550,14 +559,14 @@ t.test('sections open and fold', async t => {
   t.test('--all', async t => {
     const { press, lines } = mount(t, { all: true })
     await setTimeout(60)
-    t.match(lines().at(-1), / 1\/26$/, 'every section open')
+    t.match(lines().at(-1), / 1\/30$/, 'every section open')
     const end = await press('G')
-    t.match(end.at(-1), / 26\/26$/)
-    t.match(cursorRows(end), [/^> → yaml /], 'RE-RESOLVED last')
-    t.notOk(
-      end.some(l => l.includes('HIDDEN BY DEFAULT')),
-      'the hidden rows stay hidden',
+    t.match(end.at(-1), / 30\/30$/)
+    t.ok(
+      end.some(l => l.startsWith(' 4 HIDDEN BY DEFAULT ')),
+      'the hidden rows listed, last',
     )
+    t.match(cursorRows(end), [/^> = /])
     const frame = await press('gjjjjjjjjj')
     t.strictSame(cursorRows(frame), ['> ▴ show fewer'])
     t.strictSame(cursorRows(await press('\r')), ['> ▾ 3 more'])
@@ -676,9 +685,31 @@ t.test('a resize keeps the cursor on its row', async t => {
     )
   }
   frame = await resize(30, 12)
-  t.match(frame.at(-1), /^ ⏎ open {3}q quit +9\/23$/, 'hints drop')
+  t.match(
+    frame.at(-1),
+    /^ ⏎ open {3}\? legend {3}q … 9\/23 ?$/,
+    'hints drop, then the line is cut',
+  )
   frame = await resize(40, 12)
-  t.match(frame.at(-1), /^ ⏎ open {3}\/ find {3}q quit +9\/23$/)
+  t.match(frame.at(-1), /^ ⏎ open {3}\? legend {3}q quit +9\/23$/)
+  // the hints drop in their order: `i hidden`, `d direct`, `↑↓ move`,
+  // `/ find`
+  for (const [columns, hints] of [
+    [
+      80,
+      '↑↓ move   ⏎ open   / find   d direct   i hidden   ? legend',
+    ],
+    [76, '↑↓ move   ⏎ open   / find   d direct   ? legend'],
+    [60, '↑↓ move   ⏎ open   / find   ? legend'],
+    [50, '⏎ open   / find   ? legend'],
+  ] as const) {
+    frame = await resize(columns, 12)
+    t.equal(
+      frame.at(-1)?.replace(/ +\d+\/23 ?$/, ''),
+      ` ${hints}   q quit`,
+      `${columns} columns`,
+    )
+  }
 })
 
 // a version pair of 20 columns, a workspace path of 18 and a name of
@@ -808,52 +839,16 @@ t.test(
     }
     await press(`/ev${odd}`)
     clean('a query')
+    // characters a query keeps as text, printed as data
+    const text = '\u{2028}\u{2029}\u{e0100}'
+    await press('\u{1b}')
+    t.equal(
+      (await press(`/ya${text}x`))[2],
+      '  /ya\\u{2028}\\u{2029}\\u{e0100}x  esc clears',
+    )
+    clean('a query with separators and a selector')
   },
 )
-
-t.test('search, and the detail of what it finds', async t => {
-  const { press } = mount(t)
-  await setTimeout(60)
-  await press('jjj')
-  let frame = await press('/')
-  t.equal(frame[0], '/')
-  t.match(frame.at(-1), /^ ↑↓ move {3}⏎ open {3}esc back +1\/32$/)
-  // every character is text in the box, `q` too
-  frame = await press('yargsq')
-  t.equal(frame[0], '/yargsq')
-  t.match(frame.at(-1), / 0\/0$/)
-  t.equal((await press('\r'))[0], '/yargsq', 'no hit to open')
-  frame = await press('\u{7f}')
-  t.equal(frame[0], '/yargs')
-  t.strictSame(frame.slice(1, 3), ['>   yargs', '    yargs-parser'])
-  t.match(frame.at(-1), / 1\/2$/)
-  frame = await press(down)
-  t.strictSame(cursorRows(frame), ['>   yargs-parser'])
-  frame = await press('\u{1b}')
-  t.match(frame.at(-1), / 4\/23$/, 'Esc: back on the same row')
-
-  // the list, on the package's first row, its detail with the keys:
-  // yargs is past the first 6 rows of its section, which opens
-  frame = await press('/yargs\r')
-  t.strictSame(frame.slice(3, 5), [
-    ' ▲ yargs  17.7.3 → 18.1.0',
-    ' major update · transitive',
-  ])
-  t.match(
-    frame.at(-1),
-    /^ ↑↓ scroll {3}esc back {3}n\/p next \/ previous {3}q quit +8\/26$/,
-  )
-  frame = await press('\u{1b}')
-  t.match(cursorRows(frame), [/^> ▲ yargs /], 'the list, on its row')
-  t.match(frame.at(-1), / 8\/26$/)
-
-  t.test('with colour, an inverse cursor row', async t => {
-    const { press, raw } = mount(t, { color: true })
-    await setTimeout(60)
-    await press('/yargs')
-    t.match(raw(), /\u{1b}\[7m> {3}yargs/u)
-  })
-})
 
 /** the detail's part of a line, after its `│` */
 const right = (line = '') =>
@@ -1153,6 +1148,377 @@ t.test('a narrowed diff', async t => {
   fits(t, lines(), 80, 24, 4)
 })
 
+t.test('a narrowed diff and its chips', async t => {
+  const diff: LockfileDiff = {
+    ...props.diff,
+    filter: {
+      scope: ':root > #yargs',
+      kept: 3,
+      of: 23,
+      head: 2,
+      totals: { added: 1, removed: 0, changed: 2 },
+    },
+  }
+  const { press } = mount(t, { diff })
+  await setTimeout(60)
+  let frame = await press('d')
+  t.equal(
+    frame[2],
+    ' --scope=:root > #yargs: 3 of 23 changed packages   direct only',
+  )
+  frame = await press('/astro')
+  t.equal(
+    frame[2],
+    ' --scope=:root > #yargs: 3 of 23 changed pac…   direct only   /astro  esc clears',
+    'the filter gives way to the chips',
+  )
+  t.equal(Array.from(frame[2] ?? '').length, 80)
+  fits(t, frame, 80, 24, 4)
+  const narrow = mount(t, { diff }, { columns: 60, rows: 24 })
+  await setTimeout(60)
+  frame = await narrow.press('d/astro')
+  t.equal(
+    frame[2],
+    ' --scope=:root > #yargs:…   direct only   /astro  esc clears',
+  )
+  fits(t, frame, 60, 24, 4)
+})
+
+const esc = '\u{1b}'
+const backspace = '\u{7f}'
+
+t.test('a query narrows the list as it is typed', async t => {
+  const { press, lines } = mount(t)
+  await setTimeout(60)
+  const before = lines()
+  let frame = await press('/')
+  t.strictSame(frame.slice(0, 4), [
+    ...before.slice(0, 2),
+    '  /  esc clears',
+    '',
+  ])
+  t.match(frame.at(-1), /^ ⏎ keep {3}esc clear +1\/23$/)
+  fits(t, frame, 80, 24, 4)
+  // each character narrows the list; every one is text, `q` too
+  frame = await press('y')
+  t.equal(frame[2], '  /y  esc clears')
+  t.match(frame.at(-1), / 1\/21$/)
+  frame = await press('argsq')
+  t.equal(frame[2], '  /yargsq  esc clears')
+  t.strictSame(frame.slice(3, 5), [
+    '',
+    ' nothing matches  esc clears',
+  ])
+  t.match(frame.at(-1), / 0\/0$/)
+  // Backspace erases one character
+  frame = await press(backspace)
+  t.equal(frame[2], '  /yargs  esc clears')
+  t.strictSame(
+    frame.slice(0, 2),
+    before.slice(0, 2),
+    'the header counts',
+  )
+  // a heading counts what it lists; a hidden class lists what it finds
+  t.strictSame(frame.slice(4, 16), [
+    ' 2 MAJOR VERSIONS ─────────────────────────────────────────────────────────────',
+    '> ▲ yargs           17.7.3 → 18.1.0  www/docs',
+    '  ▲ yargs-parser    21.1.1 → 22.0.0  www/docs',
+    '',
+    ' 2 HIDDEN BY DEFAULT ──────────────────────────────────────────────────────────',
+    '  = base lockfile: 13 packages stored with the dev flag and reached without a d…',
+    '  =   yargs-parser  21.1.1',
+    '  =   yargs         17.7.3',
+    '  = head lockfile: 9 packages stored with the dev flag and reached without a de…',
+    '  =   yargs-parser  22.0.0',
+    '  =   yargs         18.1.0',
+    '',
+  ])
+  fits(t, frame, 80, 24, 4)
+  // the arrows move while it is typed
+  frame = await press(down)
+  t.match(cursorRows(frame), [/^> ▲ yargs-parser /])
+  t.match(frame.at(-1), /^ ⏎ keep {3}esc clear +2\/8$/)
+  // Enter keeps it and gives the keys back to the list
+  frame = await press('\r')
+  t.equal(frame[2], '  /yargs  esc clears')
+  t.match(frame.at(-1), /^ ↑↓ move {3}⏎ open .* 2\/8$/)
+  frame = await press('k')
+  t.match(cursorRows(frame), [/^> ▲ yargs /], 'k moves again')
+  // Esc clears it: the list as it was, on the same row
+  frame = await press(esc)
+  t.strictSame(frame.slice(0, 3), before.slice(0, 3))
+  t.match(cursorRows(frame), [/^> ▲ yargs /])
+  t.match(frame.at(-1), / 8\/26$/, 'its section opened to list it')
+
+  t.test('a paste lands whole', async t => {
+    const { press } = mount(t)
+    await setTimeout(60)
+    const frame = await press('/yargs-parser')
+    t.equal(frame[2], '  /yargs-parser  esc clears')
+    t.match(cursorRows(frame), [/^> ▲ yargs-parser /])
+    t.match(frame.at(-1), / 1\/5$/)
+  })
+
+  t.test('Esc clears a query being typed', async t => {
+    const { press, lines } = mount(t)
+    await setTimeout(60)
+    const before = lines()
+    t.equal((await press('/ya'))[2], '  /ya  esc clears')
+    t.strictSame(await press(esc), before)
+  })
+
+  t.test('no section capped', async t => {
+    // nine dependencies added, and one more
+    const ids = [...Array.from({ length: 9 }, (_, i) => `p${i}`), 'q']
+    const { press, lines } = mount(
+      t,
+      propsOf(
+        lock([], []),
+        lock(
+          ids.map(n => pkg(`${n}@1.0.0`)),
+          ids.map((n): Edge => [
+            root,
+            n,
+            `prod * ${pkg(`${n}@1.0.0`)}`,
+          ]),
+        ),
+      ),
+    )
+    await setTimeout(60)
+    t.ok(lines().includes('  ▾ 4 more'))
+    const frame = await press('/p')
+    t.equal(
+      frame[4],
+      ' 9 ADDED ──────────────────────────────────────────────────────────────────────',
+    )
+    t.notOk(
+      frame.some(l => /^[ >] [▾▴] /.test(l)),
+      'no `more` and no `fewer`',
+    )
+    t.match(frame.at(-1), / 1\/9$/)
+    fits(t, frame, 80, 24, 4)
+  })
+})
+
+t.test('d, i and a', async t => {
+  const { press, lines, raw } = mount(t)
+  await setTimeout(60)
+  const before = lines()
+  let frame = await press('d')
+  t.notOk(raw().includes('\u{1b}'), 'no colour: the chip')
+  t.strictSame(frame.slice(0, 6), [
+    ...before.slice(0, 2),
+    '  direct only',
+    '',
+    ' 1 UPGRADED ───────────────────────────────────────────────────────────────────',
+    '> ↑ @astrojs/check  0.9.9 → 0.9.10  www/docs          direct',
+  ])
+  t.match(frame.at(-1), / 1\/1$/)
+  // Esc does not touch a switch
+  t.strictSame(await press(esc), frame)
+  frame = await press('/yargs')
+  t.equal(frame[2], '  direct only   /yargs  esc clears')
+  t.strictSame(frame.slice(3, 5), [
+    '',
+    ' nothing matches  esc clears',
+  ])
+  t.notOk(raw().includes('\u{1b}'), 'no colour: nothing matches')
+  await press(esc)
+  frame = await press('d')
+  t.strictSame(frame.slice(0, 3), before.slice(0, 3), 'd again')
+  t.match(
+    cursorRows(frame),
+    [/^> ↑ @astrojs\/check /],
+    'on the same row',
+  )
+  t.match(frame.at(-1), / 17\/23$/)
+  frame = await press('g')
+  t.strictSame(frame, before)
+
+  // the hidden rows, at the end
+  frame = await press('iG')
+  t.match(cursorRows(frame), [/^> = /])
+  t.ok(frame.some(l => l.startsWith(' 4 HIDDEN BY DEFAULT ')))
+  t.match(frame.at(-1), / 27\/27$/)
+  frame = await press('i')
+  t.strictSame(frame, before, 'i again: the first row')
+
+  // every section open, then all folded back
+  frame = await press('a')
+  t.match(frame.at(-1), / 1\/26$/)
+  frame = await press('G')
+  t.match(frame.at(-1), / 26\/26$/)
+  frame = await press('gja')
+  t.match(frame.at(-1), / 2\/23$/)
+
+  t.test('d with nothing to list', async t => {
+    const { press } = mount(t, pair('format-drift'))
+    await setTimeout(60)
+    const frame = await press('d')
+    t.strictSame(frame.slice(2, 5), [
+      '  direct only',
+      '',
+      ' nothing matches',
+    ])
+  })
+})
+
+t.test('the legend', async t => {
+  const { press, lines, raw } = mount(
+    t,
+    {},
+    { columns: 120, rows: 36 },
+  )
+  await setTimeout(60)
+  const before = lines()
+  let frame = await press('?')
+  t.notOk(raw().includes('\u{1b}'), 'no colour')
+  t.strictSame(frame.slice(0, 5), [
+    ...before.slice(0, 3),
+    ' LEGEND',
+    '',
+  ])
+  t.match(frame.at(-1), /^ \? close {3}q quit +1\/23$/)
+  // every glyph, in its order, and what it means
+  const glyphs = [...Object.values(GLYPHS), MORE, FEWER]
+  t.strictSame(
+    frame.slice(5, 5 + glyphs.length).map(l => l.trimEnd()),
+    glyphs.map(g => `   ${g.char.padEnd(10)}${g.means}`),
+  )
+  const tags = Object.entries(TAGS)
+  const at = 6 + glyphs.length
+  t.strictSame(
+    frame.slice(at, at + tags.length).map(l => l.trimEnd()),
+    tags.map(([tag, means]) => `   ${tag.padEnd(16)}${means}`),
+  )
+  t.strictSame(
+    frame
+      .slice(at + tags.length + 1, at + tags.length + 6)
+      .map(l => l.trimEnd()),
+    [
+      ' SUMMARY',
+      '',
+      '   lockfile entries  80 → 82',
+      '   workspaces        2',
+      '',
+    ],
+  )
+  t.equal(frame.length, 36)
+  t.notOk(frame.some(l => Array.from(l).length > 120))
+  frame = await press('j')
+  t.equal(frame[3], ' LEGEND', 'all of it on the screen: no scroll')
+  // ? or Esc closes it
+  t.strictSame(await press('?'), before)
+  await press('?')
+  t.strictSame(await press(esc), before)
+
+  t.test('in 60 columns a meaning wraps under itself', async t => {
+    const { press } = mount(t, {}, { columns: 60, rows: 48 })
+    await setTimeout(60)
+    const frame = await press('?')
+    t.notOk(frame.some(l => Array.from(l).length > 60))
+    const legend = frame.slice(3, -1).map(l => l.trimEnd())
+    t.strictSame(
+      legend.filter(l => l.endsWith('…')),
+      [],
+      'nothing cut',
+    )
+    const at = legend.findIndex(l => l.startsWith('   !'))
+    t.strictSame(legend.slice(at, at + 2), [
+      '   !         check first: the lockfile records something',
+      '             differently',
+    ])
+    // every meaning, in full
+    const text = legend.join(' ').replace(/ +/g, ' ')
+    for (const means of [
+      ...[...Object.values(GLYPHS), MORE, FEWER].map(g => g.means),
+      ...Object.values(TAGS),
+    ]) {
+      t.ok(text.includes(means), means)
+    }
+    t.match(frame.at(-1), /^ \? close {3}q quit +1\/23 ?$/)
+  })
+
+  t.test('a legend taller than the window scrolls', async t => {
+    const { press } = mount(t)
+    await setTimeout(60)
+    let frame = await press('?')
+    t.match(frame.at(-1), /^ ↑↓ scroll {3}\? close {3}q quit +1\/23$/)
+    t.equal(frame[3], ' LEGEND')
+    frame = await press('j')
+    t.equal(frame[3], '')
+    frame = await press('G')
+    t.match(frame.at(-2), /^ {3}\S/)
+    t.notOk(
+      frame.includes(' LEGEND'),
+      'its end, its top off the screen',
+    )
+  })
+
+  t.test('in colour', async t => {
+    const { press, raw } = mount(
+      t,
+      { color: true },
+      { columns: 120, rows: 36 },
+    )
+    await setTimeout(60)
+    await press('?')
+    const is = (text: string, styles: number[], line = text) =>
+      t.strictSame(styleAt(raw(), text, line), styles, text)
+    is('LEGEND', [BOLD])
+    is('▲', [BOLD, YELLOW], '▲ ')
+    is('↓', [BOLD, MAGENTA], '↓ ')
+    is('= ', [BOLD, GRAY], '= ')
+    is('direct', [BOLD], 'direct ')
+    is('dev', [DIM], 'dev ')
+    is('major version', [], 'major version')
+  })
+})
+
+t.test('Esc undoes one thing, the latest first', async t => {
+  const { press, lines } = mount(t, {}, { columns: 120, rows: 36 })
+  await setTimeout(60)
+  const before = lines()
+  // a query kept, the detail of its first row, the legend over it
+  const query = await press('/yargs\r')
+  const detail = await press('\r')
+  t.match(detail.at(-1), /^ ↑↓ scroll /)
+  const legend = await press('?')
+  t.equal(legend[4], ' LEGEND')
+  t.strictSame(await press(esc), detail, 'the legend')
+  t.strictSame(await press(esc), query, 'the detail')
+  const cleared = await press(esc)
+  t.strictSame(cleared.slice(0, 3), before.slice(0, 3), 'the query')
+  t.match(cursorRows(cleared), [/^> ▲ yargs /], 'on the row it read')
+  t.match(cleared.at(-1), / 8\/26$/, 'its section opened to list it')
+  t.strictSame(await press(esc), cleared, 'nothing more')
+})
+
+t.test('chips on line 3 at every width', async t => {
+  for (const columns of [60, 80, 100, 120, 200]) {
+    const { press } = mount(t, { all: true }, { columns, rows: 20 })
+    await setTimeout(60)
+    let frame = await press(`d/${'p'.repeat(4)}`)
+    fits(t, frame, columns, 20, 4)
+    await press(esc)
+    frame = await press('d/a\r')
+    fits(t, frame, columns, 20, 4)
+    for (let i = 0; i < 4; i++) {
+      frame = await press(pageDown)
+      fits(t, frame, columns, 20, 4)
+    }
+  }
+})
+
+t.test('chips in colour', async t => {
+  const { press, raw } = mount(t, { color: true })
+  await setTimeout(60)
+  await press('d/ya')
+  t.strictSame(styleAt(raw(), ' direct only '), [INVERSE])
+  t.strictSame(styleAt(raw(), ' /ya '), [INVERSE])
+  t.strictSame(styleAt(raw(), 'esc clears'), [DIM])
+})
+
 t.test('a diff the list has no row for', async t => {
   const same = pair(
     'reinstall-no-change',
@@ -1251,7 +1617,6 @@ t.test('the cells of every row of every fixture pair', async t => {
         if (a === b) continue
         const { diff } = pair(dir, a, b)
         const cells = cellsOf(diff)
-        const entry = packageOf(diff)
         for (const row of walk(
           viewerRows(diff).sections.flatMap(s => s.rows),
         )) {
@@ -1261,12 +1626,88 @@ t.test('the cells of every row of every fixture pair', async t => {
               c.text
             : [c.name, c.versions, c.where, ...c.tags].join('  ')
           t.notMatch(text, raw, `${dir} ${a} ${b}: ${row.key}`)
-          const i = entry(row)
-          if (i !== undefined) t.ok(diff.packages[i], row.key)
+          // the legend says what each tag means
+          if (c.kind === 'cells') {
+            for (const tag of c.tags) {
+              t.ok(
+                Object.keys(TAGS).some(
+                  k => tag === k || tag.startsWith(`${k} `),
+                ),
+                `${dir} ${a} ${b}: ${tag}`,
+              )
+            }
+          }
         }
       }
     }
   }
+})
+
+t.test("the legend sums up the text's counts", async t => {
+  /** the numbers of a text, in order */
+  const numbers = (text = '') => text.match(/\d+/g) ?? []
+  /** the legend's summary block, a line each */
+  const summary = (diff: LockfileDiff) => {
+    const lines = legendOf(diff, 200).map(l =>
+      l.map(s => s.text).join(''),
+    )
+    return lines.slice(lines.indexOf('SUMMARY') + 2)
+  }
+  for (const dir of readdirSync(fixtures)) {
+    const files = readdirSync(resolve(fixtures, dir)).filter(f =>
+      f.endsWith('.json'),
+    )
+    for (const a of files) {
+      for (const b of files) {
+        if (a === b) continue
+        const { diff } = pair(dir, a, b)
+        if (!diff.differs) continue
+        const [, , line] = lockfileDiffDocument(diff).header
+        t.strictSame(
+          numbers(summary(diff).join(' ')),
+          numbers(line),
+          `${dir} ${a} ${b}`,
+        )
+      }
+    }
+  }
+  t.strictSame(
+    summary(
+      pair('workspaces', 'before.json', 'ws-added.json').diff,
+    ).map(l => l.trimEnd()),
+    ['  lockfile entries  2 → 3', '  workspaces        3 → 4'],
+  )
+  // packages changed at the version they had
+  const same: LockfileDiff = {
+    ...props.diff,
+    totals: { ...props.diff.totals, changed: 16 },
+  }
+  t.strictSame(
+    summary(same).map(l => l.trimEnd()),
+    [
+      '  lockfile entries  80 → 82',
+      '  workspaces        2',
+      '  changed           13 to another version, 3 at the same version',
+    ],
+  )
+  t.strictSame(
+    numbers(summary(same).join(' ')),
+    numbers(lockfileDiffDocument(same).header[2]),
+  )
+  // under a filter, what the text counts of the whole lockfiles
+  t.strictSame(
+    summary({
+      ...props.diff,
+      filter: {
+        scope: '*',
+        kept: 1,
+        of: 23,
+        head: 1,
+        totals: { added: 1, removed: 0, changed: 0 },
+      },
+    }).map(l => l.trimEnd()),
+    ['  lockfile entries  80 → 82', '  workspaces        2'],
+  )
 })
 
 t.test('the cells of a row', async t => {

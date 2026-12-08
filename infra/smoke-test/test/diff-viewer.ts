@@ -73,9 +73,17 @@ t.test(
             // a package: its detail takes the screen, Esc gives the
             // keys back to the list
             ['next / previous', o => o.write('\u001b')],
-            ['MAJOR VERSIONS', o => o.resize(80, 12)],
-            [' 7/26', o => o.resize(60, 12)],
-            [' 7/26', o => o.write('q')],
+            // a query, every key of it text, `q` too: nothing matches
+            ['MAJOR VERSIONS', o => o.write('/yargsq')],
+            ['nothing matches', o => o.write('\u007f')],
+            // two rows and two hidden classes of two: Enter keeps it,
+            // and the list's keys are back
+            [' 1/8', o => o.write('\r')],
+            [' legend', o => o.write('\u001b')],
+            // Esc clears it, the cursor on yargs, past the first rows
+            [' 8/26', o => o.resize(80, 12)],
+            [' 8/26', o => o.resize(60, 12)],
+            [' 8/26', o => o.write('q')],
           )
           t.equal(status, 0)
           t.equal(
