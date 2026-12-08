@@ -4,7 +4,9 @@ import type {
   LinkFromStoreOptions,
   StoreLinkResult,
 } from './link-tree.ts'
+import { NativePool } from './native-pool.ts'
 import { PlacementPool } from './placement-pool.ts'
+import { readStoreIndex } from './store-index.ts'
 import type { StoreIndex } from './store-index.ts'
 import type { TarballFormat } from '@vltpkg/types'
 import {
@@ -52,13 +54,33 @@ const mode = process.env.VLT_TAR_SYNC
  * bytes held between download and unpack. The caller still caps how
  * many extractions it has in flight: reify does, in
  * `@vltpkg/graph` `src/reify/index.ts`.
+ *
+ * Where the native placement library loads (see `native-pool.ts`), it
+ * takes all of this instead: unpacks and store links both run on its
+ * threads, and no worker thread is started.
  */
 export class Pool {
   #placement?: PlacementPool
+  // null: tried, and native placement is not available here
+  #nativePool?: NativePool | null
 
   get #pool(): PlacementPool {
     this.#placement ??= new PlacementPool()
     return this.#placement
+  }
+
+  /**
+   * The native pool, where its library loads. It takes every unpack
+   * and store link when it is there, and the worker threads are then
+   * never started. `VLT_TAR_SYNC` turns it off along with the worker
+   * pool, and `VLT_NATIVE_PLACEMENT=0` turns off only this.
+   */
+  get #native(): NativePool | undefined {
+    if (this.#nativePool === undefined) {
+      this.#nativePool =
+        mode === undefined ? (NativePool.create() ?? null) : null
+    }
+    return this.#nativePool ?? undefined
   }
 
   /**
@@ -75,6 +97,8 @@ export class Pool {
   ): Promise<void> {
     if (mode === '0') return unpack(tarData, target, format, path)
     if (mode === '1') return unpackSync(tarData, target, format, path)
+    const native = this.#native
+    if (native) return native.unpack(tarData, target, format, path)
     return this.#pool.unpack(tarData, target, format, path)
   }
 
@@ -101,6 +125,10 @@ export class Pool {
     }
     if (mode === '1')
       return unpackCacheEntrySync(file, target, format, path)
+    const native = this.#native
+    if (native) {
+      return native.unpackCacheEntry(file, target, format, path)
+    }
     return this.#pool.unpackCacheEntry(file, target, format, path)
   }
 
@@ -125,6 +153,8 @@ export class Pool {
     if (mode === '1') {
       return unpackFileSync(file, target, offset, format)
     }
+    const native = this.#native
+    if (native) return native.unpackFile(file, target, offset, format)
     return unpackFileParallel(file, target, offset, format)
   }
 
@@ -138,7 +168,20 @@ export class Pool {
     target: string,
     opts?: LinkFromStoreOptions,
   ): Promise<StoreLinkResult> {
-    // links stay on the main thread: see `placement-worker.ts`
+    // A clone is one syscall for the whole package, and macOS only.
+    // It stays in JavaScript.
+    const native = opts?.clone ? undefined : this.#native
+    if (native) {
+      // The index is read here as well as in the library. The caller
+      // needs its manifest, and a missing or invalid index is a miss
+      // that never has to cross into native code.
+      const index = readStoreIndex(storeEntry)
+      if (!index) return false
+      const how = await native.link(storeEntry, target, opts?.copy)
+      return how ? { how, index } : false
+    }
+    // Without the native pool, links stay on the main thread: see
+    // `placement-worker.ts`.
     return linkFromStore(storeEntry, target, opts)
   }
 
@@ -149,7 +192,8 @@ export class Pool {
    * {@link PlacementPool.warm}.
    */
   async warm(jobs: number): Promise<void> {
-    if (mode !== undefined) return
+    // native threads need no warming
+    if (mode !== undefined || this.#native) return
     await this.#pool.warm(jobs)
   }
 
@@ -161,6 +205,9 @@ export class Pool {
    */
   async close(): Promise<void> {
     await this.#placement?.close()
+    this.#nativePool?.close()
+    // a later call gets a new pool
+    this.#nativePool = undefined
   }
 
   /**

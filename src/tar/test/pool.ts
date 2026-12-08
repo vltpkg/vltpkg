@@ -14,6 +14,11 @@ import { brotliCompressSync } from 'node:zlib'
 import { storeIndexPath } from '../src/store-index.ts'
 import { makeTar } from './fixtures/make-tar.ts'
 
+// Everything here but the last tests is about placement in JavaScript.
+// The native pool is read when a Pool first places, so this is early
+// enough.
+process.env.VLT_NATIVE_PLACEMENT = '0'
+
 const p = new Pool()
 // the global store test may place through the worker pool; free the
 // threads when the file is done
@@ -306,4 +311,135 @@ t.test('global store', async t => {
       undefined,
     )
   }
+})
+
+t.test('the native pool takes the work where it loads', async t => {
+  const calls: unknown[][] = []
+  let created = 0
+  let linked: 'link' | 'copy' | false = 'link'
+  class FakeNative {
+    static create() {
+      created++
+      return new FakeNative()
+    }
+    async unpack(...args: unknown[]) {
+      calls.push(['unpack', ...args])
+    }
+    async unpackCacheEntry(...args: unknown[]) {
+      calls.push(['unpackCacheEntry', ...args])
+    }
+    async unpackFile(...args: unknown[]) {
+      calls.push(['unpackFile', ...args])
+    }
+    async link(...args: unknown[]) {
+      calls.push(['link', ...args])
+      return linked
+    }
+    close() {
+      calls.push(['close'])
+    }
+  }
+  const { Pool } = await t.mockImport<
+    typeof import('../src/pool.ts')
+  >('../src/pool.ts', {
+    '../src/native-pool.ts': { NativePool: FakeNative },
+    '../src/placement-pool.ts': {
+      // the worker pool is never asked to start, or to place
+      PlacementPool: class {
+        warm() {
+          throw new Error('should not be reached')
+        }
+        unpack() {
+          throw new Error('should not be reached')
+        }
+      },
+    },
+  })
+  const pool = new Pool()
+  const d = t.testdir()
+  const tarData = makePkg('native-pkg', '1.0.0')
+
+  await pool.warm(1000)
+  t.equal(created, 1, 'looked for once')
+  await pool.unpack(tarData, 'a', 'brotli', 'sub')
+  await pool.unpackCacheEntry('/cache/entry', 'b', 'brotli', 'sub')
+  await pool.unpackFile('/file.tgz', 'c', 4, 'brotli')
+  t.strictSame(calls, [
+    ['unpack', tarData, 'a', 'brotli', 'sub'],
+    ['unpackCacheEntry', '/cache/entry', 'b', 'brotli', 'sub'],
+    ['unpackFile', '/file.tgz', 'c', 4, 'brotli'],
+  ])
+  calls.length = 0
+
+  // a store link: the index comes from here, how from the library
+  const { index } = await pool.unpackToStore(
+    tarData,
+    resolve(d, 'tmp'),
+  )
+  const entry = resolve(d, 'entry')
+  writeFileSync(storeIndexPath(entry), JSON.stringify(index))
+  renameSync(resolve(d, 'tmp'), entry)
+  t.strictSame(await pool.linkFromStore(entry, resolve(d, 'nm/a')), {
+    how: 'link',
+    index,
+  })
+  linked = 'copy'
+  t.strictSame(
+    await pool.linkFromStore(entry, resolve(d, 'nm/b'), {
+      copy: true,
+    }),
+    { how: 'copy', index },
+  )
+  linked = false
+  t.equal(await pool.linkFromStore(entry, resolve(d, 'nm/c')), false)
+  t.strictSame(calls, [
+    ['link', entry, resolve(d, 'nm/a'), undefined],
+    ['link', entry, resolve(d, 'nm/b'), true],
+    ['link', entry, resolve(d, 'nm/c'), undefined],
+  ])
+  calls.length = 0
+
+  // no index: a miss that never reaches the library
+  t.equal(
+    await pool.linkFromStore(
+      resolve(d, 'missing'),
+      resolve(d, 'nm/d'),
+    ),
+    false,
+  )
+  // a clone stays in JavaScript
+  await pool.linkFromStore(entry, resolve(d, 'nm/e'), { clone: true })
+  t.strictSame(calls, [])
+
+  await pool.close()
+  t.strictSame(calls, [['close']])
+  await pool.unpack(tarData, 'f')
+  t.equal(created, 2, 'a pool closed is replaced on the next use')
+})
+
+t.test('VLT_TAR_SYNC turns the native pool off too', async t => {
+  const prev = process.env.VLT_TAR_SYNC
+  process.env.VLT_TAR_SYNC = '1'
+  t.teardown(() => {
+    if (prev === undefined) delete process.env.VLT_TAR_SYNC
+    else process.env.VLT_TAR_SYNC = prev
+  })
+  const { Pool } = await t.mockImport<
+    typeof import('../src/pool.ts')
+  >('../src/pool.ts', {
+    '../src/native-pool.ts': {
+      NativePool: {
+        create: () => {
+          throw new Error('must not be asked for')
+        },
+      },
+    },
+  })
+  const pool = new Pool()
+  const d = t.testdir()
+  t.equal(
+    await pool.linkFromStore(resolve(d, 'missing'), resolve(d, 'a')),
+    false,
+  )
+  await pool.close()
 })
