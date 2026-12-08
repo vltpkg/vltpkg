@@ -190,12 +190,13 @@ export const severityColour = (severity: string): Colour =>
 /**
  * What a lookup of advisories says: how many advisories versions bring
  * in (bold, and at a row's right edge), how many they fix, and that it
- * did not complete
+ * did not complete; in the footer, that the one `s` made did not
  */
 export const ADVISORY_COLOURS = {
   advisories: 'red',
   fixed: 'green',
   lookup: 'yellow',
+  failed: 'red',
 } as const satisfies Record<string, Colour>
 
 /** the header's counts of packages */

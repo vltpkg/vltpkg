@@ -18,9 +18,16 @@ export type Narrowing = 'query' | 'workspace'
 export type State = {
   /**
    * The key of the List's entry the cursor is on. When that entry is
-   * not listed, or none was chosen yet, the cursor is on the first one.
+   * not listed, or none was chosen yet, the cursor is on the one of
+   * `pin`, else on the first one.
    */
   cursor?: string
+  /**
+   * Where the cursor was when the rows of a lookup came, while the
+   * entry of `cursor` is not listed. Gone once the cursor moves or the
+   * List changes; `cursor` still says where Esc goes back to.
+   */
+  pin?: string
   /** every section listed past its first rows: `a`, `--all` */
   all: boolean
   /** the sections folded the other way from `all` */
@@ -46,11 +53,20 @@ export type State = {
   scroll: number
   /** the first line of the legend on the screen, while it is open */
   legend?: number
+  /**
+   * The lookup of advisories `s` makes: none yet, one running, one that
+   * completed, or one that failed or timed out, which `s` asks again.
+   * `done` too when `--audit` made it, or there is none to make.
+   */
+  lookup: Lookup
   /** set when the viewer closes, to this exit code */
   exit?: 0 | 130
 }
 
-export type Action =
+export type Lookup = 'idle' | 'running' | 'done' | 'failed'
+
+/** what one read of the terminal does */
+export type Press =
   | {
       type: 'key'
       key:
@@ -71,7 +87,16 @@ export type Action =
     }
   | { type: 'char'; char: string }
 
-type KeyName = Extract<Action, { type: 'key' }>['key']
+/** a key or a character, or the lookup `s` made returned these rows */
+export type Action =
+  | Press
+  | {
+      type: 'looked'
+      lookup: Extract<Lookup, 'done' | 'failed'>
+      rows: ViewerRows
+    }
+
+type KeyName = Extract<Press, { type: 'key' }>['key']
 
 export type ViewerInput = {
   /** the rows of the diff, built once */
@@ -109,9 +134,13 @@ export type KeyInput = Partial<
 /**
  * The state the viewer starts in: the List, with `all` every section
  * open and the hidden rows listed. The hidden rows are listed when
- * nothing else is.
+ * nothing else is. `lookup` is `done` when `s` has nothing to look up.
  */
-export const startOf = (rows: ViewerRows, all = false): State => ({
+export const startOf = (
+  rows: ViewerRows,
+  all = false,
+  lookup: Lookup = 'idle',
+): State => ({
   all,
   open: new Set(),
   openMembers: new Set(),
@@ -121,16 +150,17 @@ export const startOf = (rows: ViewerRows, all = false): State => ({
   query: '',
   keys: 'list',
   scroll: 0,
+  lookup,
 })
 
-const keyAction = (key: KeyName): Action => ({ type: 'key', key })
+const keyAction = (key: KeyName): Press => ({ type: 'key', key })
 
 /**
  * The actions of one read of the terminal. Ink sets a named key only
  * when the read is that one key; anything else is walked character by
  * character, so keys that arrive together all count.
  */
-export const actionsOf = (input: string, key: KeyInput): Action[] => {
+export const actionsOf = (input: string, key: KeyInput): Press[] => {
   const named: KeyName | undefined =
     key.upArrow ? 'up'
     : key.downArrow ? 'down'
@@ -151,7 +181,7 @@ export const actionsOf = (input: string, key: KeyInput): Action[] => {
   if (named) return [keyAction(named)]
   // Ink passes Ctrl+letter as the bare letter
   if (key.ctrl) return input === 'c' ? [keyAction('interrupt')] : []
-  return Array.from(input).flatMap((char): Action[] =>
+  return Array.from(input).flatMap((char): Press[] =>
     char === '\r' ? [keyAction('enter')]
     : char === '\t' ? [keyAction('tab')]
     : char === '\x03' ? [keyAction('interrupt')]
@@ -202,6 +232,10 @@ export const switchesOf = (state: State): Switches => ({
   workspace: state.workspace,
 })
 
+/** two states list the same entries of the same rows */
+const sameSwitches = (a: Switches, b: Switches) =>
+  Object.entries(a).every(([k, v]) => b[k as keyof Switches] === v)
+
 /** the last listing of each diff's rows, and its switches */
 const laid = new WeakMap<
   ViewerRows,
@@ -218,12 +252,7 @@ export const listingOf = (
 ): Listing => {
   const switches = switchesOf(state)
   let last = laid.get(rows)
-  if (
-    !last ||
-    Object.entries(switches).some(
-      ([k, v]) => last?.switches[k as keyof Switches] !== v,
-    )
-  ) {
+  if (!last || !sameSwitches(switches, last.switches)) {
     const list = listOf(rows, switches)
     const lines: Line[] = []
     const stops: Stop[] = []
@@ -239,10 +268,14 @@ export const listingOf = (
     laid.set(rows, last)
   }
   const { stops } = last.listing
-  const at = stops.findIndex(s => s.entry.key === state.cursor)
+  const find = (key?: string) =>
+    stops.findIndex(s => s.entry.key === key)
+  // its key not listed: where a lookup's rows left it, else the first
+  const at = find(state.cursor)
+  const shown = at === -1 ? find(state.pin) : at
   return {
     ...last.listing,
-    at: at === -1 && stops.length ? 0 : at,
+    at: shown === -1 && stops.length ? 0 : shown,
   }
 }
 
@@ -452,16 +485,16 @@ const rowEntry = (
  * goes) on its row, its family or its section opened to list it; else
  * on the first row `a` lists past its `▾ N more` (as Enter does), on
  * the `▾ N more` it folds into (as `▴` does), or, its row gone, on the
- * first entry.
+ * first entry. `next` lists the rows `after`, when they changed.
  */
 const settled = (
   state: State,
   next: State,
   rows: ViewerRows,
-  { pin = true, reveal = false } = {},
+  { pin = true, reveal = false, after = rows } = {},
 ): State => {
   const { stops, at } = listingOf(rows, state)
-  const { list, stops: now } = listingOf(rows, next)
+  const { list, stops: now } = listingOf(after, next)
   // nothing listed: nothing to stay on, its key kept for what lists it
   if (!now.length) return next
   // with no entry shown, the row of its key
@@ -478,7 +511,7 @@ const settled = (
   const kept = { ...next, cursor: entry.key }
   if (now.some(t => t.entry.key === entry.key)) return kept
   const listed = (s: State) =>
-    listingOf(rows, s).stops.some(t => t.entry.key === entry.key)
+    listingOf(after, s).stops.some(t => t.entry.key === entry.key)
   const section =
     entry.kind === 'row' ? entry.row.section : entry.section
   if (reveal && entry.kind === 'row') {
@@ -541,7 +574,7 @@ const undo = (state: State, rows: ViewerRows): State => {
  */
 const queryAction = (
   state: State,
-  action: Action,
+  action: Press,
   { rows }: ViewerInput,
 ): State | undefined => {
   // the cursor's key stays while it is typed: a row a character hides
@@ -611,13 +644,39 @@ const query = (state: State): State => ({
   narrowed: [...state.narrowed.filter(n => n !== 'query'), 'query'],
 })
 
-/** The state after one action. Pure, never throws. */
-export const reduce = (
+/**
+ * The lookup `s` made returned `after`, the rows it brings: the cursor
+ * stays on the entry it is shown on, also when `SECURITY` comes first.
+ * A row a new `SECURITY` folds is on its `▾ N more`, one it drops on
+ * the first entry. A cursor on its own entry keeps it as its key; else
+ * (none chosen yet, or its row hidden) the entry is pinned, and
+ * `cursor` still says where Esc goes back to.
+ */
+const looked = (
   state: State,
-  action: Action,
+  { lookup, rows: after }: Extract<Action, { type: 'looked' }>,
+  { rows }: ViewerInput,
+): State => {
+  if (state.lookup !== 'running') return state
+  const { pin: _, ...next } = { ...state, lookup }
+  const { stops, at } = listingOf(rows, state)
+  const shown = stops[at]?.entry.key
+  // nothing listed: its key kept for what lists it
+  if (shown === undefined) return next
+  const kept = settled(state, next, rows, { after })
+  if (shown === state.cursor) return kept
+  const { cursor } = kept
+  return cursor === undefined || cursor === state.cursor ?
+      next
+    : { ...next, pin: cursor }
+}
+
+/** The state after a key or a character. */
+const pressed = (
+  state: State,
+  action: Press,
   input: ViewerInput,
 ): State => {
-  if (state.exit !== undefined) return state
   if (action.type === 'key' && action.key === 'interrupt') {
     return { ...state, exit: 130 }
   }
@@ -664,6 +723,11 @@ export const reduce = (
         { ...state, all: !state.all, open: new Set() },
         rows,
       )
+    case 's':
+      // once, and again after one that did not complete
+      return state.lookup === 'idle' || state.lookup === 'failed' ?
+          { ...state, lookup: 'running' }
+        : state
     case 'enter':
       return enter(state, listing, input)
   }
@@ -679,4 +743,25 @@ export const reduce = (
   if (!moves.has(name)) return state
   const to = stops[moveOn(listing, here, name, input.height)]
   return { ...state, cursor: to?.entry.key }
+}
+
+/** The state after one action. Pure, never throws. */
+export const reduce = (
+  state: State,
+  action: Action,
+  input: ViewerInput,
+): State => {
+  if (state.exit !== undefined) return state
+  if (action.type === 'looked') return looked(state, action, input)
+  const next = pressed(state, action, input)
+  // a pin holds until the cursor moves or the List changes
+  if (
+    next.pin === undefined ||
+    (next.cursor === state.cursor &&
+      sameSwitches(switchesOf(next), switchesOf(state)))
+  ) {
+    return next
+  }
+  const { pin: _, ...unpinned } = next
+  return unpinned
 }

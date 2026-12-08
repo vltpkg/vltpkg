@@ -13,6 +13,8 @@ import type { DiffResult } from '../../../src/commands/diff.ts'
 import { definition } from '../../../src/config/definition.ts'
 import type { LoadedConfig } from '../../../src/config/index.ts'
 
+type Advisories = LockfileDiffTypes.Advisories
+
 const fixtures = resolve(
   import.meta.dirname,
   '../../../../graph/test/fixtures/lockfile-diff',
@@ -98,12 +100,17 @@ const load = async (t: Test, { ci = false } = {}) => {
   })
   let output = ''
   stdout.on('data', (c: Buffer) => (output += c.toString()))
+  // the statuses the process was ended with
+  const exits: unknown[] = []
   const { viewer } = await t.mockImport<
     typeof import('../../../src/commands/diff/viewer.ts')
   >('../../../src/commands/diff/viewer.ts', {
     '../../../src/output.ts': {
       ...(await import('../../../src/output.ts')),
       isCI: () => ci,
+      flushAndExit: async (code: unknown) => {
+        exits.push(code)
+      },
     },
     react: await import('react'),
     ink: {
@@ -135,7 +142,27 @@ const load = async (t: Test, { ci = false } = {}) => {
     stdin.write(keys)
     return done
   }
-  return { viewer, renders, open, output: () => output }
+  /** the viewer, given each read of `keys` in turn */
+  const steps = async (
+    conf: LoadedConfig,
+    r: DiffResult,
+    ...keys: string[]
+  ) => {
+    const done = viewer(r, { colors: true }, conf)
+    for (const read of keys) {
+      await setTimeout(100)
+      stdin.write(read)
+    }
+    return done
+  }
+  return {
+    viewer,
+    renders,
+    open,
+    steps,
+    exits,
+    output: () => output,
+  }
 }
 
 const tui = ['./a', './b', '--view=tui']
@@ -244,5 +271,83 @@ t.test('the viewer', async t => {
         t.equal(output().includes('1 advisory'), shown, 'line 2')
       })
     }
+  })
+
+  const lookup = (
+    status: Advisories['status'],
+    introduced: Advisories['introduced'] = [],
+  ): Advisories => ({
+    status,
+    checked: 2,
+    unchecked: [],
+    introduced,
+    fixed: [],
+    carried: 0,
+  })
+
+  t.test('s looks up and leaves the exit status', async t => {
+    const { steps, output, exits } = await load(t)
+    // one that fails, then one that completes
+    const answers = [
+      lookup('failed'),
+      lookup('complete', [
+        {
+          name: 'debug',
+          version: '4.3.7',
+          type: 'cve',
+          id: 'CVE-1',
+          severity: 'high',
+        },
+      ]),
+    ]
+    let calls = 0
+    const r: DiffResult = {
+      ...changed,
+      audit: async () => answers[calls++] ?? lookup('failed'),
+    }
+    // what the command set for --exit-code
+    process.exitCode = 1
+    const conf = terminal(t, [...tui, '--exit-code'])
+    t.equal(await steps(conf, r, 's', 's', 'q'), undefined)
+    t.equal(calls, 2, 'asked again after one that failed')
+    t.match(output(), 'advisory lookup failed')
+    t.match(output(), 'SECURITY')
+    t.equal(process.exitCode, 1)
+    t.strictSame(exits, [], 'nothing left running')
+  })
+
+  // a request that holds the process open until it ends
+  const holding = (t: Test) => {
+    let timer: NodeJS.Timeout | undefined
+    t.teardown(() => clearTimeout(timer))
+    return () =>
+      new Promise<Advisories>(res => {
+        timer = globalThis.setTimeout(
+          () => res(lookup('complete')),
+          60_000,
+        )
+      })
+  }
+
+  t.test('Ctrl+C while a lookup runs', async t => {
+    const { steps, exits } = await load(t)
+    const r: DiffResult = { ...changed, audit: holding(t) }
+    process.exitCode = 1
+    // the process ends at once, the lookup never answered
+    t.equal(
+      await steps(terminal(t, tui), r, 's', '\u0003'),
+      undefined,
+    )
+    t.equal(process.exitCode, 130)
+    t.strictSame(exits, [130])
+  })
+
+  t.test('q while a lookup runs', async t => {
+    const { steps, exits } = await load(t)
+    const r: DiffResult = { ...changed, audit: holding(t) }
+    process.exitCode = 1
+    const conf = terminal(t, [...tui, '--exit-code'])
+    t.equal(await steps(conf, r, 's', 'q'), undefined)
+    t.strictSame(exits, [1], 'with the status the command set')
   })
 })

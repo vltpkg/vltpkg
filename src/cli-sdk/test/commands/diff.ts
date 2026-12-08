@@ -33,6 +33,7 @@ const load = async (t: Test, mocks: Record<string, unknown> = {}) => {
       stdout: (s: string) => printed.push(s),
       stderr: () => {},
       isCI: () => false,
+      flushAndExit: async () => {},
     },
     ...mocks,
   })
@@ -166,7 +167,7 @@ t.test('the result and its views', async t => {
   project(t)
   const conf = cli(t, ['lockfile', before, after])
   const r = await mod.command(conf)
-  t.strictSame(Object.keys(r), ['diff', 'base', 'head'])
+  t.strictSame(Object.keys(r), ['diff', 'base', 'head', 'audit'])
   t.equal(r.diff.differs, true)
   t.match(r.diff.totals, { changed: 2 })
   const versions = (g: typeof r.base) =>
@@ -538,6 +539,74 @@ t.test('--audit and its filter lookup with no report', async t => {
     ],
   })
   t.equal(r.diff.advisories?.unchecked.length, 1, 'listed once')
+})
+
+t.test('the lookup the viewer makes on s', async t => {
+  t.test('the request --audit makes, when called', async t => {
+    const { mod, printed } = await withArchive(t)
+    project(t)
+    const requests = service(t, {
+      'debug@4.3.7': [['CVE-1', 'high']],
+      'ms@2.1.2': [['CVE-2', 'low']],
+    })
+    const r = await mod.command(cli(t, ['lockfile', before, after]))
+    t.strictSame(requests, [], 'nothing asked until it is called')
+    // the views print the diff only
+    t.notOk('advisories' in r.diff)
+    mod.views.json(r)
+    t.strictSame(printed, [jsonUntrusted(r.diff)])
+    t.notMatch(printed[0], 'advisories')
+
+    const looked = await r.audit?.()
+    // the packages --audit asks about, in one request
+    t.strictSame(requests, [
+      ['debug@4.3.4', 'debug@4.3.7', 'ms@2.1.2', 'ms@2.1.3'],
+    ])
+    const audited = await mod.command(
+      cli(t, ['lockfile', before, after, '--audit']),
+    )
+    t.notOk('audit' in audited, 'not with --audit: it was made')
+    t.strictSame(looked, audited.diff.advisories)
+    t.match(looked, { status: 'complete', checked: 4, carried: 0 })
+  })
+
+  t.test(
+    'with the packages a filter lookup had no report for',
+    async t => {
+      const { mod } = await withArchive(t)
+      project(t)
+      service(t, { 'debug@4.3.4': [['CVE-3', 'medium']] }, [
+        'debug@4.3.7',
+      ])
+      const args = ['lockfile', before, after, '--target=:cve']
+      const audited = await mod.command(cli(t, [...args, '--audit']))
+      const r = await mod.command(cli(t, args))
+      t.match(await r.audit?.(), { status: 'partial', checked: 1 })
+      t.strictSame(await r.audit?.(), audited.diff.advisories)
+    },
+  )
+
+  t.test('the exit status stays', async t => {
+    const { mod } = await withArchive(t)
+    project(t)
+    let fetched = 0
+    t.intercept(global, 'fetch', {
+      value: async () => {
+        fetched++
+        throw new TypeError('offline')
+      },
+    })
+    const r = await mod.command(
+      cli(t, ['lockfile', before, after, '--exit-code']),
+    )
+    t.equal(process.exitCode, 1)
+    t.match(await r.audit?.(), { status: 'failed', checked: 0 })
+    t.equal(process.exitCode, 1, 'not 2, as with --audit')
+    const once = fetched
+    t.ok(once)
+    await r.audit?.()
+    t.ok(fetched > once, 'a call after one that failed asks again')
+  })
 })
 
 t.test('the registries of whoever runs the command', async t => {

@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 import t from 'tap'
 import type { Test } from 'tap'
 import { allVariants, runVariant, Variants } from './fixtures/run.ts'
@@ -91,6 +92,11 @@ t.test(
             [' 27/27', o => o.write('q')],
           )
           t.equal(status, 0)
+          // `s` looks up advisories: never pressed here, no network
+          t.match(
+            stripVTControlCharacters(raw.output),
+            ' s advisories ',
+          )
           t.equal(
             count(raw.output, '\u001b[3J'),
             0,

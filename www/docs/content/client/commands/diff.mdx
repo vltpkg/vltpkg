@@ -120,10 +120,11 @@ Also
 
 - **Header**: the two sides, how many packages changed, the packages
   added, removed and changed, how many changes are hidden, and a bar
-  of the kinds of change. With `--audit` it also says how many
-  advisories the new versions bring in and how many they fix, or
-  `no new advisories`, and in yellow a lookup that did not complete or
-  checked no package: `advisories: 290 of 303 packages checked`,
+  of the kinds of change. With a lookup of advisories (`--audit`, or
+  `s` below), it also says how many advisories the new versions bring
+  in and how many they fix, or `no new advisories`, and in yellow a
+  lookup that did not complete or checked no package:
+  `advisories: 290 of 303 packages checked`,
   `advisory lookup timed out` or `advisory lookup failed`, in a
   shorter form when the line is short. Under `--scope` or `--target`
   the counts are the filter's, and a third line names the filter. That
@@ -148,17 +149,17 @@ Also
   dependent's own update are counted as hidden; `i` lists them by
   class under `HIDDEN BY DEFAULT`, and so does the viewer when nothing
   else changed. `--all` starts with every section open and the hidden
-  rows listed. With `--audit`, `SECURITY` comes first: one row per
-  version that brings advisories in, with how many, the worst severity
-  first, then the most advisories. Every row whose version brings
-  advisories in, in any section, ends with a flag such as `4!` that
-  says how many.
+  rows listed. With a lookup of advisories, `SECURITY` comes first:
+  one row per version that brings advisories in, with how many, the
+  worst severity first, then the most advisories. Every row whose
+  version brings advisories in, in any section, ends with a flag such
+  as `4!` that says how many.
 - **Detail**: what the cursor's row is about. From 100 columns it is
   beside the list and follows the cursor; in a narrower terminal Enter
   opens it on the whole screen. Its first lines are the package, its
   versions, the kind of change, whether it is a direct dependency and
   the row's tags, then a block for each thing there is to say:
-  - `ADVISORIES`: with `--audit`, first: the advisories the version
+  - `ADVISORIES`: with a lookup, first: the advisories the version
     brings in by severity, as the lookup names it (red for `critical`
     and `high`, gray for `low`, yellow for any other), each by its CVE
     id, else its advisory id, else its alert type; then `fixes N` and
@@ -207,6 +208,15 @@ Also
   those of the whole diff. Esc undoes the latest narrowing first, the
   query or the workspace. When nothing is left, the list says
   `nothing matches`.
+- **Advisories**: without `--audit`, `s` looks them up: the one
+  request `--audit` makes, for the same packages, with the registries
+  of whoever runs the command. Nothing is sent until `s` is pressed.
+  While it runs, the footer shows a spinner and every other key works;
+  when it returns, `SECURITY`, the flags and the header's counts
+  appear and the cursor stays on its row. After a lookup that failed
+  or timed out the footer says so in red and `s` asks again; once one
+  has completed, `s` does nothing. `q` or Ctrl+C while it runs quits
+  at once, without its answer.
 - **Legend**: `?` shows what each glyph and tag means, and the counts
   of the two lockfiles: their entries and workspaces, the peer
   variants added or dropped, and the packages that changed to another
@@ -225,6 +235,7 @@ Also
 | `d`               | direct dependencies only, or every row again                                                                               |
 | `i`               | list the hidden rows, or hide them again                                                                                   |
 | `a`               | open every section, or fold them all back                                                                                  |
+| `s`               | look up advisories, as `--audit` does; again after a lookup that failed or timed out                                       |
 | `?`               | the legend, or close it                                                                                                    |
 | Esc, `←`          | undo one thing: close the legend, then leave the detail, then the latest narrowing: clear the query or leave the workspace |
 | `q`               | quit                                                                                                                       |
@@ -239,7 +250,8 @@ not `dumb`, no CI is detected and the text has rows. Anywhere else,
 also with `tui` set in `vlt.json` or `VLT_VIEW`, the command prints
 the text as `--view=human` does. The viewer draws on the terminal's
 alternate screen and leaves the scrollback as it was. `q` keeps the
-exit status the command set, also with `--exit-code`.
+exit status the command set, also with `--exit-code`, and `s` never
+changes it.
 
 ## JSON
 
@@ -311,9 +323,10 @@ lockfiles first.
 
 ## Advisories
 
-The command makes no network request unless asked. `--audit` looks up
-advisories for the packages the diff introduces and the versions they
-replace, in one request to the service behind the
+The command makes no network request unless asked: `--audit`, or `s`
+in the [viewer](#interactive-viewer), which makes the same request.
+`--audit` looks up advisories for the packages the diff introduces and
+the versions they replace, in one request to the service behind the
 [security selectors](/client/security), which receives their names and
 versions. It waits up to 5 seconds.
 

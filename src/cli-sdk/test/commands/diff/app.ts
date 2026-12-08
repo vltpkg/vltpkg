@@ -2415,6 +2415,338 @@ t.test('advisories', async t => {
   })
 })
 
+/** a lookup the test settles */
+const deferred = () => {
+  let settle: (lookup: Advisories) => void = () => {}
+  const promise = new Promise<Advisories>(res => {
+    settle = res
+  })
+  return { promise, settle }
+}
+
+/**
+ * The lookup `s` makes: each call answers with the next of `answers`,
+ * and once they are spent never answers
+ */
+const lookups = (...answers: (() => Promise<Advisories>)[]) => {
+  let calls = 0
+  const audit = () => {
+    calls++
+    return answers.shift()?.() ?? new Promise<Advisories>(() => {})
+  }
+  return { audit, calls: () => calls }
+}
+
+/** what a lookup answers: complete, nothing brought in, unless said */
+const answer = (lookup: Partial<Advisories> = {}): Advisories => ({
+  status: 'complete',
+  checked: 17,
+  unchecked: [],
+  introduced: [],
+  fixed: [],
+  carried: 0,
+  ...lookup,
+})
+
+/** the glyph and the name of the cursor's row */
+const cursorName = (lines: string[]) =>
+  /^> (\S \S+)/.exec(cursorRows(lines)[0] ?? '')?.[1]
+
+const spinning = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] looking up advisories/
+/** the short word of a lookup running, in a narrow footer */
+const spinningShort = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] looking up {3}\? legend/
+
+t.test('the lookup behind s', async t => {
+  t.test('one that completes', async t => {
+    const settled = deferred()
+    const { audit, calls } = lookups(() => settled.promise)
+    const { press, lines } = mount(t, { audit })
+    await setTimeout(60)
+    let frame = lines()
+    // `i hidden` and `d direct` give way to it
+    t.match(
+      frame.at(-1),
+      /^ ↑↓ move {3}⏎ open {3}\/ find {3}s advisories {3}\? legend {3}q quit +1\/24$/,
+    )
+    t.equal(calls(), 0, 'nothing asked until s')
+    t.notOk(frame.some(l => l.includes('SECURITY')))
+
+    frame = await press('jjjs')
+    t.equal(calls(), 1)
+    // longer: `↑↓ move` gives way too
+    t.match(
+      frame.at(-1),
+      /^ ⏎ open {3}\/ find {3}[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] looking up advisories {3}\? legend {3}q quit +4\/24$/,
+    )
+    fits(t, frame, 80, 24)
+    t.equal(cursorRows(frame).length, 1)
+    // every other key works while it runs: a move, a query
+    frame = await press('j')
+    t.match(frame.at(-1), / 5\/24$/)
+    frame = await press('/ansi')
+    t.match(frame[2], /\/ansi/)
+    t.match(frame.at(-1), /^ ⏎ keep {3}esc clear/)
+    frame = await press('\u{1b}')
+    t.match(frame.at(-1), spinning, 'the query cleared')
+    t.match(frame.at(-1), / 5\/24$/)
+    const row = cursorName(frame)
+    t.ok(row)
+    await press('s')
+    t.equal(calls(), 1, 'one at a time')
+
+    settled.settle(answer({ introduced, fixed }))
+    await setTimeout(60)
+    frame = lines()
+    // the section, the flag column and the header's counts
+    t.match(
+      frame[1],
+      /^ \+6 added {3}-4 removed {3}13 changed {3}5 advisories {3}1 fixed/,
+    )
+    t.ok(
+      frame.some(l => l.startsWith('  ! yaml ')),
+      'SECURITY',
+    )
+    t.ok(frame.some(l => flagOf(l, 80)))
+    // the cursor stays on its row, four rows of SECURITY above it
+    t.equal(cursorName(frame), row)
+    t.match(frame.at(-1), / 9\/28$/)
+    // no hint once it completed, and `s` does nothing
+    t.match(
+      frame.at(-1),
+      /^ ↑↓ move {3}⏎ open {3}\/ find {3}d direct {3}i hidden {3}\? legend {3}q quit +9\/28$/,
+    )
+    frame = await press('s')
+    t.equal(calls(), 1, 'nothing once it completed')
+    t.equal(cursorName(frame), row)
+  })
+
+  t.test('the cursor never moved stays on its row', async t => {
+    const { audit } = lookups(async () => answer({ introduced }))
+    const { press } = mount(t, { audit }, { columns: 120, rows: 36 })
+    await setTimeout(60)
+    const frame = await press('s')
+    t.match(frame[3], /^ 4 SECURITY/)
+    t.equal(
+      cursorName(frame),
+      '▲ ansi-regex',
+      'not the first of SECURITY',
+    )
+    t.match(frame.at(-1), / 5\/28 *$/)
+    fits(t, frame, 120, 36)
+  })
+
+  t.test('one that fails, then one that completes', async t => {
+    const { audit, calls } = lookups(
+      async () => answer({ status: 'failed', checked: 0 }),
+      async () => answer({ introduced, fixed }),
+    )
+    const { press, raw } = mount(
+      t,
+      { audit, color: true },
+      { columns: 120, rows: 36 },
+    )
+    await setTimeout(60)
+    let frame = await press('s')
+    t.match(
+      frame.at(-1),
+      /^ ↑↓ move {3}⏎ read {3}\/ find {3}d direct {3}i hidden {3}s advisories: lookup failed {3}\? legend {3}q quit +1\/24 *$/,
+    )
+    t.strictSame(
+      styleAt(raw(), 'advisories: lookup failed'),
+      [RED],
+      'in red',
+    )
+    t.strictSame(styleAt(raw(), 's advisories:'), [BOLD], 'the key')
+    // the header says it, as it does with --audit
+    t.match(frame[1], / {3}13 changed {3}advisory lookup failed {3}/)
+    t.strictSame(styleAt(raw(), 'advisory lookup failed'), [YELLOW])
+    t.notOk(frame.some(l => l.includes('SECURITY')))
+
+    // `s` asks again
+    frame = await press('s')
+    t.equal(calls(), 2)
+    t.match(frame[1], / {3}5 advisories {3}1 fixed {3}/)
+    t.match(frame[3], /^ 4 SECURITY/)
+    t.notOk(frame.at(-1)?.includes('advisories'), 'no hint')
+  })
+
+  t.test('one that times out', async t => {
+    const { audit, calls } = lookups(async () =>
+      answer({
+        status: 'timeout',
+        introduced: introduced.slice(0, 2),
+      }),
+    )
+    const { press } = mount(t, { audit }, { columns: 120, rows: 36 })
+    await setTimeout(60)
+    const frame = await press('s')
+    t.match(frame.at(-1), / {3}s advisories: lookup timed out {3}/)
+    // what it found before it timed out
+    t.match(
+      frame[1],
+      / {3}2 advisories {3}advisory lookup timed out {3}32 hidden/,
+    )
+    t.match(frame[3], /^ 1 SECURITY/)
+    await press('s')
+    t.equal(calls(), 2, 'asked again')
+  })
+
+  t.test('one that throws is one that failed', async t => {
+    const { audit } = lookups(async () => {
+      throw new Error('offline')
+    })
+    const { press } = mount(t, { audit }, { columns: 120, rows: 36 })
+    await setTimeout(60)
+    const frame = await press('s')
+    t.match(frame.at(-1), / {3}s advisories: lookup failed {3}/)
+    t.match(frame[1], / {3}13 changed {3}advisory lookup failed {3}/)
+  })
+
+  t.test('at every size', async t => {
+    for (const [columns, rows] of [
+      [60, 10],
+      [80, 24],
+      [120, 36],
+      [200, 60],
+    ] as const) {
+      for (const color of [false, true]) {
+        t.test(
+          `${columns}x${rows}${color ? ', colour' : ''}`,
+          async t => {
+            const { audit } = lookups()
+            const { press, lines, raw } = mount(
+              t,
+              { audit, color },
+              { columns, rows },
+            )
+            await setTimeout(60)
+            fits(t, lines(), columns, rows)
+            t.match(lines().at(-1), / s advisories /)
+            const frame = await press('s')
+            fits(t, frame, columns, rows)
+            // too long for the footer of 60 columns, it says less
+            t.match(
+              frame.at(-1),
+              columns > 60 ? spinning : spinningShort,
+            )
+            if (!color) t.notOk(raw().includes('\u{1b}'), 'no colour')
+          },
+        )
+      }
+    }
+  })
+
+  t.test('one that is partial has completed', async t => {
+    const { audit, calls } = lookups(async () =>
+      answer({
+        status: 'partial',
+        introduced,
+        unchecked: [
+          {
+            name: 'cliui',
+            version: '8.0.1',
+            side: 'base',
+            reason: 'unscanned',
+          },
+        ],
+      }),
+    )
+    const { press } = mount(t, { audit }, { columns: 120, rows: 36 })
+    await setTimeout(60)
+    let frame = await press('s')
+    t.match(frame[3], /^ 4 SECURITY/)
+    t.match(
+      frame[1],
+      / {3}5 advisories {3}advisories: 17 of 18 packages checked {3}/,
+    )
+    t.notOk(frame.at(-1)?.includes('advisories'), 'no hint')
+    frame = await press('s')
+    t.equal(calls(), 1, 's does nothing')
+    t.notOk(frame.at(-1)?.includes('advisories'))
+  })
+
+  t.test('a row a second lookup folds', async t => {
+    const low = advisory('@astrojs/check@0.9.10', 'low', 'CVE-1')
+    const { audit } = lookups(
+      async () => answer({ status: 'timeout', introduced: [low] }),
+      async () =>
+        answer({
+          introduced: [
+            low,
+            ...[
+              'ansi-regex@6.3.0',
+              'ansi-styles@6.2.3',
+              'cliui@9.0.1',
+              'emoji-regex@10.6.0',
+              'string-width@7.2.0',
+              'strip-ansi@7.2.0',
+              'wrap-ansi@9.0.2',
+            ].map(ref => advisory(ref, 'high', 'CVE-2')),
+          ],
+        }),
+    )
+    const { press } = mount(t, { audit }, { columns: 120, rows: 36 })
+    await setTimeout(60)
+    await press('s')
+    let frame = await press('g')
+    t.equal(cursorName(frame), '! @astrojs/check')
+    frame = await press('s')
+    t.match(frame[3], /^ 8 SECURITY/)
+    // on the `▾ N more` it folds into, not the first of SECURITY
+    t.match(cursorRows(frame)[0], /^> ▾ 2 more/)
+  })
+
+  t.test('in a narrow footer, shorter', async t => {
+    const cases = [
+      ['failed', 64, / {3}s lookup failed {3}\? legend/],
+      ['failed', 75, / {3}s advisories: lookup failed {3}\? legend/],
+      ['timeout', 67, / {3}s lookup timed out {3}\? legend/],
+      [
+        'timeout',
+        60,
+        /^ ⏎ open {3}\/ find {3}\? legend {3}q quit +1\/24$/,
+      ],
+    ] as const
+    for (const [status, columns, footer] of cases) {
+      const { audit } = lookups(async () =>
+        answer({ status, checked: 0 }),
+      )
+      const { press } = mount(t, { audit }, { columns, rows: 24 })
+      await setTimeout(60)
+      const frame = await press('s')
+      t.match(frame.at(-1), footer, `${status} at ${columns}`)
+      fits(t, frame, columns, 24)
+    }
+  })
+
+  t.test('with --audit there is none to make', async t => {
+    const { press, lines } = mount(t, audited, {
+      columns: 120,
+      rows: 36,
+    })
+    await setTimeout(60)
+    t.notOk(lines().at(-1)?.includes('advisories'))
+    const frame = await press('s')
+    t.notOk(frame.at(-1)?.includes('advisories'))
+    t.equal(cursorName(frame), '! yaml')
+  })
+
+  t.test('Ctrl+C while it runs', async t => {
+    const settled = deferred()
+    const { audit } = lookups(() => settled.promise)
+    const { app, press, raw } = mount(t, { audit })
+    await setTimeout(60)
+    t.match((await press('s')).at(-1), spinning)
+    await press('\u{3}')
+    t.equal(await app.waitUntilExit(), 130, 'at once')
+    // what it returns once the viewer closed is not drawn
+    const last = raw()
+    settled.settle(answer({ introduced }))
+    await setTimeout(60)
+    t.equal(raw(), last)
+  })
+})
+
 t.test('speed', async t => {
   const after = read('vltpkg-v1.0.1-v1.9.0/after.json')
   const cases: [string, AppProps][] = [

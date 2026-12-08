@@ -132,6 +132,7 @@ t.test('every section and glyph has its colour', async t => {
     advisories: 'red',
     fixed: 'green',
     lookup: 'yellow',
+    failed: 'red',
   })
 })
 

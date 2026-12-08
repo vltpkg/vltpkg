@@ -1,11 +1,12 @@
 import { lockfile, lockfileDiff } from '@vltpkg/graph'
-import type { LockfileData } from '@vltpkg/graph'
+import type { LockfileData, LockfileDiffTypes } from '@vltpkg/graph'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import t from 'tap'
 import {
   CAP,
   viewerRows,
+  withAdvisories,
 } from '../../../src/commands/diff/sections.ts'
 import type { ViewerRows } from '../../../src/commands/diff/sections.ts'
 import {
@@ -32,19 +33,21 @@ const read = (dir: string, name: string) =>
     readFileSync(resolve(fixtures, dir, name), 'utf8'),
   ) as LockfileData
 
-/** the rows of two lockfiles */
-const rowsFrom = (base: LockfileData, head: LockfileData) => {
+/** the diff of two lockfiles */
+const diffFrom = (base: LockfileData, head: LockfileData) => {
   const side = (data: LockfileData) => ({
     data,
     graph: lockfile.loadStandalone(data, { projectRoot: fixtures }),
   })
-  return viewerRows(
-    lockfileDiff(side(base), side(head), {
-      base: { kind: 'file', arg: 'a', path: 'a', absent: false },
-      head: { kind: 'file', arg: 'b', path: 'b', absent: false },
-    }),
-  )
+  return lockfileDiff(side(base), side(head), {
+    base: { kind: 'file', arg: 'a', path: 'a', absent: false },
+    head: { kind: 'file', arg: 'b', path: 'b', absent: false },
+  })
 }
+
+/** the rows of two lockfiles */
+const rowsFrom = (base: LockfileData, head: LockfileData) =>
+  viewerRows(diffFrom(base, head))
 
 /** the rows of two fixture files */
 const rowsOf = (
@@ -55,7 +58,11 @@ const rowsOf = (
 
 // 9 MAJOR VERSIONS (6 and a `more`), 4 REMOVED, 6 ADDED, 4 UPGRADED,
 // 3 RE-RESOLVED: 24 entries; 4 classes hidden
-const showcase = rowsOf('vltpkg-f9956d13')
+const showcaseDiff = diffFrom(
+  read('vltpkg-f9956d13', 'before.json'),
+  read('vltpkg-f9956d13', 'after.json'),
+)
+const showcase = viewerRows(showcaseDiff)
 // 7 MAJOR VERSIONS, a family in REMOVED and in ADDED
 const families = rowsOf('vltpkg-7b624ae1d')
 // hidden classes only
@@ -192,7 +199,13 @@ t.test('startOf', async t => {
     query: '',
     keys: 'list',
     scroll: 0,
+    lookup: 'idle',
   })
+  t.equal(
+    startOf(showcase, false, 'done').lookup,
+    'done',
+    'nothing for `s` to look up',
+  )
   const all = startOf(showcase, true)
   t.equal(all.all, true, '--all opens every section')
   t.equal(all.hidden, true, 'and lists the hidden rows')
@@ -1068,6 +1081,235 @@ t.test('the detail has the keys', async t => {
   // no entry: nothing to scroll
   const none: State = { ...startOf(empty), keys: 'detail' }
   t.strictSame(press('jG', none, {}, inputOf(empty)), none)
+})
+
+t.test('the lookup of advisories behind s', async t => {
+  const cve = (
+    name: string,
+    version: string,
+    severity: LockfileDiffTypes.Advisory['severity'] = 'high',
+  ): LockfileDiffTypes.Advisory => ({
+    name,
+    version,
+    id: `CVE-${name}`,
+    type: 'cve',
+    severity,
+  })
+  /** the rows once a lookup returned what it brings in */
+  const lookup = (
+    introduced: LockfileDiffTypes.Advisory[],
+    status: LockfileDiffTypes.Advisories['status'] = 'complete',
+    rows = showcase,
+    diff = showcaseDiff,
+  ) =>
+    withAdvisories(rows, diff, {
+      status,
+      checked: 17,
+      unchecked: [],
+      introduced,
+      fixed: [],
+      carried: 0,
+    })
+  // SECURITY first
+  const advised = lookup([
+    cve('yaml', '2.9.0'),
+    cve('ansi-regex', '6.3.0'),
+  ])
+  t.equal(advised.sections[0]?.key, 'security')
+  const looked = (
+    lookup: 'done' | 'failed',
+    rows: ViewerRows = advised,
+  ): Action => ({ type: 'looked', lookup, rows })
+  /** the state once a lookup returned, and the row it is on then */
+  const back = (
+    state: State,
+    lookup: 'done' | 'failed' = 'done',
+    rows: ViewerRows = advised,
+  ) => {
+    const next = reduce(state, looked(lookup, rows), input)
+    return { next, on: at(next, rows).entry?.key }
+  }
+  const escape = { escape: true }
+
+  const running = press('s')
+  t.equal(running.lookup, 'running')
+  t.strictSame(press('s', running), running, 'one at a time')
+
+  // never moved: on the row it was shown on, not the first of SECURITY
+  const first = at(initial).entry?.key
+  const done = back(running)
+  t.equal(done.next.lookup, 'done')
+  t.equal(done.on, first)
+  t.equal(on(done.next, advised), 'ansi-regex')
+  t.equal(done.next.cursor, undefined, 'still never moved')
+  t.strictSame(press('s', done.next), done.next, 'once it completed')
+  // the pin holds until the cursor moves or the List changes
+  const advisedInput = inputOf(advised)
+  t.strictSame(
+    named({ escape: true }, press('?', done.next), advisedInput),
+    done.next,
+  )
+  const down = press('j', done.next, {}, advisedInput)
+  t.equal(at(down, advised).entry?.key, at(press('j')).entry?.key)
+  t.equal(down.pin, undefined)
+  t.equal(press('i', done.next, {}, advisedInput).pin, undefined)
+  t.equal(
+    on(press('i', done.next, {}, advisedInput), advised),
+    'ansi-regex',
+  )
+
+  // moved, then a lookup
+  const moved = press('jjjjjjjjjs')
+  t.equal(at(moved).at, 9)
+  t.equal(back(moved).on, at(moved).entry?.key)
+  t.strictSame(back(moved).next, { ...moved, lookup: 'done' })
+
+  // every other key works while it runs: a move, a query
+  const busy = press('jj/yaml', running)
+  t.equal(busy.lookup, 'running')
+  t.equal(busy.query, 'yaml')
+  t.equal(busy.keys, 'query')
+  const found = back(busy)
+  t.equal(found.next.query, 'yaml', 'the query stays')
+  t.equal(found.next.keys, 'query')
+  t.equal(found.on, at(busy).entry?.key)
+  t.equal(at(press('jjj', running)).at, 3)
+  t.equal(press('d', running).direct, true)
+
+  // what Esc goes back to is kept: the row a query hides
+  const hid = press('jjj/yaml', running)
+  const hidden = at(press('jjj', running)).entry?.key
+  t.not(at(hid).entry?.key, hidden, 'the query hides its row')
+  const hidBack = back(hid).next
+  t.equal(at(hidBack, advised).entry?.key, at(hid).entry?.key)
+  t.equal(
+    at(named(escape, hidBack, advisedInput), advised).entry?.key,
+    hidden,
+    'Esc: back on the row the query hid',
+  )
+  t.equal(named(escape, hidBack, advisedInput).pin, undefined)
+
+  // and a workspace it was never moved in
+  const wsDiff = diffFrom(
+    read('workspaces', 'before.json'),
+    read('workspaces', 'ws-added.json'),
+  )
+  const ws = viewerRows(wsDiff)
+  const wsInput = inputOf(ws)
+  const inWs = press('sj\r', startOf(ws), {}, wsInput)
+  t.equal(inWs.workspace, '["workspace","packages/c"]')
+  t.equal(inWs.cursor, undefined)
+  const wsLooked = lookup([], 'complete', ws, wsDiff)
+  const wsBack = reduce(inWs, looked('done', wsLooked), wsInput)
+  t.equal(wsBack.cursor, undefined)
+  t.equal(
+    at(named(escape, wsBack, inputOf(wsLooked)), wsLooked).entry?.key,
+    '["workspace","packages/c"]',
+    "Esc: back on the workspace's row",
+  )
+
+  // one that failed or timed out: `s` asks again
+  const failed = back(running, 'failed').next
+  t.equal(failed.lookup, 'failed')
+  const again = press('s', failed)
+  t.equal(again.lookup, 'running')
+  t.equal(back(again).next.lookup, 'done')
+
+  // a row of SECURITY a second lookup folds: on its `▾ N more`; one it
+  // drops: on the first entry
+  const timedOut = lookup([cve('yaml', '2.9.0', 'low')], 'timeout')
+  const onYaml = press(
+    'gs',
+    reduce(running, looked('failed', timedOut), input),
+    {},
+    inputOf(timedOut),
+  )
+  t.equal(
+    at(onYaml, timedOut).entry?.key,
+    '["check","advisory","yaml","2.9.0"]',
+  )
+  t.equal(onYaml.lookup, 'running')
+  const worse = lookup([
+    cve('yaml', '2.9.0', 'low'),
+    ...[
+      'ansi-regex',
+      'ansi-styles',
+      'cliui',
+      'emoji-regex',
+      'string-width',
+      'strip-ansi',
+      'wrap-ansi',
+    ].map(name => cve(name, '9.9.9')),
+  ])
+  // seven are listed whole
+  t.equal(worse.sections[0]?.rows.length, CAP + 2)
+  const folded = reduce(
+    onYaml,
+    looked('done', worse),
+    inputOf(timedOut),
+  )
+  t.equal(on(folded, worse), 'more security')
+  t.equal(folded.pin, undefined)
+  const gone = reduce(
+    onYaml,
+    looked('done', lookup([])),
+    inputOf(timedOut),
+  )
+  t.equal(gone.cursor, undefined)
+  t.equal(on(gone, lookup([])), 'ansi-regex')
+  // never moved, on such a row: pinned to its `▾ N more`
+  const firstFolded = reduce(
+    { ...onYaml, cursor: undefined },
+    looked('done', worse),
+    inputOf(timedOut),
+  )
+  t.equal(firstFolded.cursor, undefined)
+  t.equal(on(firstFolded, worse), 'more security')
+
+  // what returns when none runs, or once the viewer closed, is ignored
+  t.strictSame(reduce(initial, looked('done'), input), initial)
+  const closed = press('\x03', running)
+  t.equal(closed.exit, 130, 'Ctrl+C while it runs')
+  t.strictSame(reduce(closed, looked('done'), input), closed)
+  t.equal(press('q', running).exit, 0)
+
+  // nothing listed: no cursor to pin
+  const none: State = { ...startOf(empty), lookup: 'running' }
+  t.strictSame(reduce(none, looked('done', empty), inputOf(empty)), {
+    ...none,
+    lookup: 'done',
+  })
+  // nothing listed once it returned: nothing pinned
+  const only: State = {
+    ...startOf(advised),
+    direct: true,
+    query: 'yaml',
+    narrowed: ['query'],
+    lookup: 'running',
+  }
+  t.equal(listingOf(advised, only).stops.length, 1)
+  t.equal(listingOf(showcase, only).stops.length, 0)
+  for (const cursor of [undefined, 'gone']) {
+    t.strictSame(
+      reduce(
+        { ...only, cursor },
+        looked('done', showcase),
+        inputOf(advised),
+      ),
+      { ...only, cursor, lookup: 'done' },
+    )
+  }
+
+  // `s` is a key of the List: text in the query, nothing elsewhere
+  const detail = press('\r')
+  t.strictSame(press('s', detail), detail, 'the detail')
+  t.equal(press('/s').query, 's')
+  t.equal(press('/s').lookup, 'idle')
+  const legend = press('?')
+  t.strictSame(press('s', legend), legend, 'the legend')
+  // with --audit, or no lookup to make
+  const audited = startOf(showcase, false, 'done')
+  t.strictSame(press('s', audited), audited)
 })
 
 t.test('exit', async t => {
