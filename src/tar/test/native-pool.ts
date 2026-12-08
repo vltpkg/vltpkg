@@ -7,7 +7,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import t from 'tap'
 import type { Test } from 'tap'
@@ -216,19 +216,21 @@ t.beforeEach(t => {
 t.test('library paths', async t => {
   const { nativeLibraryPaths } = await load(t)
   const triple = `linux-${process.arch}`
-  t.strictSame(nativeLibraryPaths(undefined, '/x/src'), [
-    `/x/src/native/${triple}/libvlt_placement.so`,
-    `/x/native/prebuilds/${triple}/libvlt_placement.so`,
-    `/x/src/native/${triple}-musl/libvlt_placement.so`,
-    `/x/native/prebuilds/${triple}-musl/libvlt_placement.so`,
+  const file = 'libvlt_placement.so'
+  const dir = resolve('/x/src')
+  t.strictSame(nativeLibraryPaths(undefined, dir), [
+    join(dir, 'native', triple, file),
+    join(dir, '..', 'native', 'prebuilds', triple, file),
+    join(dir, 'native', `${triple}-musl`, file),
+    join(dir, '..', 'native', 'prebuilds', `${triple}-musl`, file),
   ])
   t.strictSame(
-    nativeLibraryPaths('1', '/x/src'),
-    nativeLibraryPaths(undefined, '/x/src'),
+    nativeLibraryPaths('1', dir),
+    nativeLibraryPaths(undefined, dir),
     '1 means the default lookup',
   )
-  t.strictSame(nativeLibraryPaths('/opt/lib.so', '/x/src'), [
-    '/opt/lib.so',
+  t.strictSame(nativeLibraryPaths('/opt/lib.so', dir), [
+    resolve('/opt/lib.so'),
   ])
   t.strictSame(nativeLibraryPaths('lib.so'), [resolve('lib.so')])
   t.match(
@@ -239,8 +241,8 @@ t.test('library paths', async t => {
 
   const darwin = await load(t, { platform: 'darwin' })
   t.match(
-    darwin.nativeLibraryPaths(undefined, '/x/src')[0],
-    /\/darwin-[^/]+\/libvlt_placement\.dylib$/,
+    darwin.nativeLibraryPaths(undefined, dir)[0],
+    /[\\/]darwin-[^\\/]+[\\/]libvlt_placement\.dylib$/,
   )
 })
 
@@ -299,7 +301,7 @@ t.test('a named library is the only one tried', async t => {
   process.env.VLT_NATIVE_PLACEMENT = '/opt/libvlt_placement.so'
   const { nativeAvailable, opened } = await load(t)
   t.equal(nativeAvailable(), true)
-  t.strictSame(opened, ['/opt/libvlt_placement.so'])
+  t.strictSame(opened, [resolve('/opt/libvlt_placement.so')])
 })
 
 t.test('only the FFI experimental warning is swallowed', async t => {
@@ -406,14 +408,14 @@ t.test(
       [
         // the tarball, recorded by its length, and then its length
         ['unpack', 7, 7, resolve('a/b'), 1, 'sub/dir/'],
-        ['unpack', 7, 7, '/abs/c', 0, ''],
+        ['unpack', 7, 7, resolve('/abs/c'), 0, ''],
         ['unpackFile', '/cache/entry', -1, resolve('d'), 1, 'x/'],
         ['unpackFile', '/cache/entry', -1, resolve('e'), 0, ''],
         ['unpackFile', '/file.tgz', 11, resolve('f'), 1, ''],
         ['unpackFile', '/file.tgz', 0, resolve('g'), 0, ''],
-        ['link', '/store/1', resolve('h'), 0],
-        ['link', '/store/2', resolve('i'), 1],
-        ['link', '/store/3', resolve('j'), 0],
+        ['link', resolve('/store/1'), resolve('h'), 0],
+        ['link', resolve('/store/2'), resolve('i'), 1],
+        ['link', resolve('/store/3'), resolve('j'), 0],
       ]
         .map(c => JSON.stringify(c))
         .sort(),
@@ -436,7 +438,7 @@ t.test(
     }
     done.push(
       { id: id('unpack', resolve('a/b')), status: UNPACKED },
-      { id: id('unpack', '/abs/c'), status: UNPACKED },
+      { id: id('unpack', resolve('/abs/c')), status: UNPACKED },
       { id: id('unpackFile', resolve('d')), status: UNPACKED },
       { id: id('unpackFile', resolve('e')), status: UNPACKED },
       { id: id('unpackFile', resolve('f')), status: UNPACKED },
