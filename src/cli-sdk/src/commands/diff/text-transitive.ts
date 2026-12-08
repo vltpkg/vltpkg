@@ -51,13 +51,15 @@ type Item = {
   family?: string
 }
 
-const viaText = (via?: Via) =>
+/** the direct dependency a version hangs under, as a row says it */
+export const viaText = (via?: Via) =>
   !via ? '' : (
     `${via.edit ? 'via' : 'under'} ${esc(via.name)}` +
     (via.more ? ` and ${via.more} more` : '')
   )
 
-const consumerText = (c: Consumer) =>
+/** a dependent, its version, and the one it had when it moved too */
+export const consumerText = (c: Consumer) =>
   pkgText(c) +
   (c.was ? ` (was ${short(c.was)})` : '') +
   (c.as ? ` as ${esc(c.as)}` : '')

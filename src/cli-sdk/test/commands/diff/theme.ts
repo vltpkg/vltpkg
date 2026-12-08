@@ -19,9 +19,13 @@ import {
   CURSOR,
   FEWER,
   GLYPHS,
+  HEADING,
   hiddenText,
+  MISSING,
   MORE,
   MUTED,
+  PANE,
+  ROUTE,
   RULE,
   SECTION_COLOURS,
 } from '../../../src/commands/diff/theme.ts'
@@ -105,6 +109,10 @@ t.test('every section and glyph has its colour', async t => {
     text: 'white',
     marker: '>',
   })
+  t.strictSame(PANE, { char: '│', colour: 'gray', keys: 'blue' })
+  t.equal(HEADING, 'gray')
+  t.strictSame(ROUTE, { branch: '└─', join: '›', colour: 'gray' })
+  t.equal(MISSING, 'red')
 })
 
 t.test('hiddenText', async t => {

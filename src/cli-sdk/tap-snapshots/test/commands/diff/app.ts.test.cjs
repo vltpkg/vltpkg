@@ -9,204 +9,204 @@ exports[`test/commands/diff/app.ts > TAP > frames > 120x36 > must match snapshot
  LOCKFILE DIFF  ./before.json → ./after.json                                                        23 packages changed
  +6 added   -4 removed   13 changed   32 hidden   ━━━━━━━━━━━━━━━━━━━━━━━━
 
- 9 MAJOR VERSIONS ─────────────────────────────────────────────────────────────────────────────────────────────────────
-> ▲ ansi-regex                    5.0.1 → 6.3.0      www/docs
-  ▲ ansi-styles                   4.3.0 → 6.2.3      www/docs
-  ▲ cliui                         8.0.1 → 9.0.1      www/docs
-  ▲ emoji-regex                   8.0.0 → 10.6.0     www/docs
-  ▲ string-width                  4.2.3 → 7.2.0      www/docs
-  ▲ strip-ansi                    6.0.1 → 7.2.0      www/docs
-  ▾ 3 more
-
- 4 REMOVED ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  - color-convert                 2.0.1              www/docs
-  - color-name                    1.1.4              www/docs
-  - is-fullwidth-code-point       3.0.0              www/docs
-  - require-directory             2.1.1              www/docs
-
- 6 ADDED ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  + get-east-asian-width          1.6.0              www/docs
-  + string-width                  8.2.2              www/docs
-  + vscode-jsonrpc                9.0.1              www/docs
-  + vscode-languageserver-protoc… 3.18.2             www/docs          next to 3.17.5
-  + vscode-languageserver-types   3.18.0             www/docs          next to 3.17.5
-  + yaml                          2.9.0              www/docs          next to 2.8.3
-
- 4 UPGRADED ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ↑ @astrojs/check                0.9.9 → 0.9.10     www/docs          direct
-  ↑ @astrojs/language-server      2.16.12 → 2.16.14  www/docs
-  ↑ fast-uri                      3.1.3 → 3.1.5      www/docs
-  ↑ prettier                      3.9.5 → 3.9.6      www/docs
-
- 3 RE-RESOLVED ────────────────────────────────────────────────────────────────────────────────────────────────────────
-  → vscode-languageserver-types   3.17.5 → 3.18.0    for @vscode/emme…
-  → vscode-languageserver-protoc… 3.17.5 → 3.18.2    for @volar/langu…
- ↑↓ move   ⏎ open   / find   q quit                                                                                1/23
+ 9 MAJOR VERSIONS ────────────────────────────────────────────────── │ ▲ ansi-regex  5.0.1 → 6.3.0
+> ▲ ansi-regex                  5.0.1 → 6.3.0      www/docs          │ major update · transitive
+  ▲ ansi-styles                 4.3.0 → 6.2.3      www/docs          │
+  ▲ cliui                       8.0.1 → 9.0.1      www/docs          │ WHY IT IS HERE
+  ▲ emoji-regex                 8.0.0 → 10.6.0     www/docs          │   www/docs
+  ▲ string-width                4.2.3 → 7.2.0      www/docs          │   └─ @astrojs/check 0.9.10 › yargs 18.1.0 ›
+  ▲ strip-ansi                  6.0.1 → 7.2.0      www/docs          │      cliui 9.0.1 › strip-ansi 7.2.0 ›
+  ▾ 3 more                                                           │      ansi-regex 6.3.0
+                                                                     │
+ 4 REMOVED ───────────────────────────────────────────────────────── │ REACHES
+  - color-convert               2.0.1              www/docs          │   www/docs
+  - color-name                  1.1.4              www/docs          │
+  - is-fullwidth-code-point     3.0.0              www/docs          │ ARTIFACT
+  - require-directory           2.1.1              www/docs          │   registry.npmjs.org  .tgz
+                                                                     │   sha512-WpDfL7NO6j7tH88IDBNVdUJxDh9nmCteAVW9dse…
+ 6 ADDED ─────────────────────────────────────────────────────────── │
+  + get-east-asian-width        1.6.0              www/docs          │
+  + string-width                8.2.2              www/docs          │
+  + vscode-jsonrpc              9.0.1              www/docs          │
+  + vscode-languageserver-prot… 3.18.2             www/docs          │
+  + vscode-languageserver-types 3.18.0             www/docs          │
+  + yaml                        2.9.0              www/docs          │
+                                                                     │
+ 4 UPGRADED ──────────────────────────────────────────────────────── │
+  ↑ @astrojs/check              0.9.9 → 0.9.10     www/docs          │
+  ↑ @astrojs/language-server    2.16.12 → 2.16.14  www/docs          │
+  ↑ fast-uri                    3.1.3 → 3.1.5      www/docs          │
+  ↑ prettier                    3.9.5 → 3.9.6      www/docs          │
+                                                                     │
+ 3 RE-RESOLVED ───────────────────────────────────────────────────── │
+  → vscode-languageserver-types 3.17.5 → 3.18.0    for @vscode/emme… │
+  → vscode-languageserver-prot… 3.17.5 → 3.18.2    for @volar/langu… │
+ ↑↓ move   ⏎ read   / find   q quit                                                                                1/23
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 120x36, colour > must match snapshot 1`] = `
  LOCKFILE DIFF  ./before.json → ./after.json                                                        23 packages changed 
  +6 added   -4 removed   13 changed   32 hidden   ━━━━━━━━━━━━━━━━━━━━━━━━
 
- 9 MAJOR VERSIONS ─────────────────────────────────────────────────────────────────────────────────────────────────────
-  ▲ ansi-regex                    5.0.1 → 6.3.0      www/docs                                                           
-  ▲ ansi-styles                   4.3.0 → 6.2.3      www/docs          
-  ▲ cliui                         8.0.1 → 9.0.1      www/docs          
-  ▲ emoji-regex                   8.0.0 → 10.6.0     www/docs          
-  ▲ string-width                  4.2.3 → 7.2.0      www/docs          
-  ▲ strip-ansi                    6.0.1 → 7.2.0      www/docs          
-  ▾ 3 more
-
- 4 REMOVED ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  - color-convert                 2.0.1              www/docs          
-  - color-name                    1.1.4              www/docs          
-  - is-fullwidth-code-point       3.0.0              www/docs          
-  - require-directory             2.1.1              www/docs          
-
- 6 ADDED ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  + get-east-asian-width          1.6.0              www/docs          
-  + string-width                  8.2.2              www/docs          
-  + vscode-jsonrpc                9.0.1              www/docs          
-  + vscode-languageserver-protoc… 3.18.2             www/docs          next to 3.17.5
-  + vscode-languageserver-types   3.18.0             www/docs          next to 3.17.5
-  + yaml                          2.9.0              www/docs          next to 2.8.3
-
- 4 UPGRADED ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ↑ @astrojs/check                0.9.9 → 0.9.10     www/docs          direct
-  ↑ @astrojs/language-server      2.16.12 → 2.16.14  www/docs          
-  ↑ fast-uri                      3.1.3 → 3.1.5      www/docs          
-  ↑ prettier                      3.9.5 → 3.9.6      www/docs          
-
- 3 RE-RESOLVED ────────────────────────────────────────────────────────────────────────────────────────────────────────
-  → vscode-languageserver-types   3.17.5 → 3.18.0    for @vscode/emme… 
-  → vscode-languageserver-protoc… 3.17.5 → 3.18.2    for @volar/langu… 
- ↑↓ move   ⏎ open   / find   q quit                                                                                1/23 
+ 9 MAJOR VERSIONS ────────────────────────────────────────────────── │ ▲ ansi-regex  5.0.1 → 6.3.0
+  ▲ ansi-regex                  5.0.1 → 6.3.0      www/docs          │ major update · transitive
+  ▲ ansi-styles                 4.3.0 → 6.2.3      www/docs          │
+  ▲ cliui                       8.0.1 → 9.0.1      www/docs          │ WHY IT IS HERE
+  ▲ emoji-regex                 8.0.0 → 10.6.0     www/docs          │   www/docs
+  ▲ string-width                4.2.3 → 7.2.0      www/docs          │   └─ @astrojs/check 0.9.10 › yargs 18.1.0 ›
+  ▲ strip-ansi                  6.0.1 → 7.2.0      www/docs          │      cliui 9.0.1 › strip-ansi 7.2.0 ›
+  ▾ 3 more                                                           │      ansi-regex 6.3.0
+                                                                     │
+ 4 REMOVED ───────────────────────────────────────────────────────── │ REACHES
+  - color-convert               2.0.1              www/docs          │   www/docs
+  - color-name                  1.1.4              www/docs          │
+  - is-fullwidth-code-point     3.0.0              www/docs          │ ARTIFACT
+  - require-directory           2.1.1              www/docs          │   registry.npmjs.org  .tgz
+                                                                     │   sha512-WpDfL7NO6j7tH88IDBNVdUJxDh9nmCteAVW9dse…
+ 6 ADDED ─────────────────────────────────────────────────────────── │
+  + get-east-asian-width        1.6.0              www/docs          │
+  + string-width                8.2.2              www/docs          │
+  + vscode-jsonrpc              9.0.1              www/docs          │
+  + vscode-languageserver-prot… 3.18.2             www/docs          │
+  + vscode-languageserver-types 3.18.0             www/docs          │
+  + yaml                        2.9.0              www/docs          │
+                                                                     │
+ 4 UPGRADED ──────────────────────────────────────────────────────── │
+  ↑ @astrojs/check              0.9.9 → 0.9.10     www/docs          │
+  ↑ @astrojs/language-server    2.16.12 → 2.16.14  www/docs          │
+  ↑ fast-uri                    3.1.3 → 3.1.5      www/docs          │
+  ↑ prettier                    3.9.5 → 3.9.6      www/docs          │
+                                                                     │
+ 3 RE-RESOLVED ───────────────────────────────────────────────────── │
+  → vscode-languageserver-types 3.17.5 → 3.18.0    for @vscode/emme… │
+  → vscode-languageserver-prot… 3.17.5 → 3.18.2    for @volar/langu… │
+ ↑↓ move   ⏎ read   / find   q quit                                                                                1/23 
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 200x60 > must match snapshot 1`] = `
  LOCKFILE DIFF  ./before.json → ./after.json                                                                                                                                        23 packages changed
  +6 added   -4 removed   13 changed   32 hidden   ━━━━━━━━━━━━━━━━━━━━━━━━
 
- 9 MAJOR VERSIONS ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-> ▲ ansi-regex                    5.0.1 → 6.3.0      www/docs
-  ▲ ansi-styles                   4.3.0 → 6.2.3      www/docs
-  ▲ cliui                         8.0.1 → 9.0.1      www/docs
-  ▲ emoji-regex                   8.0.0 → 10.6.0     www/docs
-  ▲ string-width                  4.2.3 → 7.2.0      www/docs
-  ▲ strip-ansi                    6.0.1 → 7.2.0      www/docs
-  ▾ 3 more
-
- 4 REMOVED ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  - color-convert                 2.0.1              www/docs
-  - color-name                    1.1.4              www/docs
-  - is-fullwidth-code-point       3.0.0              www/docs
-  - require-directory             2.1.1              www/docs
-
- 6 ADDED ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  + get-east-asian-width          1.6.0              www/docs
-  + string-width                  8.2.2              www/docs
-  + vscode-jsonrpc                9.0.1              www/docs
-  + vscode-languageserver-protoc… 3.18.2             www/docs          next to 3.17.5
-  + vscode-languageserver-types   3.18.0             www/docs          next to 3.17.5
-  + yaml                          2.9.0              www/docs          next to 2.8.3
-
- 4 UPGRADED ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ↑ @astrojs/check                0.9.9 → 0.9.10     www/docs          direct
-  ↑ @astrojs/language-server      2.16.12 → 2.16.14  www/docs
-  ↑ fast-uri                      3.1.3 → 3.1.5      www/docs
-  ↑ prettier                      3.9.5 → 3.9.6      www/docs
-
- 3 RE-RESOLVED ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  → vscode-languageserver-types   3.17.5 → 3.18.0    for @vscode/emme…
-  → vscode-languageserver-protoc… 3.17.5 → 3.18.2    for @volar/langu…
-  → yaml                          2.8.3 → 2.9.0      for @astrojs/yam…
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
- ↑↓ move   ⏎ open   / find   q quit                                                                                                                                                                1/23
+ 9 MAJOR VERSIONS ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │ ▲ ansi-regex  5.0.1 → 6.3.0
+> ▲ ansi-regex                      5.0.1 → 6.3.0      www/docs                                                                        │ major update · transitive
+  ▲ ansi-styles                     4.3.0 → 6.2.3      www/docs                                                                        │
+  ▲ cliui                           8.0.1 → 9.0.1      www/docs                                                                        │ WHY IT IS HERE
+  ▲ emoji-regex                     8.0.0 → 10.6.0     www/docs                                                                        │   www/docs
+  ▲ string-width                    4.2.3 → 7.2.0      www/docs                                                                        │   └─ @astrojs/check 0.9.10 › yargs 18.1.0 › cliui 9.0.1 ›
+  ▲ strip-ansi                      6.0.1 → 7.2.0      www/docs                                                                        │      strip-ansi 7.2.0 › ansi-regex 6.3.0
+  ▾ 3 more                                                                                                                             │
+                                                                                                                                       │ REACHES
+ 4 REMOVED ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │   www/docs
+  - color-convert                   2.0.1              www/docs                                                                        │
+  - color-name                      1.1.4              www/docs                                                                        │ ARTIFACT
+  - is-fullwidth-code-point         3.0.0              www/docs                                                                        │   registry.npmjs.org  .tgz
+  - require-directory               2.1.1              www/docs                                                                        │   sha512-WpDfL7NO6j7tH88IDBNVdUJxDh9nmCteAVW9dsep846XdwF4naCBK…
+                                                                                                                                       │
+ 6 ADDED ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+  + get-east-asian-width            1.6.0              www/docs                                                                        │
+  + string-width                    8.2.2              www/docs                                                                        │
+  + vscode-jsonrpc                  9.0.1              www/docs                                                                        │
+  + vscode-languageserver-protocol  3.18.2             www/docs          next to 3.17.5                                                │
+  + vscode-languageserver-types     3.18.0             www/docs          next to 3.17.5                                                │
+  + yaml                            2.9.0              www/docs          next to 2.8.3                                                 │
+                                                                                                                                       │
+ 4 UPGRADED ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+  ↑ @astrojs/check                  0.9.9 → 0.9.10     www/docs          direct                                                        │
+  ↑ @astrojs/language-server        2.16.12 → 2.16.14  www/docs                                                                        │
+  ↑ fast-uri                        3.1.3 → 3.1.5      www/docs                                                                        │
+  ↑ prettier                        3.9.5 → 3.9.6      www/docs                                                                        │
+                                                                                                                                       │
+ 3 RE-RESOLVED ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+  → vscode-languageserver-types     3.17.5 → 3.18.0    for @vscode/emme…                                                               │
+  → vscode-languageserver-protocol  3.17.5 → 3.18.2    for @volar/langu…                                                               │
+  → yaml                            2.8.3 → 2.9.0      for @astrojs/yam…                                                               │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+ ↑↓ move   ⏎ read   / find   q quit                                                                                                                                                                1/23
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 200x60, colour > must match snapshot 1`] = `
  LOCKFILE DIFF  ./before.json → ./after.json                                                                                                                                        23 packages changed 
  +6 added   -4 removed   13 changed   32 hidden   ━━━━━━━━━━━━━━━━━━━━━━━━
 
- 9 MAJOR VERSIONS ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ▲ ansi-regex                    5.0.1 → 6.3.0      www/docs                                                                                                                                           
-  ▲ ansi-styles                   4.3.0 → 6.2.3      www/docs          
-  ▲ cliui                         8.0.1 → 9.0.1      www/docs          
-  ▲ emoji-regex                   8.0.0 → 10.6.0     www/docs          
-  ▲ string-width                  4.2.3 → 7.2.0      www/docs          
-  ▲ strip-ansi                    6.0.1 → 7.2.0      www/docs          
-  ▾ 3 more
-
- 4 REMOVED ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  - color-convert                 2.0.1              www/docs          
-  - color-name                    1.1.4              www/docs          
-  - is-fullwidth-code-point       3.0.0              www/docs          
-  - require-directory             2.1.1              www/docs          
-
- 6 ADDED ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  + get-east-asian-width          1.6.0              www/docs          
-  + string-width                  8.2.2              www/docs          
-  + vscode-jsonrpc                9.0.1              www/docs          
-  + vscode-languageserver-protoc… 3.18.2             www/docs          next to 3.17.5
-  + vscode-languageserver-types   3.18.0             www/docs          next to 3.17.5
-  + yaml                          2.9.0              www/docs          next to 2.8.3
-
- 4 UPGRADED ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ↑ @astrojs/check                0.9.9 → 0.9.10     www/docs          direct
-  ↑ @astrojs/language-server      2.16.12 → 2.16.14  www/docs          
-  ↑ fast-uri                      3.1.3 → 3.1.5      www/docs          
-  ↑ prettier                      3.9.5 → 3.9.6      www/docs          
-
- 3 RE-RESOLVED ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  → vscode-languageserver-types   3.17.5 → 3.18.0    for @vscode/emme… 
-  → vscode-languageserver-protoc… 3.17.5 → 3.18.2    for @volar/langu… 
-  → yaml                          2.8.3 → 2.9.0      for @astrojs/yam… 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
- ↑↓ move   ⏎ open   / find   q quit                                                                                                                                                                1/23 
+ 9 MAJOR VERSIONS ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │ ▲ ansi-regex  5.0.1 → 6.3.0
+  ▲ ansi-regex                      5.0.1 → 6.3.0      www/docs                                                                        │ major update · transitive
+  ▲ ansi-styles                     4.3.0 → 6.2.3      www/docs                                                                        │
+  ▲ cliui                           8.0.1 → 9.0.1      www/docs                                                                        │ WHY IT IS HERE
+  ▲ emoji-regex                     8.0.0 → 10.6.0     www/docs                                                                        │   www/docs
+  ▲ string-width                    4.2.3 → 7.2.0      www/docs                                                                        │   └─ @astrojs/check 0.9.10 › yargs 18.1.0 › cliui 9.0.1 ›
+  ▲ strip-ansi                      6.0.1 → 7.2.0      www/docs                                                                        │      strip-ansi 7.2.0 › ansi-regex 6.3.0
+  ▾ 3 more                                                                                                                             │
+                                                                                                                                       │ REACHES
+ 4 REMOVED ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │   www/docs
+  - color-convert                   2.0.1              www/docs                                                                        │
+  - color-name                      1.1.4              www/docs                                                                        │ ARTIFACT
+  - is-fullwidth-code-point         3.0.0              www/docs                                                                        │   registry.npmjs.org  .tgz
+  - require-directory               2.1.1              www/docs                                                                        │   sha512-WpDfL7NO6j7tH88IDBNVdUJxDh9nmCteAVW9dsep846XdwF4naCBK…
+                                                                                                                                       │
+ 6 ADDED ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+  + get-east-asian-width            1.6.0              www/docs                                                                        │
+  + string-width                    8.2.2              www/docs                                                                        │
+  + vscode-jsonrpc                  9.0.1              www/docs                                                                        │
+  + vscode-languageserver-protocol  3.18.2             www/docs          next to 3.17.5                                                │
+  + vscode-languageserver-types     3.18.0             www/docs          next to 3.17.5                                                │
+  + yaml                            2.9.0              www/docs          next to 2.8.3                                                 │
+                                                                                                                                       │
+ 4 UPGRADED ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+  ↑ @astrojs/check                  0.9.9 → 0.9.10     www/docs          direct                                                        │
+  ↑ @astrojs/language-server        2.16.12 → 2.16.14  www/docs                                                                        │
+  ↑ fast-uri                        3.1.3 → 3.1.5      www/docs                                                                        │
+  ↑ prettier                        3.9.5 → 3.9.6      www/docs                                                                        │
+                                                                                                                                       │
+ 3 RE-RESOLVED ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+  → vscode-languageserver-types     3.17.5 → 3.18.0    for @vscode/emme…                                                               │
+  → vscode-languageserver-protocol  3.17.5 → 3.18.2    for @volar/langu…                                                               │
+  → yaml                            2.8.3 → 2.9.0      for @astrojs/yam…                                                               │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+                                                                                                                                       │
+ ↑↓ move   ⏎ read   / find   q quit                                                                                                                                                                1/23 
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 60x10 > must match snapshot 1`] = `

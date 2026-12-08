@@ -70,8 +70,10 @@ t.test(
             [' 6/23', o => o.write('\r')],
             // the section lists the rest, from the first row it adds
             [' 7/26', o => o.write('\r')],
-            ['In full', o => o.write('\u001b')],
-            [' 7/26', o => o.resize(80, 12)],
+            // a package: its detail takes the screen, Esc gives the
+            // keys back to the list
+            ['next / previous', o => o.write('\u001b')],
+            ['MAJOR VERSIONS', o => o.resize(80, 12)],
             [' 7/26', o => o.resize(60, 12)],
             [' 7/26', o => o.write('q')],
           )
