@@ -1,5 +1,7 @@
 import type { LockfileDiff, LockfileDiffTypes } from '@vltpkg/graph'
 import { escapeUntrusted as esc } from './escape.ts'
+import { directRows } from './rows.ts'
+import type { DirectRow } from './rows.ts'
 import {
   advisoryGroups,
   cmp,
@@ -16,9 +18,7 @@ import type { TextOptions, TextRow, TextSection } from './text.ts'
 
 type Advisories = LockfileDiffTypes.Advisories
 type ContentField = LockfileDiffTypes.ContentField
-type DependencyChange = LockfileDiffTypes.DependencyChange
 type Movement = LockfileDiffTypes.Movement
-type PackageChange = LockfileDiffTypes.PackageChange
 type PackageRef = LockfileDiffTypes.PackageRef
 type SlotChange = LockfileDiffTypes.SlotChange
 type SlotSide = LockfileDiffTypes.SlotSide
@@ -103,9 +103,64 @@ export const changeText = ({ name, from, to }: SlotChange) => {
   return `${from ? '-' : '+'} ${side}`
 }
 
-/** the bins of one list that the other does not have */
-const minus = (a: string[] = [], b: string[] = []) =>
-  a.filter(bin => !b.includes(bin))
+/** a direct row as the text says it */
+const directRow = (
+  r: DirectRow,
+  all: boolean,
+  where: (set: number) => string,
+): TextRow => {
+  const { name, sign, from, to, target, movement, locked } = r
+  const end = (t?: PackageRef) => (t ? pkgText(t) : '(unresolved)')
+  const first =
+    movement && from && to ?
+      `${nameText(name, to)} ${short(from.version)} → ${short(to.version)}`
+    : r.otherPackage ? `${esc(name)}  ${end(from)} → ${end(to)}`
+    : nameText(name, target) +
+      versionText(target) +
+      (!locked ? ''
+      : locked === 'already' ? ' (already locked)'
+      : ' (stays locked)')
+
+  const specs = [...new Set(r.specs.map(esc))]
+  const notes = [
+    movement && from ? movementWords(movement, from) : '',
+    r.types.join(' → '),
+    sign || specs.length > 1 ? `spec ${specs.join(' → ')}` : '',
+  ]
+
+  const extra: string[] = []
+  const { added, removed } = r.brings
+  if (added || removed) {
+    extra.push(
+      [added ? `+${added}` : '', removed ? `-${removed}` : '']
+        .filter(Boolean)
+        .join(' ') +
+        (added + removed === 1 ? ' package' : ' packages'),
+    )
+  }
+  if (r.bins.added.length) {
+    extra.push(`adds bin ${r.bins.added.map(esc).join(', ')}`)
+  }
+  if (r.bins.dropped.length) {
+    extra.push(`drops bin ${r.bins.dropped.map(esc).join(', ')}`)
+  }
+
+  const sub: string[] = []
+  const peers = unique(r.peers.map(pkgText))
+  if (peers.length) sub.push(`now the peer of ${capped(peers, all)}`)
+  if (all) sub.push(...new Set(r.slots.map(changeText)))
+
+  return {
+    sign,
+    cells: [
+      first,
+      notes.filter(Boolean).join(', '),
+      where(r.set),
+      ...(extra.length ? [extra.join(', ')] : []),
+    ],
+    sub,
+  }
+}
 
 /**
  * `Direct dependencies`: one row per edit to the dependencies of
@@ -116,132 +171,10 @@ export const directSection = (
   diff: LockfileDiff,
   { all = false }: TextOptions = {},
   where = placeText(diff, all),
-): TextSection => {
-  const packages = new Map<string, PackageChange>()
-  for (const p of diff.packages) {
-    packages.set(JSON.stringify([p.kind, p.name]), p)
-  }
-  const packageOf = (t: PackageRef) =>
-    packages.get(JSON.stringify([t.kind, t.name]))
-  /** the entry of a version that is on that side only */
-  const entry = (on: 'base' | 'head', t?: PackageRef) =>
-    t &&
-    packageOf(t)?.versions?.find(
-      v => v.version === t.version && v.on === on,
-    )
-
-  const row = (d: DependencyChange): TextRow => {
-    const { from: a, to: z } = d
-    const at = a?.target
-    const zt = z?.target
-    const sign =
-      !a ? '+'
-      : !z ? '-'
-      : undefined
-    const move =
-      d.movement && at && zt ?
-        { movement: d.movement, from: at, to: zt }
-      : undefined
-    const gone = entry('base', at)
-    const fresh = entry('head', zt)
-
-    const target = zt ?? at
-    // an added dependency on a version already locked, or a removed
-    // one on a version that stays
-    const locked =
-      sign &&
-      target &&
-      target.kind !== 'workspace' &&
-      !(sign === '+' ? fresh : gone)
-    const same = at?.kind === zt?.kind && at?.name === zt?.name
-    const end = (t?: PackageRef) => (t ? pkgText(t) : '(unresolved)')
-    const first =
-      move ?
-        `${nameText(d.name, move.to)} ${short(move.from.version)} → ${short(move.to.version)}`
-      : !sign && !same ? `${esc(d.name)}  ${end(at)} → ${end(zt)}`
-      : nameText(d.name, target) +
-        versionText(target) +
-        (!locked ? ''
-        : sign === '+' ? ' (already locked)'
-        : ' (stays locked)')
-
-    const sides = [a, z].filter(s => s !== undefined)
-    const specs = [...new Set(sides.map(s => esc(s.spec)))]
-    const notes = [
-      move ? movementWords(move.movement, move.from) : '',
-      [...new Set(sides.map(s => s.type))].join(' → '),
-      sign || specs.length > 1 ? `spec ${specs.join(' → ')}` : '',
-    ]
-
-    const extra: string[] = []
-    const { added, removed } = d.brings
-    if (added || removed) {
-      extra.push(
-        [added ? `+${added}` : '', removed ? `-${removed}` : '']
-          .filter(Boolean)
-          .join(' ') +
-          (added + removed === 1 ? ' package' : ' packages'),
-      )
-    }
-    // the bins of a version that came or went: none when an end of the
-    // row is on both sides
-    if (sign || (gone && fresh)) {
-      const adds = minus(fresh?.bins, gone?.bins)
-      const drops = minus(gone?.bins, fresh?.bins)
-      if (adds.length)
-        extra.push(`adds bin ${adds.map(esc).join(', ')}`)
-      if (drops.length) {
-        extra.push(`drops bin ${drops.map(esc).join(', ')}`)
-      }
-    }
-
-    const sub: string[] = []
-    if (move) {
-      const p = packageOf(move.to)
-      const moves = [
-        ...(p?.moves ?? []),
-        ...(p?.retargets ?? []),
-      ].filter(
-        m => m.from === move.from.version && m.to === move.to.version,
-      )
-      // packages that kept their version, and whose peer moved with it
-      const peers = unique(
-        moves.flatMap(m =>
-          (m.consumers ?? [])
-            .filter(c => c.peer && !c.was)
-            .map(pkgText),
-        ),
-      )
-      if (peers.length)
-        sub.push(`now the peer of ${capped(peers, all)}`)
-      if (all) {
-        sub.push(
-          ...new Set(
-            moves.flatMap(m =>
-              (m.dependencies ?? []).map(changeText),
-            ),
-          ),
-        )
-      }
-    }
-
-    return {
-      sign,
-      cells: [
-        first,
-        notes.filter(Boolean).join(', '),
-        where(d.importers),
-        ...(extra.length ? [extra.join(', ')] : []),
-      ],
-      sub,
-    }
-  }
-
-  return {
-    title: 'Direct dependencies',
-    rows: diff.dependencies.map(row),
-  }
-}
+): TextSection => ({
+  title: 'Direct dependencies',
+  rows: directRows(diff).map(r => directRow(r, all, where)),
+})
 
 /** the importer paths of a set, as rows print them */
 export const pathsOf = (
