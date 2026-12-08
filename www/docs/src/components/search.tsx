@@ -124,6 +124,7 @@ export const SearchDialog = ({
 }: SearchDialogProps) => {
   const router = useRouter()
   const { setOpenMobile } = useSidebar()
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- useFetchSearch() returns another result shape than the `query` this dialog renders
   const { search, setSearch, query } = useDocsSearch({ client })
   const [selected, setSelected] = useState('')
   const navigated = useRef(false)

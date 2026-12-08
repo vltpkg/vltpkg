@@ -42,6 +42,10 @@ const defaultStaggerTimes: Record<PerType, number> = {
   line: 0.1,
 }
 
+// staggerChildren and staggerDirection still work in motion; their
+// stagger() replacement is a function, not a number this component can
+// read and combine
+/* eslint-disable @typescript-eslint/no-deprecated */
 const defaultContainerVariants: Variants = {
   hidden: { opacity: 0 },
   visible: {
@@ -54,6 +58,7 @@ const defaultContainerVariants: Variants = {
     transition: { staggerChildren: 0.05, staggerDirection: -1 },
   },
 }
+/* eslint-enable @typescript-eslint/no-deprecated */
 
 const presetVariants: Record<
   PresetType,
@@ -195,6 +200,7 @@ const createVariantsWithTransition = (
           baseVariants.exit.transition
         : {}),
         ...mainTransition,
+        // eslint-disable-next-line @typescript-eslint/no-deprecated -- see defaultContainerVariants
         staggerDirection: -1,
       },
     },
@@ -234,7 +240,7 @@ export function TextEffect({
     hasTransition(variants?.container?.visible ?? {}) ?
       (variants?.container?.visible as TargetAndTransition).transition
     : undefined
-  // eslint-disable-next-line @typescript-eslint/no-deprecated -- reads a caller's legacy staggerChildren; its stagger() replacement isn't a number
+  /* eslint-disable @typescript-eslint/no-deprecated -- see defaultContainerVariants */
   const customStagger = customTransition?.staggerChildren
   const customDelay = customTransition?.delayChildren
 
@@ -251,6 +257,7 @@ export function TextEffect({
         },
       },
     ),
+    /* eslint-enable @typescript-eslint/no-deprecated */
     item: createVariantsWithTransition(
       variants?.item ?? baseVariants.item,
       {

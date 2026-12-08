@@ -1625,7 +1625,7 @@ t.test('ignore file support', async t => {
 const tarEntries = async (data: Buffer): Promise<string[]> => {
   const entries: string[] = []
   await new Promise<void>((res, rej) => {
-    tarList({ onentry: e => entries.push(e.path) })
+    tarList({ onReadEntry: e => entries.push(e.path) })
       .on('end', () => res())
       .on('error', rej)
       .end(data)

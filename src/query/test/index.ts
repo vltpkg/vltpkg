@@ -106,6 +106,11 @@ t.test('simple graph', async t => {
     [':not(:foo, #b), #a', ['a']], // same next to a valid selector
     ['[name==a], #b', ['b']], // unsupported attribute operator matches nothing
     [':root + *, #b', ['b']], // unsupported combinator matches nothing
+    ['#a, ', ['a']], // a blank selector of a list selects nothing
+    ['#a,,#b', ['a', 'b']], // as does an empty one
+    ['#a, /* c */', ['a']], // or one with only a comment
+    [' ', []], // a blank query selects nothing
+    [':not( )', []], // the same as `:not()`
   ])
 
   const query = new Query({

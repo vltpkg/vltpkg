@@ -8,6 +8,7 @@ import {
   isPseudoNode,
   isIdentifierNode,
   isAttributeNode,
+  isCommentNode,
 } from '@vltpkg/dss-parser'
 import { attribute } from './attribute.ts'
 import { combinator } from './combinator.ts'
@@ -209,6 +210,14 @@ export const walk = async (
     }
 
     if (isSelectorNode(node)) {
+      // an empty selector of a list, as in `#a, `, selects nothing
+      if (
+        node.parent?.type === 'root' &&
+        node.nodes.every(n => isCommentNode(n))
+      ) {
+        state.partial.nodes.clear()
+        state.partial.edges.clear()
+      }
       for (const edge of state.partial.edges) {
         state.collect.edges.add(edge)
       }

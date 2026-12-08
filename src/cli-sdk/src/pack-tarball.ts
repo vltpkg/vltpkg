@@ -422,7 +422,7 @@ export const packTarball = async (
     const files: string[] = []
     await new Promise<void>((resolve, reject) => {
       const stream = tarList({
-        onentry: entry => {
+        onReadEntry: entry => {
           if (entry.type === 'File') {
             unpackedSize += entry.size
             // Remove the package/ prefix for cleaner file listing

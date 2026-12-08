@@ -1,6 +1,6 @@
 'use client'
 
-import * as React from 'react'
+import type * as React from 'react'
 import { Command as CommandPrimitive } from 'cmdk'
 import { cn } from 'cn'
 import { CheckIcon, SearchIcon } from 'lucide-react'

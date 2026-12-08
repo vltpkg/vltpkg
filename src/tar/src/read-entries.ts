@@ -439,17 +439,9 @@ export const parseEntries = (
     gex = undefined
     // skip invalid headers
     if (!h.cksumValid) continue
-    // only a pax `size` can be fractional or beyond 2^53
+    // tar drops a pax `size` that is not a safe integer, and refuses a
+    // base-256 one beyond 2^53
     const size = h.size ?? 0
-    if (!Number.isSafeInteger(size)) {
-      throw error(
-        'Invalid tarball: entry size is not a safe integer',
-        {
-          found: size,
-          offset: offset - 512,
-        },
-      )
-    }
     const end = offset + 512 * Math.ceil(size / 512)
     // the body may not run into the two zero blocks that end the tarball
     if (end > buffer.length - 1024) {

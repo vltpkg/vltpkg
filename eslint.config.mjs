@@ -72,6 +72,10 @@ export default [
     languageOptions: {
       parserOptions: {
         projectService: true,
+        // single-run mode, which `eslint .` turns on by itself, builds a
+        // second Program for files the project service already loads and
+        // doubles the memory of a full run (typescript-eslint#13109)
+        disallowAutomaticSingleRunInference: true,
         tsconfigRootDir: import.meta.dirname,
         ecmaFeatures: {
           jsx: true,
@@ -194,6 +198,9 @@ export default [
       ],
       // TODO: doesn't play well with how we pass instance methods to error() to capture stack traces
       '@typescript-eslint/unbound-method': 'off',
+      // flags every class instance made by a static factory (Spec.parse) or
+      // built as a plain object in tests, which is how we use our classes
+      '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
       // TODO: there are good reasons to use any but this is helpful to turn on
       // occassionally to see if there are some where unknown is better
       '@typescript-eslint/no-explicit-any': 'off',
@@ -254,20 +261,29 @@ export default [
     name: `${NAME}/tests`,
     files: [`**/test/**/*${extGlobs.all}`],
     rules: {
-      // tap handles these floating promises
+      // tap handles these floating promises. `t.test()` and friends are
+      // declared in the @tapjs packages that tap re-exports
       '@typescript-eslint/no-floating-promises': [
         'error',
         {
-          allowForKnownSafeCalls: ['test', 'skip', 'todo'].map(
-            name => ({
-              name,
-              from: 'package',
-              package: 'tap',
-            }),
+          allowForKnownSafeCalls: ['test', 'skip', 'todo'].flatMap(
+            name =>
+              ['tap', '@tapjs/core', '@tapjs/test'].map(pkg => ({
+                name,
+                from: 'package',
+                package: pkg,
+              })),
           ),
         },
       ],
       ...unsafeRules('off'),
+      // a key of a fixture object, like `link` or `sub` in t.testdir(), is
+      // taken for a legacy String HTML method, as a fixture can be a string.
+      // This also lets any deprecated value of type string through in tests
+      '@typescript-eslint/no-deprecated': [
+        'error',
+        { allow: [{ from: 'lib', name: 'string' }] },
+      ],
       // this is helpful and not really dangerous in tests
       '@typescript-eslint/no-non-null-assertion': 'off',
       '@typescript-eslint/no-unused-expressions': 'off',

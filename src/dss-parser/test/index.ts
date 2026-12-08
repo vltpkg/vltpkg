@@ -2,6 +2,7 @@ import t from 'tap'
 import postcssSelectorParser from 'postcss-selector-parser'
 import {
   parse,
+  escapeDots,
   escapeScopedNamesSlashes,
   pseudoClassNames,
 } from '../src/index.ts'
@@ -121,6 +122,15 @@ t.test('parse', async t => {
   )
 })
 
+t.test('escapeDots', async t => {
+  t.equal(escapeDots('#a.b'), '#a\\.b')
+  t.equal(escapeDots('#a\\.b'), '#a\\.b', 'an escaped dot stays')
+  t.match(parse('#lodash\\.merge').first.first, {
+    type: 'id',
+    value: 'lodash.merge',
+  })
+})
+
 t.test('valid DSS', async t => {
   for (const q of [
     ':root > *',
@@ -133,6 +143,10 @@ t.test('valid DSS', async t => {
     ':not(:dev)',
     '[name^=re i]',
     '[name]',
+    '[ name ]',
+    '#a, [name]',
+    ':not( [name] )',
+    '#a,\n  [name]',
     '/* c */ :root',
     ':v(>1 >2)',
     ':semver(^1 || ^2)',
@@ -193,6 +207,7 @@ const invalid: Invalid[] = [
   [':not(:fake)', 'Unsupported pseudo-class: :fake', ':fake'],
   [':not(:root >)', 'Dangling combinator', ':not(:root >)'],
   [':not()', 'Empty selector', ':not()'],
+  [':not( )', 'Empty selector', ':not( )'],
   [':is(foo)', 'Unsupported selector', 'foo'],
   [':is(:not(foo))', 'Unsupported selector', 'foo'],
   ['#a >>> #b', 'Unsupported combinator: >>>', '>>>'],
@@ -202,7 +217,6 @@ const invalid: Invalid[] = [
   ['#a,,#b', 'Empty selector', '#a,,#b'],
   ['#a\\\\,', 'Empty selector', '#a\\\\,'],
   ['#', 'Unsupported selector', '#'],
-  ['[]', 'Unsupported selector', '[]'],
   [':root > #', 'Unsupported selector', '#'],
   [':is(#)', 'Unsupported selector', '#'],
   [':has()', 'Empty selector', ':has()'],
@@ -241,6 +255,17 @@ const syntax: [query: string, message: string][] = [
   [
     '[name=',
     'Invalid query syntax: Expected a closing square bracket.',
+  ],
+  ['[]', 'Invalid query syntax: Expected an attribute.'],
+  ...['[name^]', '[name*]', '[name$]', '[name~]', '[name|]'].map(
+    (q): [string, string] => [
+      q,
+      'Invalid query syntax: Expected a value after the attribute operator.',
+    ],
+  ),
+  [
+    ':is(#a, [name ^])',
+    'Invalid query syntax: Expected a value after the attribute operator.',
   ],
 ]
 

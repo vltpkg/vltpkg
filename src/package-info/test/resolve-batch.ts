@@ -161,12 +161,14 @@ t.test('fetchResolve', async t => {
       statusCode: 207,
       body: Readable.from(
         (async function* () {
-          yield JSON.stringify({
-            status: 200,
-            name: 'delivered',
-            requested: ['^1'],
-            manifest: { name: 'delivered', version: '1.0.0' },
-          }) + '\n'
+          yield (
+            JSON.stringify({
+              status: 200,
+              name: 'delivered',
+              requested: ['^1'],
+              manifest: { name: 'delivered', version: '1.0.0' },
+            }) + '\n'
+          )
           throw new Error('connection reset')
         })(),
       ),
