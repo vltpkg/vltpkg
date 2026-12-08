@@ -191,9 +191,25 @@ const cursorRows = (lines: string[]) =>
 const shape =
   /^(| \d+ [A-Z][A-Z -]*[A-Z] ─*| \d+ [A-Z][A-Z -]*[A-Z]…?|[ >] [▲↓\-+↑→~!=▾▴] .*)$/
 
+/** the columns of the detail beside the list, 0 below 100 */
+const paneOf = (columns: number) =>
+  columns < 100 ? 0 : (
+    Math.max(44, Math.min(64, Math.floor(columns * 0.42)))
+  )
+
+/** the list's part of a line, before the detail beside it */
+const listPart = (line: string, columns: number) =>
+  paneOf(columns) ?
+    Array.from(line)
+      .slice(0, columns - paneOf(columns) - 1)
+      .join('')
+  : line
+
 /**
  * The frame fits the window: as many lines, none wider, and every line
- * of the list one heading, one entry or a blank line.
+ * of the list one heading, one entry or a blank line. From 100 columns
+ * every line under the header has the detail beside the list, after a
+ * `│`.
  */
 const fits = (
   t: Test,
@@ -208,13 +224,21 @@ const fits = (
     [],
     'no line wider than the window',
   )
+  const body = lines.slice(header, -1)
   t.strictSame(
-    lines
-      .slice(header, -1)
-      .map(l => l.trimEnd())
+    body
+      .map(l => listPart(l, columns).trimEnd())
       .filter(l => !shape.test(l)),
     [],
     'no entry takes two lines',
+  )
+  const pane = paneOf(columns)
+  t.strictSame(
+    body.filter(
+      l => (Array.from(l)[columns - pane - 1] === '│') !== !!pane,
+    ),
+    [],
+    pane ? 'the detail beside the list' : 'no detail beside the list',
   )
 }
 
@@ -354,10 +378,11 @@ const GRAY = 90
 const ON_BLUE = 44
 
 t.test('colours', async t => {
+  // no detail beside the list
   const { raw: frame, press } = mount(
     t,
     { color: true },
-    { columns: 120, rows: 36 },
+    { columns: 99, rows: 36 },
   )
   await setTimeout(60)
   const is = (
@@ -428,7 +453,7 @@ t.test('colours', async t => {
     stylesOf(cursor).every(c => c.on.includes(ON_BLUE)),
     'blue to the edge',
   )
-  t.equal(stylesOf(cursor).length, 120)
+  t.equal(stylesOf(cursor).length, 99)
   is(
     '▲ ansi-regex',
     [BOLD, YELLOW, ON_BLUE],
@@ -487,7 +512,7 @@ t.test('colours', async t => {
       const { raw } = mount(
         t,
         { ...more, color: true },
-        { columns: 120, rows: 36 },
+        { columns: 99, rows: 36 },
       )
       await setTimeout(60)
       for (const [text, on, what = text, line = text] of styles) {
@@ -540,7 +565,7 @@ t.test('sections open and fold', async t => {
 
   t.test('a family lists its members', async t => {
     const { press } = mount(t, pair('vltpkg-7b624ae1d'), {
-      columns: 100,
+      columns: 99,
       rows: 30,
     })
     await setTimeout(60)
@@ -554,7 +579,11 @@ t.test('sections open and fold', async t => {
     t.match(frame[at + 1], /^ {2}- {3}\S+ +\S+ +root/, 'indented')
     t.match(frame.at(-1), / 8\/41$/)
     frame = await press('j\r')
-    t.equal(frame[0], 'In full', 'a member opens its package')
+    t.strictSame(
+      frame.slice(3, 5),
+      [' - @eslint/eslintrc  3.3.6', ' removed · transitive · dev'],
+      'a member: its detail takes the screen',
+    )
     frame = await press('\u{1b}[D')
     t.match(
       cursorRows(frame),
@@ -581,7 +610,7 @@ t.test('sections open and fold', async t => {
     fits(t, open, 80, 24)
   })
 
-  t.test('a check row opens nothing', async t => {
+  t.test('a check row: its sentence', async t => {
     const { press, lines } = mount(
       t,
       pair('catalog', 'after.json', 'unused-entry-added.json'),
@@ -592,7 +621,8 @@ t.test('sections open and fold', async t => {
       frame[4],
       /^> ! option catalog: mri \(missing\) → "1\.2\.0"/,
     )
-    t.strictSame(await press('\r'), frame)
+    t.match((await press('\r'))[3], /^ ! option catalog: mri /)
+    t.strictSame(await press('\u{1b}'), frame)
   })
 })
 
@@ -781,7 +811,7 @@ t.test(
   },
 )
 
-t.test('search and a package', async t => {
+t.test('search, and the detail of what it finds', async t => {
   const { press } = mount(t)
   await setTimeout(60)
   await press('jjj')
@@ -795,60 +825,200 @@ t.test('search and a package', async t => {
   t.equal((await press('\r'))[0], '/yargsq', 'no hit to open')
   frame = await press('\u{7f}')
   t.equal(frame[0], '/yargs')
-  t.match(frame.slice(1, 3), [
-    /^> {3}yargs {2}17\.7\.3 → 18\.1\.0 \(major\)/,
-    /^ {4}yargs-parser /,
-  ])
+  t.strictSame(frame.slice(1, 3), ['>   yargs', '    yargs-parser'])
   t.match(frame.at(-1), / 1\/2$/)
   frame = await press(down)
-  t.match(cursorRows(frame), [/^> {3}yargs-parser /])
-  await press('\u{1b}[A')
+  t.strictSame(cursorRows(frame), ['>   yargs-parser'])
+  frame = await press('\u{1b}')
+  t.match(frame.at(-1), / 4\/23$/, 'Esc: back on the same row')
 
-  frame = await press('\r')
-  t.strictSame(frame.slice(0, 3), [
-    'In full',
-    '    yargs  17.7.3 → 18.1.0 (major)',
-    '      17.7.3 was on base, reached by',
+  // the list, on the package's first row, its detail with the keys:
+  // yargs is past the first 6 rows of its section, which opens
+  frame = await press('/yargs\r')
+  t.strictSame(frame.slice(3, 5), [
+    ' ▲ yargs  17.7.3 → 18.1.0',
+    ' major update · transitive',
   ])
-  t.match(frame.at(-1), /^ ↑↓ scroll {3}esc back {3}q quit +1\/15$/)
-  t.equal(cursorRows(frame).length, 0)
-  t.equal((await press('j'))[0], 'In full', 'all of it fits')
-
-  frame = await press('\u{1b}')
-  t.equal(frame[0], '/yargs', 'back to the search')
-  t.match(cursorRows(frame), [/^> {3}yargs /])
-  frame = await press('\u{1b}')
-  t.match(frame.at(-1), / 4\/23$/, 'back to the same row')
-  t.match(frame[0], /^ LOCKFILE DIFF/)
-
-  // 26 lines in a window of 23
-  frame = await press('/string-width\r')
-  t.equal(frame[1], '    string-width  4.2.3 → 7.2.0 (major)')
-  t.match(frame.at(-1), / 1\/26$/)
-  fits(t, frame, 80, 24, 24)
-  frame = await press('j')
-  t.equal(
-    frame[0],
-    '    string-width  4.2.3 → 7.2.0 (major)',
-    'scrolls',
+  t.match(
+    frame.at(-1),
+    /^ ↑↓ scroll {3}esc back {3}n\/p next \/ previous {3}q quit +8\/26$/,
   )
-  t.match(frame.at(-1), / 2\/26$/)
-  frame = await press('G')
-  t.match(frame.at(-1), / 4\/26$/)
+  frame = await press('\u{1b}')
+  t.match(cursorRows(frame), [/^> ▲ yargs /], 'the list, on its row')
+  t.match(frame.at(-1), / 8\/26$/)
 
   t.test('with colour, an inverse cursor row', async t => {
     const { press, raw } = mount(t, { color: true })
     await setTimeout(60)
     await press('/yargs')
-    t.match(raw(), /\u{1b}\[7m> {3}yargs /u)
+    t.match(raw(), /\u{1b}\[7m> {3}yargs/u)
   })
+})
+
+/** the detail's part of a line, after its `│` */
+const right = (line = '') =>
+  (line.split('│')[1] ?? '').slice(1).trimEnd()
+
+t.test('the detail beside the list', async t => {
+  const long = 'p'.repeat(70)
+  const named = (version: string) =>
+    lock(
+      [pkg(`${long}@${version}`)],
+      [[root, long, `prod * ${pkg(`${long}@${version}`)}`]],
+    )
+  const longName = propsOf(named('1.0.0'), named('2.0.0'))
+  for (const [columns, pane, name] of [
+    [99, 0, 28],
+    [100, 44, 16],
+    [120, 50, 30],
+    [200, 64, 34],
+  ] as const) {
+    t.test(`${columns} columns`, async t => {
+      const { lines } = mount(t, {}, { columns, rows: 24 })
+      await setTimeout(60)
+      const frame = lines()
+      fits(t, frame, columns, 24)
+      t.match(frame.at(-1), pane ? /^ ↑↓ move {3}⏎ read / : /⏎ open /)
+      if (pane) {
+        t.equal(
+          Array.from(String(frame[3]))
+            .slice(columns - pane - 1)
+            .join('')
+            .trimEnd(),
+          '│ ▲ ansi-regex  5.0.1 → 6.3.0',
+          `${pane} columns`,
+        )
+      }
+      // the name takes up to 36 columns beside it, 30 without, and
+      // gives way to where
+      const { lines: wide } = mount(t, longName, {
+        columns,
+        rows: 24,
+      })
+      await setTimeout(60)
+      t.match(cursorRows(wide()), [
+        new RegExp(`^> ▲ p{${name}}… 1\\.0\\.0 → 2\\.0\\.0 `),
+      ])
+    })
+  }
+
+  t.test('a long detail says how to read the rest', async t => {
+    const { lines, press } = mount(t, {}, { columns: 120, rows: 12 })
+    await setTimeout(60)
+    t.equal(right(lines()[10]), '  … ⏎ reads the rest')
+    t.not(
+      right((await press('\r'))[10]),
+      '  … ⏎ reads the rest',
+      'not with the keys',
+    )
+    const family = mount(t, pair('vltpkg-7b624ae1d'), {
+      columns: 120,
+      rows: 12,
+    })
+    await setTimeout(60)
+    const frame = await family.press('jjjjjjj')
+    t.match(right(frame[3]), /^- 25 dev-only packages/)
+    t.equal(right(frame[10]), '  … ⏎ unfolds them in the list')
+    t.equal(
+      right((await family.press('\r'))[10]),
+      '  … ⏎ folds them in the list',
+      'once they are listed',
+    )
+  })
+})
+
+t.test('the detail has the keys', async t => {
+  // 10 lines of it on the screen
+  const { press, raw, lines } = mount(
+    t,
+    { color: true },
+    { columns: 120, rows: 14 },
+  )
+  await setTimeout(60)
+  const border = () => styleAt(raw(), '│', '9 MAJOR')
+  t.strictSame(border(), [GRAY], 'gray beside the list')
+  t.strictSame(styleAt(raw(), 'WHY IT IS HERE'), [BOLD, GRAY])
+  t.strictSame(
+    styleAt(raw(), '▲ ansi-regex  5'),
+    [YELLOW],
+    'its glyph',
+  )
+  let frame = await press('\r')
+  t.strictSame(border(), [BLUE], 'blue while the detail has the keys')
+  t.match(
+    frame.at(-1),
+    /^ ↑↓ scroll {3}esc back {3}n\/p next \/ previous {3}q quit +1\/23 ?$/,
+  )
+  t.match(cursorRows(lines()), [], 'the cursor still a bar')
+  t.equal(right(frame[3]), '▲ ansi-regex  5.0.1 → 6.3.0')
+  frame = await press('j')
+  t.equal(right(frame[3]), 'major update · transitive', 'scrolls')
+  frame = await press('G')
+  t.match(
+    right(frame.at(-2)),
+    /^ {4}\S+==$/,
+    'to its end, its integrity in full',
+  )
+  frame = await press('g')
+  t.equal(right(frame[3]), '▲ ansi-regex  5.0.1 → 6.3.0')
+
+  frame = await press('jn')
+  t.equal(
+    right(frame[3]),
+    '▲ ansi-styles  4.3.0 → 6.2.3',
+    'n: the next row',
+  )
+  t.match(frame.at(-1), / 2\/23 ?$/)
+  frame = await press('p')
+  t.equal(right(frame[3]), '▲ ansi-regex  5.0.1 → 6.3.0', 'p')
+  frame = await press('\u{1b}')
+  t.strictSame(border(), [GRAY], 'Esc gives the keys back')
+  t.match(frame.at(-1), /^ ↑↓ move {3}⏎ read /)
+  await press('\u{1b}[C')
+  t.strictSame(border(), [BLUE], '→')
+  await press('\u{1b}[D')
+  t.strictSame(border(), [GRAY], '←')
+})
+
+t.test('below 100 columns the detail takes the screen', async t => {
+  const { press, resize, raw } = mount(t)
+  await setTimeout(60)
+  let frame = await press('j\r')
+  t.strictSame(frame.slice(3, 5), [
+    ' ▲ ansi-styles  4.3.0 → 6.2.3',
+    ' major update · transitive',
+  ])
+  t.equal(cursorRows(frame).length, 0, 'no list')
+  t.equal(frame.length, 24)
+  t.match(frame[0], /^ LOCKFILE DIFF/, 'under the header')
+  t.match(frame.at(-1), / 2\/23$/)
+  t.notOk(raw().includes('\u{1b}'), 'no colour')
+
+  // crossing 100 columns: beside the list, and back
+  frame = await resize(120, 36)
+  fits(t, frame, 120, 36)
+  t.match(cursorRows(frame), [/^> ▲ ansi-styles /])
+  t.equal(right(frame[3]), '▲ ansi-styles  4.3.0 → 6.2.3')
+  t.match(frame.at(-1), /^ ↑↓ scroll /, 'the keys stay with it')
+  frame = await resize(80, 24)
+  t.equal(frame[3], ' ▲ ansi-styles  4.3.0 → 6.2.3')
+  frame = await resize(60, 24)
+  t.match(
+    frame.at(-1),
+    /^ ↑↓ scroll {3}esc back {3}q quit +2\/23$/,
+    'n/p drops first',
+  )
+  t.ok(frame.every(l => Array.from(l).length <= 60))
+  frame = await press('\u{1b}')
+  t.match(cursorRows(frame), [/^> ▲ ansi-styles /], 'back on its row')
+  t.match(frame.at(-1), /⏎ open/)
 })
 
 t.test('two cells never touch', async t => {
   for (const [columns, tags] of [
     [60, ['', '', '']],
     [80, ['direct', 'direct', 'direct']],
-    [120, ['direct', 'direct', 'direct · dev']],
+    [99, ['direct', 'direct', 'direct · dev']],
   ] as const) {
     const { lines } = mount(t, filled, { columns, rows: 16 })
     await setTimeout(60)
@@ -922,6 +1092,8 @@ t.test('wide characters take two columns', async t => {
         : 1),
       0,
     )
+  /** the list's part of a line, before the `│` of the detail */
+  const left = (line = '') => String(line.split('│')[0]).trimEnd()
   for (const columns of [60, 80, 120]) {
     const { lines } = mount(t, more, { columns, rows: 24 })
     await setTimeout(60)
@@ -940,16 +1112,21 @@ t.test('wide characters take two columns', async t => {
     // where keeps its 18 columns, a wide character that did not fit
     // leaves a space
     t.match(
-      frame[4],
+      left(frame[4]),
       /^> ▲ ansi-regex +5\.0\.1 → 6\.3\.0 +www\/文档文档文档… ?$/,
     )
   }
-  const { lines } = mount(t, more, { columns: 120, rows: 36 })
+  const { lines } = mount(t, more, { columns: 200, rows: 36 })
   await setTimeout(60)
   t.match(
-    lines().find(l => l.includes('+ yaml ')),
+    left(lines().find(l => l.includes('+ yaml '))),
     /www\/文档文档文档… next to 2\.8\.3$/,
     'whole tags after it',
+  )
+  t.match(
+    lines()[3],
+    /│ ▲ ansi-regex {2}5\.0\.1 → 6\.3\.0 *$/,
+    'the detail beside it',
   )
   t.match(lines()[0], /^ LOCKFILE DIFF {2}\.\/before-分支-e\u{301}-/u)
 })
@@ -1018,7 +1195,12 @@ t.test('speed', async t => {
   ]
   for (const [name, more] of cases) {
     t.test(name, async t => {
-      const { press, lines, timed } = mount(t, { ...more, all: true })
+      // the detail of each row beside the list
+      const { press, lines, timed } = mount(
+        t,
+        { ...more, all: true },
+        { columns: 120, rows: 36 },
+      )
       await setTimeout(200)
       t.match(lines().at(-1), / 1\/\d+$/)
       t.match(

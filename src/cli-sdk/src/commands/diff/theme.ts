@@ -64,6 +64,29 @@ export const CURSOR = {
   marker: '>',
 } as const
 
+/**
+ * The line between the list and the detail beside it: blue while the
+ * detail has the keys.
+ */
+export const PANE = {
+  char: '│',
+  colour: 'gray',
+  keys: 'blue',
+} as const satisfies { char: string; colour: Colour; keys: Colour }
+
+/** the heading of a block of the detail, bold */
+export const HEADING: Colour = 'gray'
+
+/** a route down from a workspace: its branch and the mark between hops */
+export const ROUTE = {
+  branch: '└─',
+  join: '›',
+  colour: 'gray',
+} as const satisfies { branch: string; join: string; colour: Colour }
+
+/** what the lockfile should hold and does not: no integrity */
+export const MISSING: Colour = 'red'
+
 /** the header's counts of packages */
 export const COUNT_COLOURS = {
   added: 'green',

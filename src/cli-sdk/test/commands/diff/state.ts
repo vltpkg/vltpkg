@@ -13,6 +13,7 @@ import type {
 } from '../../../src/commands/diff/sections.ts'
 import {
   actionsOf,
+  firstRowOf,
   listingOf,
   reduce,
   searchRows,
@@ -84,7 +85,9 @@ const inputOf = (
   rows,
   packageOf,
   names,
-  packageLines: entry => (entry === 0 ? 10 : 2),
+  // the first row's detail has 10 lines, any other 2
+  detailLines: entry =>
+    entry.key === showcase.sections[0]?.rows[0]?.key ? 10 : 2,
   height: 3,
   ...more,
 })
@@ -193,6 +196,8 @@ t.test('startOf', async t => {
     open: new Set(),
     openMembers: new Set(),
     hidden: false,
+    keys: 'list',
+    scroll: 0,
   })
   t.strictSame(
     startOf(showcase, true).open,
@@ -372,8 +377,8 @@ t.test('Enter on the list', async t => {
       8 + 25,
       'Tab past its members',
     )
-    // a member is a package: Enter opens it
-    t.equal(shown(press('j\r', open, {}, vi))?.name, 'package')
+    // a member is a package: its detail takes the keys
+    t.equal(press('j\r', open, {}, vi).keys, 'detail')
     const closed = press('\r', open, {}, vi)
     t.equal(closed.openMembers.size, 0)
     t.equal(closed.cursor, family.cursor)
@@ -386,35 +391,35 @@ t.test('Enter on the list', async t => {
     t.equal(at(press('j', state, {}, vi), drift).entry?.kind, 'row')
   })
 
-  t.test('a package row opens its Package screen', async t => {
-    const pkg = press('\r')
+  t.test('a row gives its detail the keys', async t => {
+    const detail = press('\r')
     const entry = at(initial).entry
-    const index =
-      entry?.kind === 'row' ? packageOf(entry.row) : undefined
-    t.strictSame(shown(pkg), {
-      name: 'package',
-      entry: index,
-      top: 0,
+    t.strictSame(detail, {
+      ...initial,
+      cursor: entry?.key,
+      keys: 'detail',
+      scroll: 0,
     })
-    t.equal(pkg.cursor, entry?.key)
     t.strictSame(
-      named({ leftArrow: true }, pkg).stack,
-      [{ name: 'list' }],
-      '← goes back',
+      named({ rightArrow: true }),
+      detail,
+      '→ gives them too',
     )
-  })
-
-  t.test('a row that opens nothing', async t => {
+    t.strictSame(named({ leftArrow: true }, detail), {
+      ...detail,
+      keys: 'list',
+    })
     const vi = inputOf(check)
-    const start = startOf(check)
-    t.strictSame(press('\r', start, {}, vi), start, 'a check row')
+    t.equal(
+      press('\r', startOf(check), {}, vi).keys,
+      'detail',
+      'a check row',
+    )
     t.strictSame(
       press('\r', startOf(empty), {}, inputOf(empty)),
       startOf(empty),
       'no entry',
     )
-    const none = inputOf(showcase, { packageOf: () => undefined })
-    t.strictSame(press('\r', initial, {}, none), initial)
   })
 })
 
@@ -495,8 +500,6 @@ t.test('search', async t => {
   })
   t.strictSame(named({ tab: true }, hits), hits, 'Tab does nothing')
 
-  const pkg = named({ return: true }, hits)
-  t.strictSame(shown(pkg), { name: 'package', entry: 3, top: 0 })
   // in the box → and ← do nothing
   const react = press('/react')
   t.strictSame(named({ rightArrow: true }, react), react, '→')
@@ -504,7 +507,6 @@ t.test('search', async t => {
   const none = press('/zz')
   t.strictSame(named({ return: true }, none), none, 'no hits')
 
-  t.strictSame(shown(named({ escape: true }, pkg)), shown(hits))
   const list = press('jj/x')
   const back = named({ escape: true }, list)
   t.strictSame(back.stack, [{ name: 'list' }])
@@ -512,35 +514,138 @@ t.test('search', async t => {
   t.strictSame(named({ escape: true }), initial)
 })
 
-t.test('package', async t => {
-  const pkg = press('/react\r')
-  const top = (state: State) => {
-    const s = shown(state)
-    return s?.name === 'package' ? s.top : -1
-  }
-  t.equal(top(pkg), 0)
-  t.equal(top(press('j', pkg)), 1)
-  t.equal(top(press('jk', pkg)), 0)
-  t.equal(top(press('k', pkg)), 0)
-  const down = named({ pageDown: true }, pkg)
-  t.equal(top(down), 3)
-  t.equal(top(named({ pageDown: true }, down)), 6)
-  t.equal(top(press('G', pkg)), 7, '10 lines, 3 on the screen')
-  t.equal(top(named({ pageUp: true }, press('G', pkg))), 4)
-  t.equal(top(named({ end: true }, pkg)), 7)
-  t.equal(top(named({ home: true }, down)), 0)
-  t.equal(top(press('g', down)), 0)
+t.test('search: Enter reads the first row of a package', async t => {
+  const [major, , removed] = showcase.sections
+  const rows = major?.rows ?? []
+  const row = (i: number) => rows[i]?.key
+  /** the package entry 0 is what these rows are about */
+  const about =
+    (...keys: (string | undefined)[]) =>
+    (r: ViewerRow) =>
+      keys.includes(r.key) ? 0 : undefined
+  const enter = (vi: ViewerInput, state = initial) =>
+    named({ return: true }, press('/react', state, {}, vi), vi)
+
+  const first = enter(inputOf(showcase, { packageOf: about(row(1)) }))
+  t.strictSame(first, {
+    ...initial,
+    cursor: row(1),
+    keys: 'detail',
+    scroll: 0,
+  })
+  t.equal(at(first).at, 1)
   t.equal(
-    top(press('G', press('/b\r'))),
+    enter(
+      inputOf(showcase, {
+        packageOf: about(removed?.rows[0]?.key, row(2)),
+      }),
+    ).cursor,
+    row(2),
+    'the first in the order of the list',
+  )
+
+  // past the first 6 rows: its section opens
+  const past = enter(inputOf(showcase, { packageOf: about(row(7)) }))
+  t.strictSame(past.open, new Set(['major']))
+  t.equal(at(past).entry?.key, row(7))
+  t.equal(
+    enter(
+      inputOf(showcase, { packageOf: about(row(7)) }),
+      startOf(showcase, true),
+    ).open.size,
+    showcase.sections.length,
+    'an open section stays open',
+  )
+
+  // a member: its family lists it
+  const [, , family] = families.sections
+  const fam = family?.rows.find(r => r.kind === 'family')
+  const member = fam && 'members' in fam ? fam.members[3] : undefined
+  const listed = enter(
+    inputOf(families, { packageOf: about(member?.key) }),
+    startOf(families),
+  )
+  t.strictSame(listed.openMembers, new Set([fam?.key]))
+  t.equal(at(listed, families).entry?.key, member?.key)
+
+  // a member of a hidden class: the hidden rows are listed
+  const hidden = showcase.sections.find(s => s.key === 'hidden')
+  const cls = hidden?.rows.find(r => 'members' in r)
+  const one = cls && 'members' in cls ? cls.members[0] : undefined
+  const shownHidden = enter(
+    inputOf(showcase, { packageOf: about(one?.key) }),
+  )
+  t.equal(shownHidden.hidden, true)
+  t.equal(at(shownHidden).entry?.key, one?.key)
+
+  // a package no row is about: the list, where it was
+  const nowhere = inputOf(showcase, { packageOf: () => undefined })
+  const typed = press('/react', press('j'), {}, nowhere)
+  t.strictSame(named({ return: true }, typed, nowhere), press('j'))
+  // no package at all: nothing
+  const none = press('/zz', initial, {}, nowhere)
+  t.strictSame(named({ return: true }, none, nowhere), none)
+  t.equal(
+    firstRowOf(showcase, () => undefined, 0),
+    undefined,
+  )
+})
+
+t.test('the detail has the keys', async t => {
+  const detail = press('\r')
+  t.equal(detail.keys, 'detail')
+  // 10 lines, 3 on the screen
+  t.equal(press('j', detail).scroll, 1)
+  t.equal(press('jk', detail).scroll, 0)
+  t.equal(press('k', detail).scroll, 0)
+  const down = named({ pageDown: true }, detail)
+  t.equal(down.scroll, 3)
+  t.equal(named({ pageDown: true }, down).scroll, 6)
+  t.equal(press('G', detail).scroll, 7)
+  t.equal(named({ pageUp: true }, press('G', detail)).scroll, 4)
+  t.equal(named({ end: true }, detail).scroll, 7)
+  t.equal(named({ home: true }, down).scroll, 0)
+  t.equal(press('g', down).scroll, 0)
+  t.equal(at(press('jjj', detail)).at, 0, 'the cursor stays')
+  t.equal(
+    press('G', press('n', detail)).scroll,
     0,
     'shorter than the screen',
   )
-  t.strictSame(named({ return: true }, pkg), pkg)
-  t.strictSame(named({ tab: true }, pkg), pkg)
 
-  const again = press('/', pkg)
-  t.equal(again.stack.length, 4)
-  t.strictSame(shown(again), { name: 'search', query: '', cursor: 0 })
+  // n and p: the next and previous rows, `▾ N more` skipped
+  t.equal(at(press('n', detail)).at, 1)
+  t.equal(press('jn', detail).scroll, 0, 'from its first line')
+  t.equal(press('nnnnn', detail).keys, 'detail')
+  t.equal(on(press('nnnnnn', detail)), 'color-convert')
+  t.equal(on(press('nnnnnnp', detail)), 'strip-ansi')
+  t.strictSame(press('p', detail), detail, 'no row before the first')
+  const end = press('\r', press('G'))
+  t.strictSame(press('n', end), end, 'no row after the last')
+
+  // other keys do nothing; Esc and ← give the keys back
+  for (const key of ['\r', '\t', '/', 'x', 'd']) {
+    t.strictSame(press(key, detail), detail, JSON.stringify(key))
+  }
+  t.strictSame(named({ rightArrow: true }, detail), detail, '→')
+  const back = named({ escape: true }, press('jj', detail))
+  t.strictSame(back, { ...detail, keys: 'list' })
+  t.strictSame(named({ leftArrow: true }, detail), back)
+
+  // a resize that leaves it past its last line: from where it is drawn
+  const tall = inputOf(showcase, { height: 8 })
+  const past = press('G', detail)
+  t.equal(past.scroll, 7)
+  t.equal(
+    press('k', past, {}, tall).scroll,
+    1,
+    'its last line, less one',
+  )
+  t.equal(press('j', past, {}, tall).scroll, 2)
+
+  // no entry: nothing to scroll
+  const none: State = { ...startOf(empty), keys: 'detail' }
+  t.strictSame(press('jG', none, {}, inputOf(empty)), none)
 })
 
 t.test('exit', async t => {
@@ -548,9 +653,14 @@ t.test('exit', async t => {
   const ctrlC = { ctrl: true }
   t.equal(press('c', initial, ctrlC).exit, 130)
   t.equal(press('c', press('/ab'), ctrlC).exit, 130, 'in the box too')
-  t.equal(press('\x03', press('/react\r')).exit, 130)
+  t.equal(press('\x03', press('\r')).exit, 130, 'in the detail')
   t.equal(press('\x03', press('/react')).exit, 130)
-  t.equal(press('q', press('/react\r')).exit, 0)
+  t.equal(press('q', press('\r')).exit, 0, 'in the detail')
+  t.equal(
+    press('q', press('/react')).exit,
+    undefined,
+    'text in the box',
+  )
 
   const quit = press('jjq')
   t.equal(at(quit).at, 2)

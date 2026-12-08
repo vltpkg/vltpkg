@@ -7,11 +7,9 @@ import type {
   ViewerRows,
 } from './sections.ts'
 
-/** A screen of the viewer; `entry` indexes the names Search ranks. */
+/** A screen of the viewer. */
 export type Screen =
-  | { name: 'list' }
-  | { name: 'search'; query: string; cursor: number }
-  | { name: 'package'; entry: number; top: number }
+  { name: 'list' } | { name: 'search'; query: string; cursor: number }
 
 export type State = {
   /** the List first, the shown screen last; Esc pops one */
@@ -27,6 +25,10 @@ export type State = {
   openMembers: ReadonlySet<string>
   /** `HIDDEN BY DEFAULT` is listed */
   hidden: boolean
+  /** who has the keys: the List, or the detail of its cursor's entry */
+  keys: 'list' | 'detail'
+  /** the first line of the detail on the screen, while it has the keys */
+  scroll: number
   /** set when the viewer closes, to this exit code */
   exit?: 0 | 130
 }
@@ -57,13 +59,13 @@ type KeyName = Extract<Action, { type: 'key' }>['key']
 export type ViewerInput = {
   /** the rows of the diff, built once */
   rows: ViewerRows
-  /** the package entry a row is about, which its Package screen shows */
+  /** the package entry a row is about */
   packageOf: (row: ViewerRow) => number | undefined
-  /** the name of each package entry */
+  /** the name of each package entry, which Search ranks */
   names: readonly string[]
-  /** how many lines the Package screen of an entry has */
-  packageLines: (entry: number) => number
-  /** how many lines of the screen's list fit on the screen */
+  /** how many lines the detail of an entry has, with the keys */
+  detailLines: (entry: Entry) => number
+  /** how many lines of the list, or of the detail, fit on the screen */
   height: number
 }
 
@@ -98,6 +100,8 @@ export const startOf = (rows: ViewerRows, all = false): State => ({
   open: new Set(all ? rows.sections.map(s => s.key) : []),
   openMembers: new Set(),
   hidden: rows.sections.every(s => s.key === 'hidden'),
+  keys: 'list',
+  scroll: 0,
 })
 
 const keyAction = (key: KeyName): Action => ({ type: 'key', key })
@@ -303,7 +307,7 @@ const toggled = <T>(set: ReadonlySet<T>, value: T) => {
 const enter = (
   state: State,
   listing: Listing,
-  { rows, packageOf }: ViewerInput,
+  { rows }: ViewerInput,
 ): State => {
   const entry = listing.stops[listing.at]?.entry
   if (!entry) return state
@@ -336,17 +340,62 @@ const enter = (
       openMembers: toggled(state.openMembers, row.key),
     }
   }
-  const pkg = packageOf(row)
-  return pkg === undefined ? state : (
-      {
-        ...state,
-        cursor: entry.key,
-        stack: [
-          ...state.stack,
-          { name: 'package', entry: pkg, top: 0 },
-        ],
+  return { ...state, cursor: entry.key, keys: 'detail', scroll: 0 }
+}
+
+/**
+ * The first row of the List about a package entry, family members and
+ * hidden classes included, and what lists it: its section past the
+ * first rows, its family or class, the hidden rows.
+ */
+export const firstRowOf = (
+  rows: ViewerRows,
+  packageOf: (row: ViewerRow) => number | undefined,
+  entry: number,
+) => {
+  for (const section of rows.sections) {
+    for (const [i, row] of section.rows.entries()) {
+      const members = 'members' in row ? row.members : []
+      const found = [row, ...members].find(
+        r => packageOf(r) === entry,
+      )
+      if (!found) continue
+      return {
+        row: found,
+        section: section.key,
+        /** past the rows a closed section lists */
+        past: i >= CAP && section.rows.length > CAP + 1,
+        /** listed under this family or class */
+        of: found === row ? undefined : row,
       }
+    }
+  }
+  return undefined
+}
+
+/** A key while the detail has the keys. */
+const detailKey = (
+  state: State,
+  name: string,
+  { stops, at }: Listing,
+  { detailLines, height }: ViewerInput,
+): State => {
+  if (name === 'escape') return { ...state, keys: 'list', scroll: 0 }
+  if (name === 'n' || name === 'p') {
+    // the next, or the previous, row of the List
+    const rows = stops.filter(
+      (s, i) =>
+        s.entry.kind === 'row' && (name === 'n' ? i > at : i < at),
     )
+    const to = name === 'n' ? rows[0] : rows.at(-1)
+    return to ? { ...state, cursor: to.entry.key, scroll: 0 } : state
+  }
+  const here = stops[at]
+  if (!here || !moves.has(name)) return state
+  const last = Math.max(0, detailLines(here.entry) - height)
+  // from where it is drawn: a resize can leave it past the last line
+  const from = Math.min(state.scroll, last)
+  return { ...state, scroll: step(name, from, last, height) }
 }
 
 /** The state after one action. Pure, never throws. */
@@ -356,7 +405,7 @@ export const reduce = (
   input: ViewerInput,
 ): State => {
   if (state.exit !== undefined) return state
-  const { names, packageLines, height } = input
+  const { names, height } = input
   const { stack } = state
   const screen = stack[stack.length - 1]
   const show = (shown: Screen): State => ({
@@ -391,19 +440,30 @@ export const reduce = (
   }
 
   if (name === 'q') return { ...state, exit: 0 }
-  if (name === '/')
-    return push({ name: 'search', query: '', cursor: 0 })
-  if (name === 'escape') {
-    return stack.length > 1 ?
-        { ...state, stack: stack.slice(0, -1) }
-      : state
-  }
   if (screen?.name === 'search') {
+    if (name === 'escape')
+      return { ...state, stack: stack.slice(0, -1) }
     if (name === 'enter') {
+      // the List, on the package's first row, its detail with the keys
       const entry = searchRows(names, screen.query)[screen.cursor]
-      return entry === undefined ? state : (
-          push({ name: 'package', entry, top: 0 })
-        )
+      if (entry === undefined) return state
+      const found = firstRowOf(input.rows, input.packageOf, entry)
+      // a package no row is about: the List, where it was
+      if (!found) return { ...state, stack: stack.slice(0, -1) }
+      const { row, section, past, of } = found
+      return {
+        ...state,
+        stack: stack.slice(0, -1),
+        cursor: row.key,
+        open: past ? new Set([...state.open, section]) : state.open,
+        openMembers:
+          of ?
+            new Set([...state.openMembers, of.key])
+          : state.openMembers,
+        hidden: state.hidden || section === 'hidden',
+        keys: 'detail',
+        scroll: 0,
+      }
     }
     if (!moves.has(name)) return state
     const last = searchRows(names, screen.query).length - 1
@@ -412,16 +472,13 @@ export const reduce = (
       cursor: step(name, screen.cursor, last, height),
     })
   }
-  if (screen?.name === 'package') {
-    if (!moves.has(name)) return state
-    const last = packageLines(screen.entry) - height
-    return show({
-      ...screen,
-      top: step(name, screen.top, last, height),
-    })
-  }
 
   const listing = listingOf(input.rows, state)
+  if (state.keys === 'detail') {
+    return detailKey(state, name, listing, input)
+  }
+  if (name === '/')
+    return push({ name: 'search', query: '', cursor: 0 })
   const { stops, at } = listing
   if (name === 'enter') return enter(state, listing, input)
   const here = stops[at]

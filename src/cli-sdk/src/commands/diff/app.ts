@@ -7,7 +7,7 @@ import { Box, Text, useApp, useInput, useWindowSize } from 'ink'
 import { styleText } from 'node:util'
 import { createElement as $, useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
-import { escapeUntrusted } from './escape.ts'
+import { detailOf, linesOf } from './detail.ts'
 import type { DirectRow, NonEmpty, TransitiveRow } from './rows.ts'
 import { viewerRows } from './sections.ts'
 import type {
@@ -17,6 +17,8 @@ import type {
   ViewerRows,
   WorkspaceDependency,
 } from './sections.ts'
+import { cut, fit, lengthOf, safe, seg, widthOf } from './segs.ts'
+import type { Seg } from './segs.ts'
 import {
   actionsOf,
   listingOf,
@@ -26,13 +28,11 @@ import {
 } from './state.ts'
 import type { Line, State, Stop, ViewerInput } from './state.ts'
 import { nameText, pkgText } from './text-direct.ts'
-import { inFullSection } from './text-full.ts'
 import { familyName, nextText } from './text-transitive.ts'
 import {
   filterText,
   pathText,
   plural,
-  renderText,
   short,
   sideText,
 } from './text.ts'
@@ -46,6 +46,7 @@ import {
   hiddenText,
   MORE,
   MUTED,
+  PANE,
   RULE,
   SECTION_COLOURS,
 } from './theme.ts'
@@ -63,12 +64,6 @@ export type AppProps = {
   /** every section open from the start, as `--all` */
   all: boolean
 }
-
-/**
- * A string from a lockfile, a ref, a path or an option, printed as
- * plain data: every string cell of the viewer goes through it.
- */
-const safe = (text: string) => escapeUntrusted(text)
 
 /** what a row of the list says, its strings printed as plain data */
 export type Cells =
@@ -272,8 +267,8 @@ export const cellsOf = (diff: LockfileDiff) => {
 }
 
 /**
- * The package entry a row is about, which its Package screen shows:
- * none for a row of `CHECK FIRST`, a family or a class.
+ * The package entry a row is about, which Search finds it by: none for
+ * a row of `CHECK FIRST`, a family or a class.
  */
 export const packageOf = (diff: LockfileDiff) => {
   const indexes = new Map(
@@ -303,84 +298,6 @@ type Style =
   | 'bold'
   | 'dim'
 
-/** a run of text in one style */
-type Seg = {
-  text: string
-  colour?: Colour
-  bold?: boolean
-  dim?: boolean
-  /** a glyph keeps its colour on the cursor's bar */
-  glyph?: boolean
-}
-
-const seg = (text: string, more: Omit<Seg, 'text'> = {}): Seg => ({
-  text,
-  ...more,
-})
-
-/** characters a terminal draws in no column of their own */
-const zero = /[\p{Mn}\p{Me}\p{Cf}\p{Default_Ignorable_Code_Point}]/u
-
-/** a regional indicator: two of them are a flag, in two columns */
-const regional = /[\u{1f1e6}-\u{1f1ff}]/u
-
-/** characters a terminal draws in two columns: wide or fullwidth, emoji */
-const wide =
-  /[\p{Emoji_Presentation}\u{1100}-\u{115f}\u{2329}\u{232a}\u{2630}-\u{2637}\u{268a}-\u{268f}\u{2e80}-\u{303e}\u{3041}-\u{3247}\u{3250}-\u{a4c6}\u{a960}-\u{a97c}\u{ac00}-\u{d7a3}\u{f900}-\u{faff}\u{fe10}-\u{fe19}\u{fe30}-\u{fe6b}\u{ff01}-\u{ff60}\u{ffe0}-\u{ffe6}\u{16fe0}-\u{1b2fb}\u{1d300}-\u{1d376}\u{1f200}-\u{1f265}\u{20000}-\u{3fffd}]/u
-
-/** the columns a character takes on a terminal */
-const columnsOf = (char: string) =>
-  zero.test(char) ? 0
-  : wide.test(char) && !regional.test(char) ? 2
-  : 1
-
-/** the columns a text takes on a terminal */
-const lengthOf = (text: string) =>
-  Array.from(text).reduce((n, char) => n + columnsOf(char), 0)
-
-const widthOf = (segs: Seg[]) =>
-  segs.reduce((n, s) => n + lengthOf(s.text), 0)
-
-/** `text` in `width` columns: cut to end in `…`, or padded */
-const cut = (text: string, width: number) => {
-  const length = lengthOf(text)
-  if (length <= width) return text + ' '.repeat(width - length)
-  let kept = ''
-  let left = width - 1
-  for (const char of text) {
-    const n = columnsOf(char)
-    if (n > left) break
-    kept += char
-    left -= n
-  }
-  // a wide character that did not fit leaves a column
-  return `${kept}…${' '.repeat(left)}`
-}
-
-/**
- * A cell of a row in `width` columns, its last one blank so that two
- * cells never touch: a text that does not fit ends in `…`.
- */
-const cell = (text: string, width: number) =>
-  `${cut(text, width - 1)} `
-
-/** a line in exactly `width` columns: cut to end in `…`, or padded */
-const fit = (segs: Seg[], width: number): Seg[] => {
-  const out: Seg[] = []
-  let left = Math.max(0, width)
-  for (const s of segs) {
-    const n = lengthOf(s.text)
-    if (n > left) {
-      // the run it cuts ends in `…`
-      if (left) out.push({ ...s, text: cut(s.text, left) })
-      return out
-    }
-    out.push(s)
-    left -= n
-  }
-  return [...out, seg(' '.repeat(left))]
-}
-
 /** a line as the terminal prints it, on the cursor's bar or not */
 const paint = (segs: Seg[], color: boolean, bar = false) =>
   segs
@@ -402,6 +319,13 @@ const paint = (segs: Seg[], color: boolean, bar = false) =>
     })
     .join('')
 
+/**
+ * A cell of a row in `width` columns, its last one blank so that two
+ * cells never touch: a text that does not fit ends in `…`.
+ */
+const cell = (text: string, width: number) =>
+  `${cut(text, width - 1)} `
+
 /** a line of text that never wraps; an empty one still takes its line */
 const line = (key: string, text: string) =>
   $(Text, { key, wrap: 'truncate-end' }, text || ' ')
@@ -418,12 +342,13 @@ type Widths = { name: number; versions: number; tags: number }
 /**
  * The widths of the cells of the rows listed: versions 2 columns wider
  * than the longest, at most 20; the name 2 wider than the longest, at
- * most 30, giving way to where; the tags take the rest.
+ * most `most`, giving way to where; the tags take the rest.
  */
 const widthsOf = (
   stops: Stop[],
   cellsOf: (row: ViewerRow) => Cells,
   width: number,
+  most: number,
 ): Widths => {
   let names = 0
   let versions = 0
@@ -436,7 +361,7 @@ const widthsOf = (
   }
   versions = Math.min(20, versions + 2)
   const name = Math.min(
-    30,
+    most,
     names + 2,
     Math.max(8, width - 4 - versions - WHERE),
   )
@@ -493,9 +418,10 @@ type Hint = {
   drop: number
 }
 
-const LIST_HINTS: Hint[] = [
+/** the list's keys: `⏎` reads the detail beside it, or opens it */
+const listHints = (pane: boolean): Hint[] => [
   { key: '↑↓', word: 'move', drop: 2 },
-  { key: '⏎', word: 'open', drop: 0 },
+  { key: '⏎', word: pane ? 'read' : 'open', drop: 0 },
   { key: '/', word: 'find', drop: 1 },
   { key: 'q', word: 'quit', drop: 0 },
 ]
@@ -506,9 +432,10 @@ const SEARCH_HINTS: Hint[] = [
   { key: 'esc', word: 'back', drop: 0 },
 ]
 
-const PACKAGE_HINTS: Hint[] = [
+const DETAIL_HINTS: Hint[] = [
   { key: '↑↓', word: 'scroll', drop: 0 },
   { key: 'esc', word: 'back', drop: 0 },
+  { key: 'n/p', word: 'next / previous', drop: 1 },
   { key: 'q', word: 'quit', drop: 0 },
 ]
 
@@ -525,7 +452,7 @@ const once = <K, V>(make: (key: K) => V) => {
   }
 }
 
-const modelOf = ({ diff, base, head, color, all }: AppProps) => {
+const modelOf = ({ diff, base, head }: AppProps) => {
   const rows = viewerRows(diff)
   const cells = once(cellsOf(diff))
   const totals = diff.filter?.totals ?? diff.totals
@@ -538,25 +465,11 @@ const modelOf = ({ diff, base, head, color, all }: AppProps) => {
     header: diff.filter ? 4 : 3,
     names: diff.packages.map(p => p.name),
     packageOf: packageOf(diff),
-    /** the `In full` lines of a package entry */
-    inFull: once((entry: number) =>
-      renderText(
-        {
-          header: [],
-          sections: [
-            inFullSection(
-              diff,
-              diff.packages.slice(entry, entry + 1),
-              { base, head },
-              { all },
-            ),
-          ],
-        },
-        { color },
-      )
-        .split('\n')
-        .slice(1),
+    /** a package entry's name, for the search */
+    labels: diff.packages.map(p =>
+      safe(pkgText({ kind: p.kind, name: p.name, version: '' })),
     ),
+    detail: detailOf({ diff, base, head, rows, cells }),
   }
 }
 
@@ -786,10 +699,57 @@ const emptyText = ({ workspaces }: LockfileDiff) =>
 const windowTop = (at: number, length: number, height: number) =>
   Math.max(0, Math.min(at - Math.floor(height / 2), length - height))
 
+/** the detail is beside the list from this many columns */
+const PANE_FROM = 100
+
+/** the width of the detail beside the list: 42% of it, 44 to 64 columns */
+const paneOf = (columns: number) =>
+  columns < PANE_FROM ? 0 : (
+    Math.max(44, Math.min(64, Math.floor(columns * 0.42)))
+  )
+
+/**
+ * The detail of the cursor's entry: `height` lines of `width` columns,
+ * each starting with a blank one. Beside the list, a line in `border`
+ * comes before it.
+ */
+export const Detail = ({
+  lines,
+  width,
+  height,
+  color,
+  border,
+}: {
+  lines: Seg[][]
+  width: number
+  height: number
+  color: boolean
+  border?: Colour
+}): ReactElement =>
+  $(
+    Box,
+    {
+      flexDirection: 'column',
+      width: width + (border ? 1 : 0),
+      flexShrink: 0,
+    },
+    ...Array.from({ length: height }, (_, i) =>
+      line(
+        `detail ${i}`,
+        (border ?
+          paint([seg(PANE.char, { colour: border })], color)
+        : '') +
+          paint(fit([seg(' '), ...(lines[i] ?? [])], width), color),
+      ),
+    ),
+  )
+
 /**
  * The lockfile diff in the terminal's window: a header, the rows in
- * sections by kind of change, and a footer. A search over the package
- * names and the `In full` lines of a package are screens of their own.
+ * sections by kind of change, the detail of the cursor's row beside
+ * them from 100 columns, and a footer. Below 100 columns the detail
+ * takes the screen when it has the keys. A search over the package
+ * names is a screen of its own.
  */
 export const App = (props: AppProps): ReactElement => {
   const [m] = useState(() => modelOf(props))
@@ -797,19 +757,17 @@ export const App = (props: AppProps): ReactElement => {
   const { columns, rows } = useWindowSize()
   const { exit } = useApp()
   const { color } = props
-  const heightOf = (s: State) => {
-    const name = s.stack[s.stack.length - 1]?.name
-    const top =
-      name === 'search' ? 1
-      : name === 'package' ? 0
-      : m.header
-    return Math.max(1, rows - top - 1)
-  }
+  const pane = paneOf(columns)
+  // a blank column before it
+  const detailWidth = (pane || columns) - 1
+  const heightOf = (s: State) =>
+    Math.max(1, rows - (s.stack.length > 1 ? 1 : m.header) - 1)
   const inputOf = (s: State): ViewerInput => ({
     rows: m.rows,
     packageOf: m.packageOf,
     names: m.names,
-    packageLines: entry => m.inFull(entry).length,
+    detailLines: entry =>
+      linesOf(m.detail(entry), detailWidth, true).length,
     height: heightOf(s),
   })
 
@@ -826,13 +784,6 @@ export const App = (props: AppProps): ReactElement => {
   }, [state.exit, exit])
 
   const height = heightOf(state)
-  const shared = { m, columns, color }
-  const mark = (text: string) => {
-    const marked = `>${text.slice(1)}`
-    return color ?
-        styleText('inverse', marked, { validateStream: false })
-      : marked
-  }
   const screen = state.stack[state.stack.length - 1]
   let body: ReactElement[]
   let hints: Hint[]
@@ -844,66 +795,132 @@ export const App = (props: AppProps): ReactElement => {
     body = [
       line('query', `/${safe(screen.query)}`),
       ...hits.slice(top, top + height).map((entry, i) => {
-        const [, text = ''] = m.inFull(entry)
+        const text = `    ${String(m.labels[entry])}`
         return line(
           String(entry),
-          top + i === cursor ? mark(text) : text,
+          top + i !== cursor ? text
+          : color ?
+            styleText('inverse', `>${text.slice(1)}`, {
+              validateStream: false,
+            })
+          : `>${text.slice(1)}`,
         )
       }),
     ]
     hints = SEARCH_HINTS
     position = `${cursor + 1}/${hits.length}`
-  } else if (screen?.name === 'package') {
-    const lines = m.inFull(screen.entry)
-    const top = Math.min(
-      screen.top,
-      Math.max(0, lines.length - height),
-    )
-    body = lines
-      .slice(top, top + height)
-      .map((text, i) => line(String(top + i), text))
-    hints = PACKAGE_HINTS
-    position = `${top + 1}/${lines.length}`
   } else {
     // only the lines in the window are laid out
     const { lines, stops, at } = listingOf(m.rows, state)
-    const top = windowTop(stops[at]?.line ?? 0, lines.length, height)
-    const widths = widthsOf(stops, m.cells, columns)
-    body = [
-      $(Header, { key: 'header', ...shared }),
-      ...(stops.length ?
-        []
-      : [
-          line(
-            'empty',
-            paint(
-              fit(
-                [seg(` ${emptyText(m.diff)}`, { dim: true })],
-                columns,
+    const here = stops[at]
+    const keys = state.keys === 'detail'
+    // made only when it is drawn
+    const detail =
+      here && (pane || keys) ?
+        linesOf(m.detail(here.entry), detailWidth, keys)
+      : []
+    const scroll = Math.min(
+      state.scroll,
+      Math.max(0, detail.length - height),
+    )
+    const header = $(Header, { key: 'header', m, columns, color })
+    if (keys && !pane) {
+      // the detail takes the screen
+      body = [
+        header,
+        $(Detail, {
+          key: 'detail',
+          lines: detail.slice(scroll, scroll + height),
+          width: columns,
+          height,
+          color,
+        }),
+      ]
+    } else {
+      const width = pane ? columns - pane - 1 : columns
+      const top = windowTop(here?.line ?? 0, lines.length, height)
+      const widths = widthsOf(stops, m.cells, width, pane ? 36 : 30)
+      const list = [
+        ...(stops.length ?
+          []
+        : [
+            line(
+              'empty',
+              paint(
+                fit(
+                  [seg(` ${emptyText(m.diff)}`, { dim: true })],
+                  width,
+                ),
+                color,
               ),
-              color,
             ),
-          ),
-        ]),
-      ...lines.slice(top, top + height).map((l: Line, i) =>
-        l.kind === 'heading' ?
-          $(Heading, {
-            key: `heading ${l.section.key}`,
-            section: l.section,
-            columns,
-            color,
-          })
-        : l.kind === 'blank' ? line(`blank ${top + i}`, '')
-        : $(Row, {
-            key: l.entry.key,
-            ...shared,
-            entry: l.entry,
-            cursor: l.stop === at,
-            widths,
-          }),
-      ),
-    ]
-    hints = LIST_HINTS
+          ]),
+        ...lines.slice(top, top + height).map((l: Line, i) =>
+          l.kind === 'heading' ?
+            $(Heading, {
+              key: `heading ${l.section.key}`,
+              section: l.section,
+              columns: width,
+              color,
+            })
+          : l.kind === 'blank' ? line(`blank ${top + i}`, '')
+          : $(Row, {
+              key: l.entry.key,
+              m,
+              columns: width,
+              color,
+              entry: l.entry,
+              cursor: l.stop === at,
+              widths,
+            }),
+        ),
+      ]
+      // beside the list, what does not fit says how to read it
+      const members =
+        here?.entry.kind === 'row' && 'members' in here.entry.row ?
+          here.entry.row.key
+        : undefined
+      const shown =
+        keys ? detail.slice(scroll, scroll + height)
+        : detail.length > height ?
+          [
+            ...detail.slice(0, height - 1),
+            [
+              seg('  '),
+              seg(
+                members === undefined ? '… ⏎ reads the rest'
+                : state.openMembers.has(members) ?
+                  '… ⏎ folds them in the list'
+                : '… ⏎ unfolds them in the list',
+                { dim: true },
+              ),
+            ],
+          ]
+        : detail
+      body =
+        pane ?
+          [
+            header,
+            $(
+              Box,
+              { key: 'body', flexDirection: 'row' },
+              $(
+                Box,
+                { flexDirection: 'column', width, flexShrink: 0 },
+                ...list,
+              ),
+              $(Detail, {
+                lines: shown,
+                width: pane,
+                height,
+                color,
+                border: keys ? PANE.keys : PANE.colour,
+              }),
+            ),
+          ]
+        : [header, ...list]
+    }
+    hints = keys ? DETAIL_HINTS : listHints(!!pane)
     position = positionOf(stops, at)
   }
 

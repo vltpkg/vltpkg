@@ -136,24 +136,48 @@ Also
   re-resolutions that follow a dependent's own update are counted as
   hidden. When nothing else changed, they are listed by class under
   `HIDDEN BY DEFAULT`. `--all` starts with every section open.
+- **Detail**: what the cursor's row is about. From 100 columns it is
+  beside the list and follows the cursor; in a narrower terminal Enter
+  opens it on the whole screen. Its first lines are the package, its
+  versions, the kind of change, whether it is a direct dependency and
+  the row's tags, then a block for each thing there is to say:
+  - `WHY IT IS HERE`: the dependents it moved for, then the shortest
+    ways down from the workspaces to the version, on the base side for
+    a version that left
+  - `REACHES`: the workspaces its row counts: those that reach the
+    version, or for a direct dependency those that added, removed or
+    changed it
+  - `BRINGS`: the packages a direct dependency adds and removes
+  - `ITS DEPENDENCIES`: its own dependencies that changed with it
+  - `ALSO MOVED`: the packages whose peer moved with it, and the
+    re-resolutions that follow it
+  - `ARTIFACT`: for a new version, its registry, its integrity and the
+    url the lockfile stores
+  - `BOOKKEEPING`: its re-keyed versions and peer variants
+
+  A family lists its packages, a hidden class its members, and a
+  `CHECK FIRST` row says its sentence in full with what it counts.
+  Beside the list a long value is cut; when the detail has the keys it
+  is printed whole.
+
 - **Search**: `/` and part of a name lists the packages that match,
   the exact name first, then names that start with it, or the part
-  after its scope. Enter opens one.
-- **Package**: the package `In full`: how each workspace reaches each
-  version on each side, the dependency changes of each move and the
-  artifact of each new version.
+  after its scope. Enter puts the cursor on the package's first row
+  and reads its detail, or goes back to the list when no row is about
+  that package.
 
-| Key               | Action                                                                                |
-| ----------------- | ------------------------------------------------------------------------------------- |
-| `↑` `↓`, `j` `k`  | move                                                                                  |
-| PgUp PgDn         | move a screen                                                                         |
-| Home End, `g` `G` | first, last                                                                           |
-| Tab, Shift+Tab    | next, previous section                                                                |
-| Enter, `→`        | open a package; list or fold a section's rest, a family's or a hidden class's members |
-| Esc, `←`          | back                                                                                  |
-| `/`               | search                                                                                |
-| `q`               | quit                                                                                  |
-| Ctrl+C            | quit with status 130                                                                  |
+| Key               | Action                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `↑` `↓`, `j` `k`  | move; in the detail, scroll                                                                |
+| PgUp PgDn         | move a screen; in the detail, scroll a screen                                              |
+| Home End, `g` `G` | first, last; in the detail, its top and end                                                |
+| Tab, Shift+Tab    | next, previous section                                                                     |
+| Enter, `→`        | read a row's detail; list or fold a section's rest, a family's or a hidden class's members |
+| `n` `p`           | in the detail, the next and previous row                                                   |
+| Esc, `←`          | back: from the detail to the list, or out of the search                                    |
+| `/`               | search                                                                                     |
+| `q`               | quit                                                                                       |
+| Ctrl+C            | quit with status 130                                                                       |
 
 Without colour (`--no-color` or `NO_COLOR`), the cursor row starts
 with `>`, and every glyph, tag and count still reads.
