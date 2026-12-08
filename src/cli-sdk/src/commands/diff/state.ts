@@ -5,13 +5,15 @@ import type {
   SectionKey,
   Switches,
   ViewerRows,
+  WorkspaceRow,
 } from './sections.ts'
 
 /**
  * Something that narrows the list, which Esc undoes: the query, the
- * rows whose name holds its text.
+ * rows whose name holds its text; a workspace, the rows that land in
+ * it.
  */
-export type Narrowing = 'query'
+export type Narrowing = 'query' | 'workspace'
 
 export type State = {
   /**
@@ -33,6 +35,8 @@ export type State = {
   narrowed: Narrowing[]
   /** the query's text, while `narrowed` has it */
   query: string
+  /** the key of the workspace's row, while `narrowed` has it */
+  workspace?: string
   /**
    * Who has the keys: the List, the detail of its cursor's entry, or
    * the query, which takes every character as text
@@ -195,6 +199,7 @@ export const switchesOf = (state: State): Switches => ({
   openMembers: state.openMembers,
   direct: state.direct,
   query: state.query,
+  workspace: state.workspace,
 })
 
 /** the last listing of each diff's rows, and its switches */
@@ -318,6 +323,33 @@ const opened = ({ all, open }: State, section: SectionKey) => {
   return next
 }
 
+/** the state without the query, narrowed as it is otherwise */
+const unqueried = (state: State): State => ({
+  ...state,
+  narrowed: state.narrowed.filter(n => n !== 'query'),
+  query: '',
+})
+
+/**
+ * Narrowed to a workspace: the List from its first entry. A query on
+ * lists a workspace only when its path holds the text, so the query
+ * goes: it found the workspace, it is not a name to look for in it.
+ * Esc goes back to the workspace's row from there.
+ */
+const narrowTo = (state: State, row: WorkspaceRow): State => {
+  const { cursor: _, ...rest } = unqueried(state)
+  return {
+    ...rest,
+    narrowed: [
+      ...rest.narrowed.filter(n => n !== 'workspace'),
+      'workspace',
+    ],
+    workspace: row.key,
+    keys: 'list',
+    scroll: 0,
+  }
+}
+
 /** Enter on the List's entry under the cursor */
 const enter = (
   state: State,
@@ -348,6 +380,7 @@ const enter = (
     return { ...next, cursor: more?.entry.key }
   }
   const { row } = entry
+  if (row.kind === 'workspace') return narrowTo(state, row)
   // a hidden class lists what a query finds: Enter reads it
   if ('members' in row && !queryOpens(row, state.query)) {
     return {
@@ -367,6 +400,14 @@ const detailKey = (
   { detailLines, height }: ViewerInput,
 ): State => {
   if (name === 'escape') return { ...state, keys: 'list', scroll: 0 }
+  const here = stops[at]
+  // a workspace's detail: Enter narrows the List to it
+  if (name === 'enter') {
+    const entry = here?.entry
+    return entry?.kind === 'row' && entry.row.kind === 'workspace' ?
+        narrowTo(state, entry.row)
+      : state
+  }
   if (name === 'n' || name === 'p') {
     // the next, or the previous, row of the List
     const rows = stops.filter(
@@ -376,7 +417,6 @@ const detailKey = (
     const to = name === 'n' ? rows[0] : rows.at(-1)
     return to ? { ...state, cursor: to.entry.key, scroll: 0 } : state
   }
-  const here = stops[at]
   if (!here || !moves.has(name)) return state
   const last = Math.max(0, detailLines(here.entry) - height)
   // from where it is drawn: a resize can leave it past the last line
@@ -474,12 +514,25 @@ const settled = (
   return first
 }
 
-/** the state without the query, the one narrowing there is */
-const unqueried = (state: State): State => ({
-  ...state,
-  narrowed: [],
-  query: '',
-})
+/**
+ * Esc on the List: the latest narrowing goes. The cursor stays on its
+ * row; out of a workspace it was never moved in, back on the
+ * workspace's row.
+ */
+const undo = (state: State, rows: ViewerRows): State => {
+  const last = state.narrowed.at(-1)
+  if (last === 'query') {
+    return settled(state, unqueried(state), rows, { reveal: true })
+  }
+  if (last !== 'workspace') return state
+  const { workspace, ...rest } = state
+  return settled(
+    { ...state, cursor: state.cursor ?? workspace },
+    { ...rest, narrowed: state.narrowed.filter(n => n !== last) },
+    rows,
+    { pin: false, reveal: true },
+  )
+}
 
 /**
  * An action while the query has the keys: every character is text,
@@ -548,11 +601,14 @@ const legendKey = (
   return { ...state, legend: step(name, from, last, height) }
 }
 
-/** `/`: the query takes the keys, a new one or the one kept */
+/**
+ * `/`: the query takes the keys, a new one or the one kept, and is the
+ * latest narrowing
+ */
 const query = (state: State): State => ({
   ...state,
   keys: 'query',
-  narrowed: ['query'],
+  narrowed: [...state.narrowed.filter(n => n !== 'query'), 'query'],
 })
 
 /** The state after one action. Pure, never throws. */
@@ -588,10 +644,7 @@ export const reduce = (
   const { rows } = input
   switch (name) {
     case 'escape':
-      // the latest narrowing: the query
-      return state.narrowed.length ?
-          settled(state, unqueried(state), rows, { reveal: true })
-        : state
+      return undo(state, rows)
     case '/':
       return query(state)
     case 'd':

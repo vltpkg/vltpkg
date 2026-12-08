@@ -24,6 +24,7 @@ import {
   MISSING,
   MORE,
   MUTED,
+  NARROWS,
   PANE,
   ROUTE,
   RULE,
@@ -60,7 +61,7 @@ const follows = (count: number): Hidden => ({
 
 t.test('every section and glyph has its colour', async t => {
   for (const { key } of SECTIONS) {
-    t.ok(SECTION_COLOURS[key], key)
+    if (key !== 'workspaces') t.ok(SECTION_COLOURS[key], key)
   }
   t.equal(
     SECTION_COLOURS.workspaces,
@@ -77,6 +78,10 @@ t.test('every section and glyph has its colour', async t => {
     're-resolved',
     'edited',
     'check',
+    'workspace',
+    'workspace-added',
+    'workspace-removed',
+    'workspace-moved',
     'hidden',
   ]
   t.strictSame(
@@ -91,9 +96,14 @@ t.test('every section and glyph has its colour', async t => {
       '→ blue',
       '~ blue',
       '! yellow',
+      '· gray',
+      '+ green',
+      '- red',
+      '→ blue',
       '= gray',
     ],
   )
+  t.equal(NARROWS, '⏎ narrows the list to it')
   t.strictSame(
     BAR.map(key => SECTION_COLOURS[key]),
     ['yellow', 'magenta', 'red', 'green', 'cyan', 'blue'],
@@ -128,6 +138,10 @@ t.test('what each glyph and tag means', async t => {
     're-resolved',
     'edited',
     'check',
+    'workspace',
+    'workspace-added',
+    'workspace-removed',
+    'workspace-moved',
     'hidden',
   ])
   const meanings = [...Object.values(GLYPHS), MORE, FEWER].map(

@@ -196,7 +196,7 @@ const cursorRows = (lines: string[]) =>
 
 /** what each line is: a heading, an entry, a blank line */
 const shape =
-  /^(| \d+ [A-Z][A-Z -]*[A-Z] ─*| \d+ [A-Z][A-Z -]*[A-Z]…?|[ >] [▲↓\-+↑→~!=▾▴] .*| nothing matches( {2}esc clears)?)$/
+  /^(| \d+ [A-Z][A-Z -]*[A-Z] ─*| \d+ [A-Z][A-Z -]*[A-Z]…?|[ >] [▲↓\-+↑→~!=·▾▴] .*| nothing matches( {2}esc clears)?)$/
 
 /** the columns of the detail beside the list, 0 below 100 */
 const paneOf = (columns: number) =>
@@ -287,22 +287,22 @@ t.test('the list', async t => {
     ' 9 MAJOR VERSIONS ─────────────────────────────────────────────────────────────',
     '> ▲ ansi-regex                    5.0.1 → 6.3.0      www/docs',
   ])
-  // the place of the cursor among the 23 rows, `▾ 3 more` not counted
+  // the place of the cursor among the 24 rows, `▾ 3 more` not counted
   t.match(
     first.at(-1),
-    /^ ↑↓ move {3}⏎ open {3}\/ find {3}d direct {3}i hidden {3}\? legend {3}q quit +1\/23$/,
+    /^ ↑↓ move {3}⏎ open {3}\/ find {3}d direct {3}i hidden {3}\? legend {3}q quit +1\/24$/,
   )
   t.equal(cursorRows(first).length, 1, 'one cursor row')
 
   // keys that arrive in one read all count
   let frame = await press('jjjjj')
-  t.match(frame.at(-1), / 6\/23$/)
+  t.match(frame.at(-1), / 6\/24$/)
   t.match(cursorRows(frame), [/^> ▲ strip-ansi /])
   frame = await press('j')
   t.strictSame(cursorRows(frame), ['> ▾ 3 more'])
-  t.match(frame.at(-1), / 6\/23$/, 'the place of the row before it')
+  t.match(frame.at(-1), / 6\/24$/, 'the place of the row before it')
   frame = await press(down)
-  t.match(frame.at(-1), / 7\/23$/)
+  t.match(frame.at(-1), / 7\/24$/)
   t.match(
     cursorRows(frame),
     [/^> - color-convert /],
@@ -311,19 +311,19 @@ t.test('the list', async t => {
   frame = await press('k')
   t.strictSame(cursorRows(frame), ['> ▾ 3 more'])
   frame = await press(pageDown)
-  t.match(frame.at(-1), / 20\/23$/, 'PgDn moves a window')
+  t.match(frame.at(-1), / 20\/24$/, 'PgDn moves a window')
   frame = await press(pageUp)
-  t.match(frame.at(-1), / 6\/23$/, 'PgUp')
+  t.match(frame.at(-1), / 6\/24$/, 'PgUp')
   frame = await press('G')
-  t.match(frame.at(-1), / 23\/23$/)
-  t.match(cursorRows(frame), [/^> → yaml /])
+  t.match(frame.at(-1), / 24\/24$/)
+  t.match(cursorRows(frame), [/^> · www\/docs /])
   fits(t, frame, 80, 24)
   frame = await press('g')
-  t.match(frame.at(-1), / 1\/23$/)
+  t.match(frame.at(-1), / 1\/24$/)
   frame = await press('\u{1b}[F')
-  t.match(frame.at(-1), / 23\/23$/, 'End')
+  t.match(frame.at(-1), / 24\/24$/, 'End')
   frame = await press('\u{1b}[H')
-  t.match(frame.at(-1), / 1\/23$/, 'Home')
+  t.match(frame.at(-1), / 1\/24$/, 'Home')
 })
 
 /**
@@ -432,7 +432,7 @@ t.test('colours', async t => {
   is('━', [YELLOW], 'the bar')
   is('⏎', [BOLD], 'a key')
   is('open', [GRAY], 'its word')
-  is('1/23', [DIM], 'the position')
+  is('1/24', [DIM], 'the position')
   // a run of the bar per kind of change, in its colour: 9 MAJOR
   // VERSIONS, 4 REMOVED, 6 ADDED, 4 UPGRADED, 3 RE-RESOLVED
   const [, second = ''] = frame().split('\n')
@@ -471,8 +471,18 @@ t.test('colours', async t => {
   is('ansi-regex', [BOLD, WHITE, ON_BLUE], 'the text bold white')
   is('www/docs', [BOLD, WHITE, ON_BLUE], 'not dim', 'ansi-regex')
   t.notMatch(stripVTControlCharacters(cursor), /^>/)
-  // a blue glyph is white on the bar
+  // WORKSPACES: no colour; a gray glyph keeps its colour on the bar
   await press('G')
+  is('WORKSPACES', [BOLD])
+  is('· www/docs', [BOLD, ON_BLUE, GRAY])
+  is('1 direct', [BOLD, WHITE, ON_BLUE], 'on the bar', '· www/docs')
+  // off it: the counts as versions and where are
+  await press('k')
+  is('· www/docs', [GRAY])
+  is('www/docs', [], 'its path', '· www/docs')
+  is('1 direct', [GRAY])
+  is('26 changes', [DIM])
+  // a blue glyph is white on the bar
   is('→ yaml', [BOLD, WHITE, ON_BLUE])
   t.equal(bars().length, 1)
   await press('kkkkkkkkkkkkkkkkk')
@@ -547,21 +557,21 @@ t.test('sections open and fold', async t => {
     [/^> ▲ wrap-ansi /],
     'the first row added',
   )
-  t.match(frame.at(-1), / 7\/26$/)
+  t.match(frame.at(-1), / 7\/27$/)
   frame = await press('jjj')
   t.strictSame(cursorRows(frame), ['> ▴ show fewer'])
   frame = await press('\r')
   t.strictSame(cursorRows(frame), ['> ▾ 3 more'], 'folded')
-  t.match(frame.at(-1), / 6\/23$/)
+  t.match(frame.at(-1), / 6\/24$/)
   frame = await press('\u{1b}[C')
   t.match(cursorRows(frame), [/^> ▲ wrap-ansi /], '→ opens it too')
 
   t.test('--all', async t => {
     const { press, lines } = mount(t, { all: true })
     await setTimeout(60)
-    t.match(lines().at(-1), / 1\/30$/, 'every section open')
+    t.match(lines().at(-1), / 1\/31$/, 'every section open')
     const end = await press('G')
-    t.match(end.at(-1), / 30\/30$/)
+    t.match(end.at(-1), / 31\/31$/)
     t.ok(
       end.some(l => l.startsWith(' 4 HIDDEN BY DEFAULT ')),
       'the hidden rows listed, last',
@@ -586,7 +596,7 @@ t.test('sections open and fold', async t => {
     t.match(cursorRows(frame), [/^> - 25 dev-only packages/])
     const at = frame.findIndex(l => l.startsWith('>'))
     t.match(frame[at + 1], /^ {2}- {3}\S+ +\S+ +root/, 'indented')
-    t.match(frame.at(-1), / 8\/41$/)
+    t.match(frame.at(-1), / 8\/42$/)
     frame = await press('j\r')
     t.strictSame(
       frame.slice(3, 5),
@@ -600,7 +610,7 @@ t.test('sections open and fold', async t => {
       '← back on the member',
     )
     frame = await press('k\r')
-    t.match(frame.at(-1), / 8\/16$/, 'folded')
+    t.match(frame.at(-1), / 8\/17$/, 'folded')
   })
 
   t.test('every row hidden: the hidden classes', async t => {
@@ -645,11 +655,8 @@ t.test('Tab and Shift+Tab', async t => {
   frame = await press(shiftTab)
   t.match(cursorRows(frame), [/^> - color-convert /])
   frame = await press('\t\t\t\t')
-  t.match(
-    cursorRows(frame),
-    [/^> → vscode-languageserver-types /],
-    'no section after the last',
-  )
+  t.match(cursorRows(frame), [/^> · www\/docs /], 'WORKSPACES')
+  t.strictSame(await press('\t'), frame, 'no section after the last')
 })
 
 t.test('a resize keeps the cursor on its row', async t => {
@@ -658,7 +665,7 @@ t.test('a resize keeps the cursor on its row', async t => {
   await press('jjjjjjjjj')
   let frame = await resize(80, 12)
   fits(t, frame, 80, 12)
-  t.match(frame.at(-1), / 9\/23$/)
+  t.match(frame.at(-1), / 9\/24$/)
   t.match(cursorRows(frame), [/^> - is-fullwidth-code-point /])
   frame = await resize(60, 12)
   fits(t, frame, 60, 12)
@@ -687,11 +694,11 @@ t.test('a resize keeps the cursor on its row', async t => {
   frame = await resize(30, 12)
   t.match(
     frame.at(-1),
-    /^ ⏎ open {3}\? legend {3}q … 9\/23 ?$/,
+    /^ ⏎ open {3}\? legend {3}q … 9\/24 ?$/,
     'hints drop, then the line is cut',
   )
   frame = await resize(40, 12)
-  t.match(frame.at(-1), /^ ⏎ open {3}\? legend {3}q quit +9\/23$/)
+  t.match(frame.at(-1), /^ ⏎ open {3}\? legend {3}q quit +9\/24$/)
   // the hints drop in their order: `i hidden`, `d direct`, `↑↓ move`,
   // `/ find`
   for (const [columns, hints] of [
@@ -705,7 +712,7 @@ t.test('a resize keeps the cursor on its row', async t => {
   ] as const) {
     frame = await resize(columns, 12)
     t.equal(
-      frame.at(-1)?.replace(/ +\d+\/23 ?$/, ''),
+      frame.at(-1)?.replace(/ +\d+\/24 ?$/, ''),
       ` ${hints}   q quit`,
       `${columns} columns`,
     )
@@ -847,6 +854,15 @@ t.test(
       '  /ya\\u{2028}\\u{2029}\\u{e0100}x  esc clears',
     )
     clean('a query with separators and a selector')
+    // a workspace's path, in its row and in its chip
+    await press('\u{1b}')
+    const chip = await press('/packages/w\r\r')
+    t.equal(
+      chip[2],
+      '  in packages/w\\u{9b}\\u{202e}\\u{200b}  esc clears',
+      'the query that found it goes',
+    )
+    clean('narrowed to a workspace')
   },
 )
 
@@ -942,7 +958,7 @@ t.test('the detail has the keys', async t => {
   t.strictSame(border(), [BLUE], 'blue while the detail has the keys')
   t.match(
     frame.at(-1),
-    /^ ↑↓ scroll {3}esc back {3}n\/p next \/ previous {3}q quit +1\/23 ?$/,
+    /^ ↑↓ scroll {3}esc back {3}n\/p next \/ previous {3}q quit +1\/24 ?$/,
   )
   t.match(cursorRows(lines()), [], 'the cursor still a bar')
   t.equal(right(frame[3]), '▲ ansi-regex  5.0.1 → 6.3.0')
@@ -963,7 +979,7 @@ t.test('the detail has the keys', async t => {
     '▲ ansi-styles  4.3.0 → 6.2.3',
     'n: the next row',
   )
-  t.match(frame.at(-1), / 2\/23 ?$/)
+  t.match(frame.at(-1), / 2\/24 ?$/)
   frame = await press('p')
   t.equal(right(frame[3]), '▲ ansi-regex  5.0.1 → 6.3.0', 'p')
   frame = await press('\u{1b}')
@@ -986,7 +1002,7 @@ t.test('below 100 columns the detail takes the screen', async t => {
   t.equal(cursorRows(frame).length, 0, 'no list')
   t.equal(frame.length, 24)
   t.match(frame[0], /^ LOCKFILE DIFF/, 'under the header')
-  t.match(frame.at(-1), / 2\/23$/)
+  t.match(frame.at(-1), / 2\/24$/)
   t.notOk(raw().includes('\u{1b}'), 'no colour')
 
   // crossing 100 columns: beside the list, and back
@@ -1000,7 +1016,7 @@ t.test('below 100 columns the detail takes the screen', async t => {
   frame = await resize(60, 24)
   t.match(
     frame.at(-1),
-    /^ ↑↓ scroll {3}esc back {3}q quit +2\/23$/,
+    /^ ↑↓ scroll {3}esc back {3}q quit +2\/24$/,
     'n/p drops first',
   )
   t.ok(frame.every(l => Array.from(l).length <= 60))
@@ -1197,7 +1213,7 @@ t.test('a query narrows the list as it is typed', async t => {
     '  /  esc clears',
     '',
   ])
-  t.match(frame.at(-1), /^ ⏎ keep {3}esc clear +1\/23$/)
+  t.match(frame.at(-1), /^ ⏎ keep {3}esc clear +1\/24$/)
   fits(t, frame, 80, 24, 4)
   // each character narrows the list; every one is text, `q` too
   frame = await press('y')
@@ -1248,7 +1264,7 @@ t.test('a query narrows the list as it is typed', async t => {
   frame = await press(esc)
   t.strictSame(frame.slice(0, 3), before.slice(0, 3))
   t.match(cursorRows(frame), [/^> ▲ yargs /])
-  t.match(frame.at(-1), / 8\/26$/, 'its section opened to list it')
+  t.match(frame.at(-1), / 8\/27$/, 'its section opened to list it')
 
   t.test('a paste lands whole', async t => {
     const { press } = mount(t)
@@ -1331,7 +1347,7 @@ t.test('d, i and a', async t => {
     [/^> ↑ @astrojs\/check /],
     'on the same row',
   )
-  t.match(frame.at(-1), / 17\/23$/)
+  t.match(frame.at(-1), / 17\/24$/)
   frame = await press('g')
   t.strictSame(frame, before)
 
@@ -1339,17 +1355,17 @@ t.test('d, i and a', async t => {
   frame = await press('iG')
   t.match(cursorRows(frame), [/^> = /])
   t.ok(frame.some(l => l.startsWith(' 4 HIDDEN BY DEFAULT ')))
-  t.match(frame.at(-1), / 27\/27$/)
+  t.match(frame.at(-1), / 28\/28$/)
   frame = await press('i')
   t.strictSame(frame, before, 'i again: the first row')
 
   // every section open, then all folded back
   frame = await press('a')
-  t.match(frame.at(-1), / 1\/26$/)
+  t.match(frame.at(-1), / 1\/27$/)
   frame = await press('G')
-  t.match(frame.at(-1), / 26\/26$/)
+  t.match(frame.at(-1), / 27\/27$/)
   frame = await press('gja')
-  t.match(frame.at(-1), / 2\/23$/)
+  t.match(frame.at(-1), / 2\/24$/)
 
   t.test('d with nothing to list', async t => {
     const { press } = mount(t, pair('format-drift'))
@@ -1378,7 +1394,7 @@ t.test('the legend', async t => {
     ' LEGEND',
     '',
   ])
-  t.match(frame.at(-1), /^ \? close {3}q quit +1\/23$/)
+  t.match(frame.at(-1), /^ \? close {3}q quit +1\/24$/)
   // every glyph, in its order, and what it means
   const glyphs = [...Object.values(GLYPHS), MORE, FEWER]
   t.strictSame(
@@ -1393,14 +1409,13 @@ t.test('the legend', async t => {
   )
   t.strictSame(
     frame
-      .slice(at + tags.length + 1, at + tags.length + 6)
+      .slice(at + tags.length + 1, at + tags.length + 5)
       .map(l => l.trimEnd()),
     [
       ' SUMMARY',
       '',
       '   lockfile entries  80 → 82',
       '   workspaces        2',
-      '',
     ],
   )
   t.equal(frame.length, 36)
@@ -1436,14 +1451,14 @@ t.test('the legend', async t => {
     ]) {
       t.ok(text.includes(means), means)
     }
-    t.match(frame.at(-1), /^ \? close {3}q quit +1\/23 ?$/)
+    t.match(frame.at(-1), /^ \? close {3}q quit +1\/24 ?$/)
   })
 
   t.test('a legend taller than the window scrolls', async t => {
     const { press } = mount(t)
     await setTimeout(60)
     let frame = await press('?')
-    t.match(frame.at(-1), /^ ↑↓ scroll {3}\? close {3}q quit +1\/23$/)
+    t.match(frame.at(-1), /^ ↑↓ scroll {3}\? close {3}q quit +1\/24$/)
     t.equal(frame[3], ' LEGEND')
     frame = await press('j')
     t.equal(frame[3], '')
@@ -1490,8 +1505,165 @@ t.test('Esc undoes one thing, the latest first', async t => {
   const cleared = await press(esc)
   t.strictSame(cleared.slice(0, 3), before.slice(0, 3), 'the query')
   t.match(cursorRows(cleared), [/^> ▲ yargs /], 'on the row it read')
-  t.match(cleared.at(-1), / 8\/26$/, 'its section opened to list it')
+  t.match(cleared.at(-1), / 8\/27$/, 'its section opened to list it')
   t.strictSame(await press(esc), cleared, 'nothing more')
+})
+
+t.test('a workspace narrows the list', async t => {
+  // 1 CHECK FIRST, 6 REMOVED, 10 WORKSPACES, all removed but one
+  const removed = pair('vltpkg-5a05caac1')
+  const { press, lines } = mount(t, removed)
+  await setTimeout(60)
+  const before = await press('\t\t')
+  t.match(cursorRows(before), [
+    /^> - src\/server {2,}2 direct {2,}2 changes$/,
+  ])
+  let frame = await press('\r')
+  fits(t, frame, 80, 24, 4)
+  t.equal(frame[2], '  in src/server  esc clears')
+  t.notOk(
+    frame.some(l => l.includes('WORKSPACES')),
+    'not while it is on',
+  )
+  // how far past it a row goes, nothing when it goes nowhere else
+  t.match(frame.slice(3, 10), [
+    '',
+    / 1 CHECK FIRST /,
+    /^> ! /,
+    '',
+    / 2 REMOVED /,
+    /^ {2}- @vltpkg\/gui \(workspace src\/g… +\+1 workspace +direct · dev$/,
+    /^ {2}- @types\/mime-types +3\.0\.1 +direct · dev$/,
+  ])
+  t.match(frame.at(-1), / 1\/3$/)
+  // Esc: out of it, on its row
+  t.strictSame(await press(esc), before)
+  // d too: Esc leaves the workspace, not d
+  frame = await press('\rd')
+  t.equal(frame[2], '  in src/server   direct only  esc clears')
+  t.match(frame.at(-1), / 1\/3$/)
+  frame = await press(esc)
+  t.equal(frame[2], '  direct only')
+  t.notOk(
+    frame.some(l => l.includes('WORKSPACES')),
+    'direct only: no WORKSPACES',
+  )
+  // a query on top: Esc clears it first
+  await press('d')
+  frame = await press('jjjjjjjj\r/gui\r')
+  t.equal(frame[2], '  in src/vsr   /gui  esc clears')
+  t.match(cursorRows(frame), [/^> - @vltpkg\/gui .* \+1 workspace /])
+  frame = await press(esc)
+  t.equal(frame[2], '  in src/vsr  esc clears')
+  frame = await press(esc)
+  t.strictSame(frame.slice(0, 3), lines().slice(0, 3))
+  t.equal(frame[2], '')
+  t.match(cursorRows(frame), [/^> - @vltpkg\/gui /])
+
+  t.test('in colour', async t => {
+    const { press, raw } = mount(t, { ...removed, color: true })
+    await setTimeout(60)
+    await press('\t\t')
+    t.strictSame(styleAt(raw(), '- src/server'), [BOLD, RED, ON_BLUE])
+    t.strictSame(styleAt(raw(), '- src/vsr'), [RED])
+    t.strictSame(styleAt(raw(), '2 direct', '- src/vsr'), [RED])
+    await press('\r')
+    t.strictSame(styleAt(raw(), ' in src/server '), [INVERSE])
+    t.strictSame(styleAt(raw(), '+1 workspace'), [DIM])
+  })
+
+  t.test('who else a row is for', async t => {
+    // an instance of zustand that moved for packages/a, and for k,
+    // which packages/c depends on
+    const withK = (path: string, peer: string) => {
+      const data = read(`peer-variants-regrouped/${path}`)
+      const k = pkg('k@1.0.0')
+      data.nodes[k] = [0, 'k', 'sha512-x==']
+      data.edges[`workspace~packages+c k`] = `prod ^1.0.0 ${k}`
+      data.edges[`${k} zustand`] =
+        `prod 4.5.5 ~npm~zustand@4.5.5~peer.${peer}`
+      return data
+    }
+    const { press } = mount(
+      t,
+      propsOf(
+        withK('before.json', 'c0063485d4681f35'),
+        withK('merged.json', '581514067416abc6'),
+      ),
+      { columns: 100, rows: 20 },
+    )
+    await setTimeout(60)
+    const rows = (frame: string[]) =>
+      frame
+        .slice(4, -1)
+        .map(l => listPart(l, 100).trimEnd())
+        .filter(l => l.includes('~ zustand'))
+    let frame = await press('\t\t')
+    // packages/b depends on that instance itself, and its own tree is
+    // the same
+    t.match(
+      frame
+        .slice(4, -1)
+        .map(l => listPart(l, 100).trimEnd())
+        .filter(l => l.includes('· packages/')),
+      [/^> · packages\/c /, /^ {2}· packages\/a /],
+    )
+    frame = await press('j\r')
+    t.match(frame[2], /^ {2}in packages\/a /)
+    t.strictSame(rows(frame), ['  ~ zustand  4.5.5   for k'])
+    await press(esc)
+    frame = await press('k\r')
+    t.match(frame[2], /^ {2}in packages\/c /)
+    t.strictSame(rows(frame), [
+      '  ~ zustand  4.5.5   for packages/a a…',
+    ])
+  })
+
+  t.test('www/docs and direct only, at 120x36', async t => {
+    const tall = mount(t, {}, { columns: 120, rows: 60 })
+    await setTimeout(60)
+    // the re-resolutions that land in it, each saying who it is for
+    t.match(
+      (await tall.press('\t\t\t\t\t\r'))
+        .map(l => listPart(l, 120).trimEnd())
+        .filter(l => / RE-RESOLVED |^ {2}→ /.test(l)),
+      [
+        / 3 RE-RESOLVED /,
+        /^ {2}→ vscode-languageserver-types +3\.17\.5 → 3\.18\.0 +for @vscode\/emme…$/,
+        /^ {2}→ vscode-languageserver-prot… 3\.17\.5 → 3\.18\.2 +for @volar\/langu…$/,
+        /^ {2}→ yaml +2\.8\.3 → 2\.9\.0 +for @astrojs\/yam…$/,
+      ],
+    )
+    const { press } = mount(t, {}, { columns: 120, rows: 36 })
+    await setTimeout(60)
+    const frame = await press('\t\t\t\t\t\rd')
+    fits(t, frame, 120, 36, 4)
+    t.equal(frame[2], '  in www/docs   direct only  esc clears')
+    t.matchSnapshot(frame.join('\n'))
+  })
+
+  t.test('beside the list: Enter narrows', async t => {
+    // a workspace added with 10 dependencies, in a short window
+    const { press } = mount(t, pair('vltpkg-a56616c7b'), {
+      columns: 100,
+      rows: 12,
+    })
+    await setTimeout(60)
+    const frame = await press('\t\t')
+    t.match(cursorRows(frame), [/^> \+ src\/project /])
+    const pane = frame.slice(3, -1).map(l =>
+      Array.from(l)
+        .slice(100 - 44)
+        .join('')
+        .trimEnd(),
+    )
+    t.strictSame(pane.slice(0, 3), [
+      ' + src/project  (@vltpkg/project)',
+      ' workspace added',
+      ' 10 direct dependencies changed · 10 changes',
+    ])
+    t.equal(pane.at(-1), '   … ⏎ narrows the list to it')
+  })
 })
 
 t.test('chips on line 3 at every width', async t => {
@@ -1509,6 +1681,41 @@ t.test('chips on line 3 at every width', async t => {
     }
   }
 })
+
+t.test(
+  'a long workspace path gives way to the other chips',
+  async t => {
+    const long = 'packages/integrations/storage-adapter-s3'
+    const moved = edited(
+      'workspaces/before.json',
+      'workspaces/ws-added.json',
+      head => {
+        const value = head.edges['workspace~packages+c mri']
+        if (!value) throw new Error('no packages/c')
+        delete head.edges['workspace~packages+c mri']
+        head.edges[`workspace~${long.replaceAll('/', '+')} mri`] =
+          value
+      },
+    )
+    for (const columns of [60, 80, 100, 120, 200]) {
+      const { press } = mount(t, moved, { columns, rows: 20 })
+      await setTimeout(60)
+      const frame = await press('G\r/mri\rd')
+      fits(t, frame, columns, 20, 4)
+      const chips = frame[2] ?? ''
+      t.match(
+        chips,
+        /^ {2}in packages\/\S+ {3}direct only {3}\/mri {2}esc clears$/,
+        `${columns} columns`,
+      )
+      t.equal(
+        chips.includes(long),
+        columns >= 80,
+        `${columns} columns: the path whole when it fits`,
+      )
+    }
+  },
+)
 
 t.test('chips in colour', async t => {
   const { press, raw } = mount(t, { color: true })
@@ -1531,25 +1738,40 @@ t.test('a diff the list has no row for', async t => {
   t.match(lines().at(-1), / 0\/0$/)
   t.equal(cursorRows(await press('jG\r\t')).length, 0)
 
-  t.test('only workspaces changed', async t => {
+  t.test('only workspaces changed: one of WORKSPACES', async t => {
     const moved = pair(
       'workspaces',
       'ws-moved.json',
       'ws-renamed.json',
     )
-    const { lines } = mount(t, moved)
+    const { lines, press } = mount(t, moved)
     await setTimeout(60)
-    t.strictSame(lines().slice(0, 5), [
+    const before = lines()
+    t.strictSame(before.slice(0, 6), [
       ' LOCKFILE DIFF  ./ws-moved.json → ./ws-renamed.json',
       '',
       '',
-      ' 1 workspace moved',
+      ' 1 WORKSPACES ─────────────────────────────────────────────────────────────────',
+      '> → libs/c → packages/c    0 changes',
       '',
     ])
-    t.match(lines().at(-1), / 0\/0$/)
+    t.match(before.at(-1), / 1\/1$/)
+    // nothing lands in it
+    const frame = await press('\r')
+    t.strictSame(frame.slice(2, 5), [
+      '  in libs/c → packages/c  esc clears',
+      '',
+      ' nothing matches  esc clears',
+    ])
+    t.match(frame.at(-1), / 0\/0$/)
+    t.strictSame(await press(esc), before, 'Esc: back on its row')
     const { raw } = mount(t, { ...moved, color: true })
     await setTimeout(60)
-    t.strictSame(styleAt(raw(), '1 workspace moved'), [DIM])
+    t.strictSame(
+      styleAt(raw(), '→ libs/c'),
+      [BOLD, WHITE, ON_BLUE],
+      'a blue glyph, white on the bar',
+    )
   })
 })
 
@@ -1735,6 +1957,8 @@ t.test('the cells of a row', async t => {
       '▲* abc | 10.0.0 → 11.0.0-rc.1 | root | direct',
       `↑* ${named30} | 1.0.0 → 1.1.0 | root | direct`,
       '↑* xyz | 1.0.0 → 1.1.0 | src/dss-breadcrumb | direct · dev',
+      '· root | 2 direct | 2 changes | ',
+      '· src/dss-breadcrumb | 1 direct | 1 change | ',
     ],
     'whole texts: the row cuts them',
   )
@@ -1742,7 +1966,10 @@ t.test('the cells of a row', async t => {
     said(
       pair('npm-alias', 'alias-added.json', 'alias-retargeted.json'),
     ),
-    ['→* foo | ms 2.1.3 → mri 1.2.0 | root | direct'],
+    [
+      '→* foo | ms 2.1.3 → mri 1.2.0 | root | direct',
+      '· root | 1 direct | 1 change | ',
+    ],
     'a dependency now on another package',
   )
   const missing = (head: LockfileData) => {
@@ -1767,7 +1994,10 @@ t.test('the cells of a row', async t => {
         missing,
       ),
     ),
-    ['→* chalk | chalk 4.1.2 → (unresolved) | root | direct'],
+    [
+      '→* chalk | chalk 4.1.2 → (unresolved) | root | direct',
+      '· root | 1 direct | 1 change | ',
+    ],
     'a dependency that no longer resolves',
   )
   t.strictSame(
@@ -1812,8 +2042,57 @@ t.test('the cells of a row', async t => {
     )
   t.strictSame(
     said(propsOf(minor('0.1.0'), minor('0.2.0'))),
-    ['↑* a | 0.1.0 → 0.2.0 | root | direct · outside ^0.1.0'],
+    [
+      '↑* a | 0.1.0 → 0.2.0 | root | direct · outside ^0.1.0',
+      '· root | 1 direct | 1 change | ',
+    ],
     'outside the caret range',
+  )
+
+  // a workspace: its path, its direct rows when it has some, and every
+  // row that lands in it; one added, removed or moved
+  const fixture = (base: string, head: string) =>
+    said(pair('workspaces', `${base}.json`, `${head}.json`)).filter(
+      c => !c.includes('*'),
+    )
+  t.strictSame(fixture('before', 'ws-added'), [
+    '+ packages/c | 1 direct | 1 change | ',
+  ])
+  t.strictSame(fixture('ws-added', 'before'), [
+    '- packages/c | 1 direct | 1 change | ',
+  ])
+  t.strictSame(fixture('ws-moved', 'ws-removed'), [
+    '- libs/c | 1 direct | 1 change | ',
+  ])
+  t.strictSame(fixture('ws-moved', 'ws-renamed'), [
+    '→ libs/c → packages/c |  | 0 changes | ',
+  ])
+  t.strictSame(said(pair('transitive-only-update')), [
+    '↑ supports-color | 7.1.0 → 7.2.0 | root | ',
+    '· root |  | 1 change | ',
+  ])
+
+  // an instance a package moved to, whose own dependencies differ
+  const p0 = pkg('p@1.0.0')
+  const pa = joinDepIDTuple(['registry', 'npm', 'p@1.0.0', 'a'])
+  const instance = (to: DepID) =>
+    lock(
+      [p0, pa, pkg('q@1.0.0'), pkg('q@2.0.0'), pkg('k@1.0.0')],
+      [
+        [root, 'p', `prod * ${p0}`],
+        [root, 'k', `prod * ${pkg('k@1.0.0')}`],
+        [pkg('k@1.0.0'), 'p', `prod * ${to}`],
+        [pkg('k@1.0.0'), 'pp', `prod * ${to === p0 ? pa : p0}`],
+        [p0, 'q', `prod * ${pkg('q@1.0.0')}`],
+        [pa, 'q', `prod * ${pkg('q@2.0.0')}`],
+      ],
+    )
+  t.strictSame(
+    said(propsOf(instance(p0), instance(pa))).filter(c =>
+      c.startsWith('~'),
+    ),
+    ['~ p | 1.0.0 | for k | ', '~ p | 1.0.0 | for k | '],
+    'its two slots swapped',
   )
 
   // ten dev-only updates under one dependency: one family

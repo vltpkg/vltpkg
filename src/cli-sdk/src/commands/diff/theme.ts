@@ -16,6 +16,9 @@ export type Mark = { char: string; colour: Colour }
 /** A mark, and what the legend says it means. */
 export type Meant = Mark & { means: string }
 
+/** what Enter does on a row of `WORKSPACES` */
+export const NARROWS = '⏎ narrows the list to it'
+
 /** the colour of each section's label; none for `WORKSPACES` */
 export const SECTION_COLOURS: Record<SectionKey, Colour | undefined> =
   {
@@ -73,6 +76,26 @@ export const GLYPHS: Record<Glyph, Meant> = {
     char: '!',
     colour: 'yellow',
     means: 'check first: the lockfile records something differently',
+  },
+  workspace: {
+    char: '·',
+    colour: 'gray',
+    means: `a workspace that changes land in: ${NARROWS}`,
+  },
+  'workspace-added': {
+    char: '+',
+    colour: 'green',
+    means: 'a workspace added',
+  },
+  'workspace-removed': {
+    char: '-',
+    colour: 'red',
+    means: 'a workspace removed',
+  },
+  'workspace-moved': {
+    char: '→',
+    colour: 'blue',
+    means: 'a workspace moved to another path',
   },
   hidden: {
     char: '=',

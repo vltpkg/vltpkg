@@ -9,6 +9,7 @@ import { cellsOf } from '../../../src/commands/diff/app.ts'
 import {
   detailOf,
   linesOf,
+  reachedOn,
 } from '../../../src/commands/diff/detail.ts'
 import type { Para } from '../../../src/commands/diff/detail.ts'
 import type { FoldedRow } from '../../../src/commands/diff/rows.ts'
@@ -56,10 +57,12 @@ const diffOf = (base: LockfileData, head: LockfileData) => {
     base: file('before.json'),
     head: file('after.json'),
   })
-  const rows = viewerRows(diff)
+  // as the viewer builds them
+  const rows = viewerRows(diff, reachedOn(diff, h.graph))
   const cells = cellsOf(diff)
   return {
     diff,
+    head: h.graph,
     rows,
     cells,
     all: walk(rows.sections.flatMap(s => s.rows)),
@@ -538,6 +541,87 @@ t.test('REACHES', async t => {
   const o = diffOf(orphan('1.0.0'), orphan('1.1.0'))
   const lines = said(o, find(o, 'o'))
   t.strictSame(blocks(lines), ['ARTIFACT'])
+})
+
+t.test('where a package is reached', async t => {
+  const d = diffOf(routed('1.0.0'), routed('2.0.0'))
+  const at = reachedOn(d.diff, d.head)
+  const paths = (version: string, name = 't', ids: DepID[] = []) =>
+    at({ name, version }, ids).map(i => d.diff.importers[i])
+  t.strictSame(
+    paths('2.0.0'),
+    [
+      '.',
+      'packages/a',
+      'packages/b',
+      'packages/c',
+      'packages/d',
+      'packages/e',
+    ],
+    'through other packages, and workspaces too',
+  )
+  t.strictSame(paths('1.0.0'), [], 'not in that graph')
+  t.strictSame(paths('1.0.0', 'x'), ['.', 'packages/a'])
+  // the instances it is about, when the graph has them
+  t.strictSame(paths('2.0.0', 't', [via('w')]), ['packages/d'])
+  t.strictSame(
+    paths('1.0.0', 'x', [via('t', '1.0.0')]),
+    ['.', 'packages/a'],
+    'none of them: every instance of its version',
+  )
+  // through some of the packages that depend on it only
+  const through = (...names: string[]) =>
+    at(
+      { name: 't', version: '2.0.0' },
+      [],
+      names.map(name => ({ name, version: '1.0.0' })),
+    ).map(i => d.diff.importers[i])
+  t.strictSame(through('x', 'w'), ['.', 'packages/a', 'packages/d'])
+  t.strictSame(
+    through('z', 'gone'),
+    [],
+    'one that does not depend on it, one not in the graph',
+  )
+  t.strictSame(through(), [], 'none')
+  // under --scope, the workspaces the diff names: those inside it
+  const scoped = {
+    ...d.diff,
+    filter: {
+      scope: ':workspace',
+      kept: 1,
+      of: 1,
+      head: 1,
+      totals: { added: 0, removed: 0, changed: 1 },
+    },
+    sets: [[d.diff.importers.indexOf('packages/c')]],
+  }
+  t.strictSame(
+    reachedOn(scoped, d.head)(
+      { name: 't', version: '2.0.0' },
+      [],
+    ).map(i => d.diff.importers[i]),
+    ['packages/c'],
+  )
+  t.strictSame(
+    reachedOn(
+      { ...scoped, filter: { ...scoped.filter, scope: undefined } },
+      d.head,
+    )({ name: 't', version: '2.0.0' }, []).length,
+    6,
+    'a target only: every workspace',
+  )
+  // a re-resolution lands where the dependents it is for are reached,
+  // as its detail says
+  const [row] =
+    showcase.rows.sections.find(s => s.key === 're-resolved')?.rows ??
+    []
+  if (row?.kind !== 'transitive') throw new Error('no re-resolution')
+  t.equal(row.row.kind, 're-resolution')
+  t.strictSame(
+    row.workspaces.map(i => showcase.diff.importers[i]),
+    ['www/docs'],
+  )
+  t.strictSame(block(said(showcase, row), 'REACHES'), ['  www/docs'])
 })
 
 t.test('BRINGS', async t => {
@@ -1138,6 +1222,119 @@ t.test('a row of CHECK FIRST', async t => {
   ])
 })
 
+t.test('a row of WORKSPACES', async t => {
+  const place = (d: Diffed, path?: string) =>
+    rowOf(
+      d,
+      r =>
+        r.kind === 'workspace' &&
+        (path === undefined || r.path === path),
+    )
+  const read = (d: Diffed, path?: string) =>
+    said(d, place(d, path), 64)
+  t.strictSame(read(showcase), [
+    '· www/docs',
+    'workspace · 1 direct dependency changed · 26 changes',
+    '',
+    '⏎ narrows the list to it',
+  ])
+  const added = pair('workspaces', 'before.json', 'ws-added.json')
+  t.strictSame(read(added), [
+    '+ packages/c',
+    'workspace added · 1 direct dependency changed · 1 change',
+    '',
+    'ITS DEPENDENCIES',
+    '  + mri  1.2.0',
+    '',
+    '⏎ narrows the list to it',
+  ])
+  const removed = pair('workspaces', 'ws-added.json', 'before.json')
+  t.strictSame(read(removed).slice(0, 5), [
+    '- packages/c',
+    'workspace removed · 1 direct dependency changed · 1 change',
+    '',
+    'ITS DEPENDENCIES',
+    '  - mri  1.2.0',
+  ])
+  const moved = pair('workspaces', 'ws-moved.json', 'ws-renamed.json')
+  t.strictSame(read(moved), [
+    '→ libs/c → packages/c',
+    'workspace moved, inferred from its dependencies · 0 changes',
+    '',
+    '⏎ narrows the list to it',
+  ])
+
+  // the dependencies of one added, as the text says them
+  const e = ws('packages/e')
+  const f = ws('packages/f')
+  const bar = pkg('bar@1.0.0')
+  const ms = pkg('ms@2.0.0')
+  const written = diffOf(
+    lock([], []),
+    // a workspace that only an edge names is an importer
+    lock(
+      [bar, ms],
+      [
+        [f, 'e', `prod workspace:* ${e}`],
+        [f, 'foo', `prod npm:bar@^1.0.0 ${bar}`],
+        [f, 'gone', 'prod ^1.0.0 MISSING'],
+        [f, 'ms', `dev ^2.0.0 ${ms}`],
+      ],
+    ),
+  )
+  t.strictSame(
+    block(read(written, 'packages/f'), 'ITS DEPENDENCIES'),
+    [
+      '  + e  workspace packages/e',
+      '  + foo  bar 1.0.0',
+      '  + gone  (unresolved)',
+      '  + ms  2.0.0 (dev)',
+    ],
+  )
+  t.strictSame(read(written, 'packages/e'), [
+    '+ packages/e',
+    'workspace added · 0 changes · no dependencies',
+    '',
+    '⏎ narrows the list to it',
+  ])
+
+  // the name of one added, removed or moved, as the text says it
+  t.strictSame(
+    read(pair('vltpkg-a56616c7b'), 'src/project').slice(0, 2),
+    [
+      '+ src/project  (@vltpkg/project)',
+      'workspace added · 10 direct dependencies changed · 10 changes',
+    ],
+  )
+  t.strictSame(
+    read(pair('vltpkg-5a05caac1'), 'src/server').slice(0, 2),
+    [
+      '- src/server  (@vltpkg/server)',
+      'workspace removed · 2 direct dependencies changed · 2 changes',
+    ],
+  )
+  // the root names it by its dependency on it
+  const mri = pkg('mri@1.2.0')
+  const at = (path: string) =>
+    lock(
+      [mri],
+      [
+        [root, '@scope/c', `prod workspace:* ${ws(path)}`],
+        [ws(path), 'mri', `prod 1.2.0 ${mri}`],
+      ],
+    )
+  t.strictSame(
+    read(diffOf(at('libs/c'), at('packages/c')), 'packages/c').slice(
+      0,
+      2,
+    ),
+    [
+      '→ libs/c → packages/c  (@scope/c)',
+      'workspace moved, inferred from its dependencies · 0 changes',
+    ],
+  )
+})
+
 t.test('a `▾ N more` or `▴ show fewer` entry', async t => {
   const more: Entry = {
     kind: 'more',
@@ -1148,6 +1345,13 @@ t.test('a `▾ N more` or `▴ show fewer` entry', async t => {
   t.strictSame(linesOf(showcase.detail(more), 48, false).map(plain), [
     '⏎ lists 3 more rows',
   ])
+  // a narrowing leaves it fewer rows to list, under the same key
+  t.strictSame(
+    linesOf(showcase.detail({ ...more, more: 2 }), 48, false).map(
+      plain,
+    ),
+    ['⏎ lists 2 more rows'],
+  )
   const fewer: Entry = {
     kind: 'fewer',
     key: 'fewer',

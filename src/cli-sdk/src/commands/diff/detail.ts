@@ -15,9 +15,11 @@ import type {
 } from './rows.ts'
 import type {
   Entry,
+  Reached,
   ViewerRow,
   ViewerRows,
   WorkspaceDependency,
+  WorkspaceRow,
 } from './sections.ts'
 import {
   columnsOf,
@@ -40,6 +42,7 @@ import {
   GLYPHS,
   HEADING,
   MISSING,
+  NARROWS,
   ROUTE,
 } from './theme.ts'
 import type { Mark } from './theme.ts'
@@ -50,6 +53,7 @@ type PackageRef = LockfileDiffTypes.PackageRef
 type SlotChange = LockfileDiffTypes.SlotChange
 type SlotSide = LockfileDiffTypes.SlotSide
 type Via = LockfileDiffTypes.Via
+type WorkspaceSlot = LockfileDiffTypes.WorkspaceSlot
 
 /**
  * A line of the detail before it is laid out to a width: pieces that
@@ -223,7 +227,7 @@ export type DetailInput = {
 /** a row about a package */
 type PackageRow = Exclude<
   ViewerRow,
-  { kind: 'check' | 'folded' | 'follows' }
+  { kind: 'check' | 'folded' | 'follows' | 'workspace' }
 >
 
 /** what the detail says of a package row, read from the row */
@@ -241,11 +245,17 @@ type Subject = {
   /** said after its tags */
   more: string[]
   via?: Via
-  /** the workspaces and packages it moved for */
-  dependents?: { importers: number[]; consumers: Consumer[] }
+  /**
+   * The workspaces (as indexes into `diff.sets`) and packages it moved
+   * for
+   */
+  dependents?: { sets: number[]; consumers: Consumer[] }
   /** index into `diff.sets`: the workspaces that reach it */
   set?: number
-  /** a direct dependency: the workspaces its row lands in */
+  /**
+   * The workspaces its row lands in, when the row says them: a direct
+   * dependency, or a row the diff gives no reach of its own
+   */
   reach?: number[]
   workspaces: number[]
   brings?: DirectRow['brings']
@@ -346,11 +356,13 @@ const transitiveSubject = (
     // as the list's `for` says them
     dependents:
       r.kind === 're-resolution' ?
-        { importers: [], consumers: r.follows ? r.consumers : r.kept }
+        { sets: [], consumers: r.follows ? r.consumers : r.kept }
       : r.kind === 'instance' || r.kind === 'dependencies' ?
-        { importers: workspaces, consumers: r.consumers }
+        { sets: r.importers, consumers: r.consumers }
       : undefined,
     set: r.set,
+    // a re-resolution, or an instance, where the list says it lands
+    reach: r.set === undefined ? workspaces : undefined,
     workspaces,
     slots: r.slots,
     peers: r.peers,
@@ -496,9 +508,46 @@ const slotPara = ({ name, from, to }: SlotChange) => {
   )
 }
 
+/** a dependency of a workspace added or removed with it */
+const workspaceSlotPara = (
+  mark: Mark,
+  { name, type, target }: WorkspaceSlot,
+) =>
+  para(
+    [
+      [glyph(mark), seg(safe(name)), seg('  ')],
+      [
+        seg(
+          safe(
+            (!target ? '(unresolved)'
+            : !target.kind && target.name === name ?
+              short(target.version)
+            : pkgText(target)) +
+              (type === 'prod' ? '' : ` (${type})`),
+          ),
+          { dim: true },
+        ),
+      ],
+    ],
+    { long: 'value', hang: 4 },
+  )
+
 /** a package's key among the instances of a graph */
 const refKey = ({ kind, name, version }: PackageRef) =>
   JSON.stringify([kind, name, version])
+
+/** the instances of each package at a version, by graph */
+const made = new WeakMap<Graph, Map<string, DepID[]>>()
+const idsOf = (graph: Graph) => {
+  const known = made.get(graph)
+  if (known) return known
+  const ids = new Map<string, DepID[]>()
+  for (const node of graph.nodes.values()) {
+    push(ids, refKey(refOf(node)), node.id)
+  }
+  made.set(graph, ids)
+  return ids
+}
 
 /**
  * `raw` as the diff says it: the diff says a url without its
@@ -516,6 +565,57 @@ const sameAs = (said: string, raw: string) => {
     at = found + part.length
   }
   return at === raw.length
+}
+
+/** the ids of a package at a version in a graph, if it has some */
+const idsAt = (graph: Graph, ref: PackageRef) => {
+  const ids = idsOf(graph)
+  const key = refKey(ref)
+  if (ids.has(key) || !key.includes('***')) return ids.get(key)
+  // a url said without its credentials
+  const found = [...ids]
+    .filter(([k]) => sameAs(key, k))
+    .flatMap(([, list]) => list)
+  return found.length ? found : undefined
+}
+
+/**
+ * Where a package is reached in a graph: the workspaces, as indexes
+ * into `diff.importers`, that depend on the instances of `ids` the
+ * graph has, else on any instance of it at its version, through other
+ * packages and workspaces too. With `by`, only through the instances
+ * of those packages that depend on it. Under `--scope`, only the
+ * workspaces the diff names, which are those inside the scope.
+ */
+export const reachedOn = (
+  diff: LockfileDiff,
+  graph: Graph,
+): Reached => {
+  const inside =
+    diff.filter?.scope === undefined ?
+      undefined
+    : new Set(diff.sets.flat())
+  return (ref, ids, by) => {
+    const at = ids.filter(id => graph.nodes.has(id))
+    const through =
+      by && new Set(by.flatMap(d => idsAt(graph, d) ?? []))
+    // every package and workspace above them, walking the edges back
+    const above = new Set(
+      (at.length ? at : (idsAt(graph, ref) ?? []))
+        .map(id => graph.nodes.get(id))
+        .filter(node => node !== undefined)
+        .flatMap(node => [...node.edgesIn].map(e => e.from))
+        .filter(node => !through || through.has(node.id)),
+    )
+    for (const node of above) {
+      for (const { from } of node.edgesIn) above.add(from)
+    }
+    return [...above]
+      .filter(node => graph.importers.has(node))
+      .map(node => diff.importers.indexOf(importerPath(node.id)))
+      .filter(i => !inside || inside.has(i))
+      .sort((a, b) => a - b)
+  }
 }
 
 /** one way down from the workspaces, and the workspaces that take it */
@@ -543,29 +643,6 @@ export const detailOf = ({
 }: DetailInput) => {
   const graphs = { base, head }
   const all = rows.sections.flatMap(s => s.rows)
-
-  /** the instances of each package at a version, by graph */
-  const made = new Map<Graph, Map<string, DepID[]>>()
-  const idsOf = (graph: Graph) => {
-    const known = made.get(graph)
-    if (known) return known
-    const ids = new Map<string, DepID[]>()
-    for (const node of graph.nodes.values()) {
-      push(ids, refKey(refOf(node)), node.id)
-    }
-    made.set(graph, ids)
-    return ids
-  }
-  const idsAt = (graph: Graph, ref: PackageRef) => {
-    const ids = idsOf(graph)
-    const key = refKey(ref)
-    if (ids.has(key) || !key.includes('***')) return ids.get(key)
-    // a url said without its credentials
-    const found = [...ids]
-      .filter(([k]) => sameAs(key, k))
-      .flatMap(([, list]) => list)
-    return found.length ? found : undefined
-  }
 
   /**
    * The routes to a package at a version: on head, on base for a
@@ -692,7 +769,15 @@ export const detailOf = ({
     // the workspaces and the packages it moved for
     const names = [
       ...new Set([
-        ...pathsOf(dependents?.importers ?? []),
+        ...pathsOf(
+          [
+            ...new Set(
+              (dependents?.sets ?? []).flatMap(i =>
+                diff.sets.slice(i, i + 1).flat(),
+              ),
+            ),
+          ].sort((a, b) => a - b),
+        ),
         ...(dependents?.consumers ?? []).map(c =>
           safe(consumerText(c)),
         ),
@@ -941,6 +1026,61 @@ export const detailOf = ({
     ]
   }
 
+  /**
+   * A row of `WORKSPACES`: its path and the name of one added, removed
+   * or moved, what happened to it, how many rows land in it, and the
+   * dependencies of one added or removed
+   */
+  const workspaceDetail = (row: WorkspaceRow): Para[] => {
+    const { change, counts } = row
+    const slots =
+      change?.change === 'added' || change?.change === 'removed' ?
+        change.slots.map(slot =>
+          workspaceSlotPara(GLYPHS[change.change], slot),
+        )
+      : undefined
+    const first = rowPara(cells(row), {
+      indent: 0,
+      bold: true,
+      versions: false,
+    })
+    return [
+      change?.name === undefined ?
+        first
+      : {
+          ...first,
+          pieces: [...first.pieces, [seg(`(${safe(change.name)})`)]],
+        },
+      para(
+        joined(
+          [
+            !change ? 'workspace'
+            : change.change === 'moved' ?
+              'workspace moved, inferred from its dependencies'
+            : `workspace ${change.change}`,
+            counts.direct > 0 &&
+              `${plural(
+                counts.direct,
+                'direct dependency',
+                'direct dependencies',
+              )} changed`,
+            plural(counts.changes, 'change'),
+            slots?.length === 0 && 'no dependencies',
+          ]
+            .filter(isText)
+            .map(w => [seg(w, { dim: true })]),
+          seg(SEP, { dim: true }),
+        ),
+        { indent: 0, hang: 0, sep: SEP },
+      ),
+      ...(slots?.length ?
+        [...heading('ITS DEPENDENCIES'), ...slots]
+      : []),
+      para([], { indent: 0 }),
+      para([[seg(NARROWS, { dim: true })]], { indent: 0 }),
+    ]
+  }
+
   const make = (entry: Entry): Para[] => {
     if (entry.kind !== 'row') {
       return [
@@ -963,6 +1103,8 @@ export const detailOf = ({
     switch (row.kind) {
       case 'check':
         return checkDetail(row)
+      case 'workspace':
+        return workspaceDetail(row)
       case 'folded':
       case 'follows': {
         // what the class is, and its members, each said once: links
@@ -984,12 +1126,15 @@ export const detailOf = ({
     }
   }
 
-  // routes are walked again only when the cursor moves
+  // routes are walked again only when the cursor moves; a `▾ N more`
+  // says how many rows it lists, which a narrowing changes
   let last: { key: string; paras: Para[] } | undefined
   return (entry: Entry): Para[] => {
-    if (last?.key !== entry.key) {
-      last = { key: entry.key, paras: make(entry) }
-    }
+    const key =
+      entry.kind === 'more' ?
+        JSON.stringify([entry.key, entry.more])
+      : entry.key
+    if (last?.key !== key) last = { key, paras: make(entry) }
     return last.paras
   }
 }
