@@ -31,8 +31,10 @@ export const escapeScopedNamesSlashes = (query: string): string =>
     (_, scope: string) => `${scope}\\/`,
   )
 
+// a dot that is already escaped stays as it is: `\\.` would read as an
+// escaped backslash
 export const escapeDots = (query: string): string =>
-  query.replaceAll('.', '\\.')
+  query.replace(/\\?\./g, '\\.')
 
 export const unescapeDots = (query: string): string =>
   query.replaceAll('\\.', '.')
@@ -62,10 +64,13 @@ const selectorPseudos = new Set(['has', 'is', 'not'])
 const invalid = (message: string, found: string) =>
   syntaxError(message, { code: 'EQUERY', found })
 
+// an attribute selector, up to its `]`, ending in an operator
+const danglingOperator = /(?<!\\)[*^$~|]\s*$/
+
 /**
  * Checks a parsed selector against the DSS grammar.
  * `forgiving`: inside `:is()`, only bare words / strings / empty
- * `#` `[]` and part selectors are rejected.
+ * `#` and part selectors are rejected.
  * `nested`: inside `:not()`/`:is()`/`:has()` (part selectors rejected).
  */
 const validate = (
@@ -79,15 +84,9 @@ const validate = (
     throw invalid('Empty selector', query)
   }
   nodes.forEach((node, i) => {
-    // `#` / `[]`: nothing to match
-    if (
-      (node.type === 'id' && !node.value) ||
-      (node.type === 'attribute' && !node.attribute)
-    ) {
-      throw invalid(
-        'Unsupported selector',
-        node.type === 'id' ? '#' : '[]',
-      )
+    // `#`: nothing to match. postcss itself refuses a `[]`
+    if (node.type === 'id' && !node.value) {
+      throw invalid('Unsupported selector', '#')
     }
     if (isCombinatorNode(node)) {
       if (forgiving) return
@@ -180,6 +179,25 @@ export const parse = (
   const escapedQuery = escapeDots(escapeScopedNamesSlashes(query))
   const transformAst = (root: Root) => {
     root.walk((node: PostcssNode) => {
+      // postcss keeps the whitespace of an empty selector, as in
+      // `:not( )` or `#a, `, as a string node with no value
+      if (node.type === 'string' && !node.value) {
+        node.remove()
+        return
+      }
+      // postcss drops an attribute operator with no value: `[name^]`
+      // would read as `[name]`
+      if (
+        isAttributeNode(node) &&
+        !node.operator &&
+        danglingOperator.test(
+          escapedQuery.slice(node.sourceIndex).replace(/\].*/s, ''),
+        )
+      ) {
+        throw new Error(
+          'Expected a value after the attribute operator.',
+        )
+      }
       // clean up the escaped dots
       if (node.value && typeof node.value === 'string') {
         node.value = unescapeDots(node.value)

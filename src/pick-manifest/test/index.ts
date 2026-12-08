@@ -14,7 +14,7 @@ import {
 type PickManifestModule = typeof import('../src/index.ts')
 
 // don't need to run, just for typechecking
-const typechecks = () => {
+const _typechecks = () => {
   // verify node version can be a string
   platformCheck({}, '1.2.3')
   const paku = {} as unknown as Packument
@@ -29,7 +29,6 @@ const typechecks = () => {
   //@ts-expect-error
   mm.true = false
 }
-void typechecks
 
 t.test('basic carat range selection', t => {
   const metadata = {

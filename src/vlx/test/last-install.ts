@@ -75,8 +75,7 @@ t.test('lastInstall', async t => {
   const options = {
     packageJson: new PackageJson(),
   } as unknown as VlxOptions
-  const { vlxInfo } = await import('../src/info.ts')
-  void vlxInfo
+  await import('../src/info.ts')
 
   const mocked = await t.mockImport<
     typeof import('../src/last-install.ts')

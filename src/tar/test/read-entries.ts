@@ -302,6 +302,7 @@ t.test('path option', t => {
 })
 
 t.test('entry sizes that are not safe integers', t => {
+  // tar drops the pax record, the header size stands
   for (const size of ['1.5', '9007199254740993', '1e400']) {
     const record = paxRecord(`size=${size}`)
     const tar = makeTar([
@@ -314,19 +315,11 @@ t.test('entry sizes that are not safe integers', t => {
       { path: 'package/x', size: 1 },
       'x',
     ])
-    t.throws(
-      () => readEntries(tar),
-      {
-        message: 'Invalid tarball: entry size is not a safe integer',
-        cause: { offset: 1024 },
-      },
-      size,
-    )
-    t.throws(
-      () => unpackSync(tar, t.testdirName),
-      {
-        message: 'Invalid tarball: entry size is not a safe integer',
-      },
+    t.strictSame(shape(readEntries(tar)), ['x x'], size)
+    unpackSync(tar, t.testdirName)
+    t.equal(
+      readFileSync(t.testdirName + '/x', 'utf8'),
+      'x',
       `unpack, ${size}`,
     )
   }
