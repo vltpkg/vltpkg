@@ -280,6 +280,22 @@ t.test('dev-only and optional-only families', async t => {
   ])
 })
 
+t.test('a family is what prints alike', async t => {
+  const result = structuredClone(family('dev', 10))
+  // a control character, and the text of its escape
+  for (const [i, p] of result.packages.entries()) {
+    for (const v of p.versions ?? []) {
+      if (v.via) {
+        v.via.name =
+          i % 2 ? `top${String.fromCodePoint(7)}` : 'top\\u{7}'
+      }
+    }
+  }
+  t.strictSame(lines(result), [
+    '+ 10 dev-only packages  via top\\u{7} (--all lists them)',
+  ])
+})
+
 /**
  * `n` packages that each re-resolve a dependency onto a version that
  * was already locked, the old one staying; with `changed`, as part of

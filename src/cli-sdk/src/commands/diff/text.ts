@@ -5,10 +5,11 @@ import type {
 } from '@vltpkg/graph'
 import { styleText } from 'node:util'
 import { escapeUntrusted as esc } from './escape.ts'
+import { checkRows, foldedRows, SHARED } from './rows.ts'
+import type { Cause, CheckKeys, CheckRow } from './rows.ts'
 import {
   alsoSection,
   directSection,
-  peerVariants,
   pkgText,
   placeText,
 } from './text-direct.ts'
@@ -16,8 +17,8 @@ import { inFullSection } from './text-full.ts'
 import { allOnlyRows, transitiveSection } from './text-transitive.ts'
 
 type Advisory = LockfileDiffTypes.Advisory
+type ContentChange = LockfileDiffTypes.ContentChange
 type ContentField = LockfileDiffTypes.ContentField
-type ContentMember = LockfileDiffTypes.ContentMember
 type Filter = LockfileDiffTypes.Filter
 type PackageRef = LockfileDiffTypes.PackageRef
 type Side = LockfileDiffTypes.Side
@@ -79,9 +80,6 @@ export const FIELD_WORDS: Record<ContentField, string> = {
   bins: 'bins',
   typeTarget: 'types target',
 }
-
-/** the fields whose groups hold their values once */
-const SHARED = new Set<ContentField>(['origin', 'format', 'flags'])
 
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`
@@ -150,9 +148,12 @@ const counts = (diff: LockfileDiff) => {
   const same = totals.changed - other
   let more = 0
   let fewer = 0
-  for (const { n } of peerVariants(diff)) {
-    if (n > 0) more += n
-    else fewer -= n
+  for (const f of foldedRows(diff)) {
+    if (f.kind !== 'variants') continue
+    for (const { n } of f.members) {
+      if (n > 0) more += n
+      else fewer -= n
+    }
   }
   return (
     records +
@@ -188,6 +189,24 @@ const rank = (severity: string) => {
   )
 }
 
+/** the identifiers of advisories by severity: `high A, B; medium C` */
+const severityWords = (list: Advisory[]) => {
+  const ids = new Map<string, string[]>()
+  for (const a of list) {
+    // as the lookup returns it, which may be none
+    const severity = (a.severity as string | undefined) ?? ''
+    push(ids, severity, esc(a.id ?? a.type))
+  }
+  return [...ids]
+    .sort(([a], [b]) => rank(a) - rank(b) || cmp(a, b))
+    .map(
+      ([severity, list]) =>
+        (severity ? `${esc(severity)} ` : '') +
+        list.sort(cmp).join(', '),
+    )
+    .join('; ')
+}
+
 /**
  * Advisories by package, each package with how many it has and its
  * identifiers grouped by severity: `high A, B; medium C`.
@@ -195,51 +214,61 @@ const rank = (severity: string) => {
 export const advisoryGroups = (list: Advisory[]) => {
   const packages = new Map<
     string,
-    { ref: Advisory; count: number; ids: Map<string, string[]> }
+    { ref: Advisory; list: Advisory[] }
   >()
   for (const a of list) {
     const key = JSON.stringify([a.name, a.version])
-    const p = packages.get(key) ?? {
-      ref: a,
-      count: 0,
-      ids: new Map<string, string[]>(),
-    }
+    const p = packages.get(key) ?? { ref: a, list: [] }
     packages.set(key, p)
-    p.count++
-    // as the lookup returns it, which may be none
-    const severity = (a.severity as string | undefined) ?? ''
-    push(p.ids, severity, esc(a.id ?? a.type))
+    p.list.push(a)
   }
-  return [...packages.values()].map(({ ref, count, ids }) => ({
+  return [...packages.values()].map(({ ref, list }) => ({
     ref,
-    count,
-    words: [...ids]
-      .sort(([a], [b]) => rank(a) - rank(b) || cmp(a, b))
-      .map(
-        ([severity, list]) =>
-          (severity ? `${esc(severity)} ` : '') +
-          list.sort(cmp).join(', '),
-      )
-      .join('; '),
+    count: list.length,
+    words: severityWords(list),
   }))
 }
 
-/** the replacements of the versions of a registry package */
-export const replacementsOf = (diff: LockfileDiff, name: string) =>
-  diff.packages.find(p => !p.kind && p.name === name)?.replacements ??
-  []
+/** what a content change did to its values, or to a member's */
+const changeText = (
+  { field, change }: ContentChange,
+  { from, to }: { from?: unknown; to?: unknown },
+) => {
+  const value = (v: unknown) => valueText(field, v)
+  return (
+    change === 'added' ? `added ${value(to)}`
+    : change === 'removed' ? `removed (was ${value(from)})`
+    : `${value(from)} → ${value(to)}`
+  )
+}
 
-const checkFirst = (diff: LockfileDiff, all: boolean) => {
-  const rows: TextRow[] = []
-  // a text prints once: the peer variants of a version share it
-  const seen = new Set<string>()
-  const add = (r: TextRow) => {
-    const text = r.cells.join('  ')
-    if (seen.has(text)) return
-    seen.add(text)
-    rows.push(r)
-  }
-  const row = (text: string) => add({ cells: [text] })
+const causeText = (cause: Cause) =>
+  cause.kind === 'url' ?
+    `url ${esc(cause.url)} is not where its registry serves it`
+  : cause.kind === 'integrity' ? 'no integrity'
+  : `unknown flag bits in stored flags ${valueText('flags', cause.flags)}`
+
+/** how `Check first` tells values apart: as it prints them */
+const printed: CheckKeys = {
+  ref: refText,
+  change: changeText,
+  cause: causeText,
+}
+
+const unclassifiedValues = (u: Unclassified) =>
+  `${u.base === undefined ? '(none)' : esc(u.base)} → ` +
+  (u.head === undefined ? '(none)' : esc(u.head))
+
+/**
+ * A row of `Check first` as the text says it, one sentence. With
+ * `all`, a group lists its members; else it names them when they are
+ * few, and says that `--all` lists them.
+ */
+export const checkText = (
+  row: CheckRow,
+  diff: LockfileDiff,
+  all = false,
+): TextRow => {
   // names the members of a group, or folds them when there are more
   // than `inline`
   const group = (
@@ -254,199 +283,136 @@ const checkFirst = (diff: LockfileDiff, all: boolean) => {
         members: names,
       }
 
-  // a difference no entry names, with its raw key: one row per record
-  const records = new Map<string, Unclassified[]>()
-  for (const u of diff.unclassified) {
-    const record =
-      u.kind === 'tuple' ? u.key.replace(/ .*/s, '') : u.key
-    push(records, `${u.kind} ${record}`, u)
-  }
-  const values = (u: Unclassified) =>
-    `${u.base === undefined ? '(none)' : esc(u.base)} → ` +
-    (u.head === undefined ? '(none)' : esc(u.head))
-  for (const [record, list] of records) {
-    const [u, ...more] = list
-    if (u && !more.length) {
-      row(`unclassified ${u.kind} ${esc(u.key)}  ${values(u)}`)
-      continue
-    }
-    const id = record.slice(record.indexOf(' ') + 1)
-    add(
-      group(
-        `unclassified ${esc(record)}  ${list.length} differences`,
-        list.map(
-          s => `${esc(s.key.slice(id.length + 1))}  ${values(s)}`,
-        ),
-        0,
-      ),
-    )
-  }
-
-  for (const o of diff.options) {
-    const value = (v: string | undefined, none: string) =>
-      v === undefined ? none : `"${esc(v)}"`
-    row(
-      `option ${esc(o.section)}:` +
-        (o.key === undefined ? '' : ` ${esc(o.key)}`) +
-        ` ${value(o.from, '(missing)')} → ${value(o.to, '(removed)')}` +
-        (o.packages ?
-          `  (${plural(o.packages, 'package')} moved with it)`
-        : ''),
-    )
-  }
-
-  // the integrity of a record whose artifact format switched is said
-  // on the format row
-  const keyOf = (m: ContentMember) =>
-    'id' in m ? m.id : `${m.base} ${m.head}`
-  const switched = new Set(
-    diff.content
-      .filter(c => c.field === 'format')
-      .flatMap(c => c.members.map(keyOf)),
-  )
-  const replaced = new Map<string, ContentMember>()
-  for (const c of diff.content) {
-    if (c.field !== 'integrity' || c.change !== 'changed') continue
-    for (const m of c.members) {
-      if (switched.has(keyOf(m))) replaced.set(keyOf(m), m)
-    }
-  }
-  const entries = diff.totals.entries.head
-  for (const c of diff.content) {
-    if (c.storedOnly || c.field === 'dev' || c.field === 'optional') {
-      continue
-    }
-    const words = FIELD_WORDS[c.field]
-    const value = (v: unknown) => valueText(c.field, v)
-    const change = ({
-      from,
-      to,
-    }: {
-      from?: unknown
-      to?: unknown
-    }) =>
-      c.change === 'added' ? `added ${value(to)}`
-      : c.change === 'removed' ? `removed (was ${value(from)})`
-      : `${value(from)} → ${value(to)}`
-    if (c.field === 'integrity' && c.change === 'changed') {
-      // one row per package
-      for (const m of c.members) {
-        if (replaced.has(keyOf(m))) continue
-        row(`${refText(m)}  integrity replaced  ${change(m)}`)
-      }
-      continue
-    }
-    const shared = SHARED.has(c.field)
-    const integrity = [
-      ...new Set(
-        c.members.flatMap(m => {
-          const r = c.field === 'format' && replaced.get(keyOf(m))
-          return r ?
-              [
-                `${refText(r)}  integrity ${esc(String(r.from))} → ${esc(String(r.to))}`,
-              ]
-            : []
-        }),
-      ),
-    ]
-    const tail = integrity.length ? ', integrity differs with it' : ''
-    // one row per before and after value; integrity added or removed
-    // groups in bulk
-    const buckets = new Map<string, ContentMember[]>()
-    for (const m of c.members) {
-      push(
-        buckets,
-        shared ? change(c)
-        : c.field === 'integrity' ? c.change
-        : change(m),
-        m,
-      )
-    }
-    for (const [what, members] of buckets) {
-      const names = [...new Set(members.map(refText))]
-      const said: TextRow[] =
-        names.length === 1 ?
-          members.map(m => ({
-            cells: [
-              `${refText(m)}  ${words}  ${change(shared ? c : m)}${tail}`,
-            ],
-          }))
-        : [
-            group(
-              `${words}  ${what}${tail}  ` +
-                `${members.length} of ${entries} lockfile entries`,
-              names,
+  switch (row.kind) {
+    case 'unclassified': {
+      // a difference no entry names, with its raw key
+      const { record, differences } = row
+      const [u, ...more] = differences
+      return more.length ?
+          group(
+            `unclassified ${u.kind} ${esc(record)}  ${differences.length} differences`,
+            differences.map(
+              s =>
+                `${esc(s.key.slice(record.length + 1))}  ${unclassifiedValues(s)}`,
             ),
-          ]
-      for (const r of said) {
-        add(all && integrity.length ? { ...r, sub: integrity } : r)
+            0,
+          )
+        : {
+            cells: [
+              `unclassified ${u.kind} ${esc(u.key)}  ${unclassifiedValues(u)}`,
+            ],
+          }
+    }
+    case 'option': {
+      const o = row.option
+      const value = (v: string | undefined, none: string) =>
+        v === undefined ? none : `"${esc(v)}"`
+      return {
+        cells: [
+          `option ${esc(o.section)}:` +
+            (o.key === undefined ? '' : ` ${esc(o.key)}`) +
+            ` ${value(o.from, '(missing)')} → ${value(o.to, '(removed)')}` +
+            (o.packages ?
+              `  (${plural(o.packages, 'package')} moved with it)`
+            : ''),
+        ],
+      }
+    }
+    case 'content': {
+      const { content: c, members, integrity } = row
+      const [m, ...more] = members
+      if (c.field === 'integrity' && c.change === 'changed') {
+        return {
+          cells: [
+            `${refText(m)}  integrity replaced  ${changeText(c, m)}`,
+          ],
+        }
+      }
+      const words = FIELD_WORDS[c.field]
+      const shared = SHARED.has(c.field)
+      const tail =
+        integrity.length ? ', integrity differs with it' : ''
+      const said: TextRow =
+        more.length ?
+          group(
+            `${words}  ` +
+              (shared ? changeText(c, c)
+              : c.field === 'integrity' ? c.change
+              : changeText(c, m)) +
+              `${tail}  ` +
+              `${members.length} of ${diff.totals.entries.head} lockfile entries`,
+            [...new Set(members.map(refText))],
+          )
+        : {
+            cells: [
+              `${refText(m)}  ${words}  ${changeText(c, shared ? c : m)}${tail}`,
+            ],
+          }
+      return all && integrity.length ?
+          {
+            ...said,
+            sub: [
+              ...new Set(
+                integrity.map(
+                  r =>
+                    `${refText(r)}  integrity ${esc(String(r.from))} → ${esc(String(r.to))}`,
+                ),
+              ),
+            ],
+          }
+        : said
+    }
+    case 'name': {
+      const i = row.inconsistency
+      return {
+        cells: [
+          `${i.side} lockfile: ${refText(i.package)} is stored under the name "${esc(i.found)}"`,
+        ],
+      }
+    }
+    case 'cause': {
+      const cause = causeText(row.cause)
+      const names = row.members.map(refText)
+      const [one, ...more] = names
+      return one && !more.length ?
+          { cells: [`${one}  ${cause}`] }
+        : group(
+            `${cause}  ${names.length} of ${row.of} new versions`,
+            names,
+          )
+    }
+    case 'advisory': {
+      // what a version brings in that the version it replaces does
+      // not have
+      const { ref, advisories, from } = row
+      const count = advisories.length
+      return {
+        cells: [
+          `${pkgText(ref)}  ${plural(count, 'advisory', 'advisories')} ` +
+            (from !== undefined ? `that ${short(from)} does not have`
+            : count === 1 ? 'comes with it'
+            : 'come with it') +
+            `: ${severityWords(advisories)}`,
+        ],
       }
     }
   }
+}
 
-  for (const i of diff.inconsistencies) {
-    if (i.kind !== 'name') continue
-    row(
-      `${i.side} lockfile: ${refText(i.package)} is stored under the name "${esc(i.found)}"`,
-    )
-  }
-
-  // what a version new on head is fetched from, one row per cause
-  const causes = new Map<string, string[]>()
-  let added = 0
-  for (const p of diff.packages) {
-    for (const v of p.versions ?? []) {
-      const a = v.artifact
-      if (!a) continue
-      added++
-      const name = refText({ ...p, version: v.version })
-      if (!p.kind && a.resolved !== undefined) {
-        push(
-          causes,
-          `url ${esc(a.resolved)} is not where its registry serves it`,
-          name,
-        )
-      }
-      if (!p.kind && a.integrity === undefined) {
-        push(causes, 'no integrity', name)
-      }
-      if (a.flags !== undefined) {
-        push(
-          causes,
-          `unknown flag bits in stored flags ${valueText('flags', a.flags)}`,
-          name,
-        )
-      }
-    }
-  }
-  for (const [cause, names] of [...causes].sort(([a], [b]) =>
-    cmp(a, b),
-  )) {
-    const [one, ...more] = names
-    add(
-      one && !more.length ?
-        { cells: [`${one}  ${cause}`] }
-      : group(
-          `${cause}  ${names.length} of ${added} new versions`,
-          names,
-        ),
-    )
-  }
-
-  // what a version brings in that the version it replaces does not have
-  for (const { ref, count, words } of advisoryGroups(
-    diff.advisories?.introduced ?? [],
-  )) {
-    const from = replacementsOf(diff, ref.name).find(
-      r => r.to === ref.version,
-    )?.from
-    row(
-      `${pkgText(ref)}  ${plural(count, 'advisory', 'advisories')} ` +
-        (from !== undefined ? `that ${short(from)} does not have`
-        : count === 1 ? 'comes with it'
-        : 'come with it') +
-        `: ${words}`,
-    )
+/**
+ * The rows of `Check first`, each with its sentence (`checkText`), as
+ * the text prints them: values that print alike are one row, and a
+ * sentence prints once.
+ */
+export const checkFirstRows = (diff: LockfileDiff, all = false) => {
+  const rows: { row: CheckRow; text: TextRow }[] = []
+  const seen = new Set<string>()
+  for (const row of checkRows(diff, printed)) {
+    const text = checkText(row, diff, all)
+    const said = text.cells.join('  ')
+    if (seen.has(said)) continue
+    seen.add(said)
+    rows.push({ row, text })
   }
   return rows
 }
@@ -521,7 +487,10 @@ export const lockfileDiffDocument = (
   // shared, so `all` lists a set of workspaces on its first row only
   const where = placeText(diff, all)
   const sections = [
-    { title: 'Check first', rows: checkFirst(diff, all) },
+    {
+      title: 'Check first',
+      rows: checkFirstRows(diff, all).map(r => r.text),
+    },
     { title: 'Workspaces', rows: diff.workspaces.map(workspaceRow) },
     directSection(diff, { all }, where),
     transitiveSection(diff, { all }, where),
