@@ -41,7 +41,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 120x36 > must match snapshot
  3 RE-RESOLVED ───────────────────────────────────────────────────── │
   → vscode-languageserver-types 3.17.5 → 3.18.0    for @vscode/emme… │
   → vscode-languageserver-prot… 3.17.5 → 3.18.2    for @volar/langu… │
- ↑↓ move   ⏎ read   / find   q quit                                                                                1/23
+ ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                               1/23
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 120x36, colour > must match snapshot 1`] = `
@@ -80,7 +80,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 120x36, colour > must match 
  3 RE-RESOLVED ───────────────────────────────────────────────────── │
   → vscode-languageserver-types 3.17.5 → 3.18.0    for @vscode/emme… │
   → vscode-languageserver-prot… 3.17.5 → 3.18.2    for @volar/langu… │
- ↑↓ move   ⏎ read   / find   q quit                                                                                1/23 
+ ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                               1/23 
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 200x60 > must match snapshot 1`] = `
@@ -143,7 +143,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 200x60 > must match snapshot
                                                                                                                                        │
                                                                                                                                        │
                                                                                                                                        │
- ↑↓ move   ⏎ read   / find   q quit                                                                                                                                                                1/23
+ ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                                                                                                               1/23
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 200x60, colour > must match snapshot 1`] = `
@@ -206,7 +206,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 200x60, colour > must match 
                                                                                                                                        │
                                                                                                                                        │
                                                                                                                                        │
- ↑↓ move   ⏎ read   / find   q quit                                                                                                                                                                1/23 
+ ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                                                                                                               1/23 
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 60x10 > must match snapshot 1`] = `
@@ -219,7 +219,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 60x10 > must match snapshot 
   ▲ cliui              8.0.1 → 9.0.1      www/docs
   ▲ emoji-regex        8.0.0 → 10.6.0     www/docs
   ▲ string-width       4.2.3 → 7.2.0      www/docs
- ↑↓ move   ⏎ open   / find   q quit                    1/23
+ ↑↓ move   ⏎ open   / find   ? legend   q quit         1/23
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 60x10, colour > must match snapshot 1`] = `
@@ -232,7 +232,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 60x10, colour > must match s
   ▲ cliui              8.0.1 → 9.0.1      www/docs          
   ▲ emoji-regex        8.0.0 → 10.6.0     www/docs          
   ▲ string-width       4.2.3 → 7.2.0      www/docs          
- ↑↓ move   ⏎ open   / find   q quit                    1/23 
+ ↑↓ move   ⏎ open   / find   ? legend   q quit         1/23 
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 80x24 > must match snapshot 1`] = `
@@ -259,7 +259,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 80x24 > must match snapshot 
   + string-width                  8.2.2              www/docs
   + vscode-jsonrpc                9.0.1              www/docs
   + vscode-languageserver-protoc… 3.18.2             www/docs
- ↑↓ move   ⏎ open   / find   q quit                                        1/23
+ ↑↓ move   ⏎ open   / find   d direct   i hidden   ? legend   q quit       1/23
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 80x24, colour > must match snapshot 1`] = `
@@ -286,5 +286,5 @@ exports[`test/commands/diff/app.ts > TAP > frames > 80x24, colour > must match s
   + string-width                  8.2.2              www/docs          
   + vscode-jsonrpc                9.0.1              www/docs          
   + vscode-languageserver-protoc… 3.18.2             www/docs          
- ↑↓ move   ⏎ open   / find   q quit                                        1/23 
+ ↑↓ move   ⏎ open   / find   d direct   i hidden   ? legend   q quit       1/23 
 `

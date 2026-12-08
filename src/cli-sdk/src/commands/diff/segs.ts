@@ -13,6 +13,8 @@ export type Seg = {
   colour?: Colour
   bold?: boolean
   dim?: boolean
+  /** a chip of line 3: the colours swapped */
+  inverse?: boolean
   /** a glyph keeps its colour on the cursor's bar */
   glyph?: boolean
 }

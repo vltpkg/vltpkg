@@ -7,9 +7,10 @@ import { Box, Text, useApp, useInput, useWindowSize } from 'ink'
 import { styleText } from 'node:util'
 import { createElement as $, useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
-import { detailOf, linesOf } from './detail.ts'
+import { detailOf, linesOf, words } from './detail.ts'
+import type { Para } from './detail.ts'
 import type { DirectRow, NonEmpty, TransitiveRow } from './rows.ts'
-import { viewerRows } from './sections.ts'
+import { queryOpens, viewerRows } from './sections.ts'
 import type {
   Entry,
   Listed,
@@ -19,17 +20,12 @@ import type {
 } from './sections.ts'
 import { cut, fit, lengthOf, safe, seg, widthOf } from './segs.ts'
 import type { Seg } from './segs.ts'
-import {
-  actionsOf,
-  listingOf,
-  reduce,
-  searchRows,
-  startOf,
-} from './state.ts'
+import { actionsOf, listingOf, reduce, startOf } from './state.ts'
 import type { Line, State, Stop, ViewerInput } from './state.ts'
 import { nameText, pkgText } from './text-direct.ts'
 import { familyName, nextText } from './text-transitive.ts'
 import {
+  countsOf,
   filterText,
   pathText,
   plural,
@@ -49,6 +45,7 @@ import {
   PANE,
   RULE,
   SECTION_COLOURS,
+  TAGS,
 } from './theme.ts'
 import type { Colour, Mark } from './theme.ts'
 
@@ -266,42 +263,18 @@ export const cellsOf = (diff: LockfileDiff) => {
   return of
 }
 
-/**
- * The package entry a row is about, which Search finds it by: none for
- * a row of `CHECK FIRST`, a family or a class.
- */
-export const packageOf = (diff: LockfileDiff) => {
-  const indexes = new Map(
-    diff.packages.map((p, i) => [
-      JSON.stringify([p.kind, p.name]),
-      i,
-    ]),
-  )
-  const find = (t?: PackageRef) =>
-    t && indexes.get(JSON.stringify([t.kind, t.name]))
-  return (row: ViewerRow): number | undefined =>
-    row.kind === 'transitive' ? row.row.packageIndex
-    : row.kind === 'member' ? find(row.member)
-    : row.kind === 'direct' ?
-      row.rows
-        .map(r =>
-          isDirectRow(r) ? r.packageIndex : find(r.to ?? r.from),
-        )
-        .find(i => i !== undefined)
-    : undefined
-}
-
 type Style =
   | Colour
   | typeof CURSOR.text
   | typeof CURSOR.background
   | 'bold'
   | 'dim'
+  | 'inverse'
 
 /** a line as the terminal prints it, on the cursor's bar or not */
 const paint = (segs: Seg[], color: boolean, bar = false) =>
   segs
-    .map(({ text, colour, bold, dim, glyph }) => {
+    .map(({ text, colour, bold, dim, inverse, glyph }) => {
       const style: Style[] =
         bar ?
           [
@@ -310,9 +283,12 @@ const paint = (segs: Seg[], color: boolean, bar = false) =>
             'bold',
             CURSOR.background,
           ]
-        : [colour, bold && 'bold', dim && 'dim'].filter(
-            (f): f is Style => !!f,
-          )
+        : [
+            colour,
+            bold && 'bold',
+            dim && 'dim',
+            inverse && 'inverse',
+          ].filter((f): f is Style => !!f)
       return color && text && style.length ?
           styleText(style, text, { validateStream: false })
         : text
@@ -423,13 +399,23 @@ const listHints = (pane: boolean): Hint[] => [
   { key: '↑↓', word: 'move', drop: 2 },
   { key: '⏎', word: pane ? 'read' : 'open', drop: 0 },
   { key: '/', word: 'find', drop: 1 },
+  { key: 'd', word: 'direct', drop: 3 },
+  { key: 'i', word: 'hidden', drop: 4 },
+  { key: '?', word: 'legend', drop: 0 },
   { key: 'q', word: 'quit', drop: 0 },
 ]
 
-const SEARCH_HINTS: Hint[] = [
-  { key: '↑↓', word: 'move', drop: 0 },
-  { key: '⏎', word: 'open', drop: 0 },
-  { key: 'esc', word: 'back', drop: 0 },
+/** while the query has the keys, every other key is text */
+const QUERY_HINTS: Hint[] = [
+  { key: '⏎', word: 'keep', drop: 0 },
+  { key: 'esc', word: 'clear', drop: 0 },
+]
+
+/** `↑↓` scrolls the legend when it does not fit */
+const legendHints = (scrolls: boolean): Hint[] => [
+  ...(scrolls ? [{ key: '↑↓', word: 'scroll', drop: 1 }] : []),
+  { key: '?', word: 'close', drop: 0 },
+  { key: 'q', word: 'quit', drop: 0 },
 ]
 
 const DETAIL_HINTS: Hint[] = [
@@ -438,6 +424,93 @@ const DETAIL_HINTS: Hint[] = [
   { key: 'n/p', word: 'next / previous', drop: 1 },
   { key: 'q', word: 'quit', drop: 0 },
 ]
+
+/**
+ * The legend in `width` columns, as the detail lays out lines: every
+ * glyph of the list and every tag with what it means, then the counts
+ * of the two lockfiles. A meaning that does not fit wraps under itself.
+ */
+export const legendOf = (
+  diff: LockfileDiff,
+  width: number,
+): Seg[][] => {
+  const { entries, importers, more, fewer, other, same } =
+    countsOf(diff)
+  // as the text's line under its first says them
+  const summary: [string, string][] = [
+    ['lockfile entries', `${entries.base} → ${entries.head}`],
+    [
+      'workspaces',
+      importers.base === importers.head ?
+        String(importers.head)
+      : `${importers.base} → ${importers.head}`,
+    ],
+  ]
+  if (more || fewer) {
+    summary.push([
+      'peer variants',
+      [more > 0 && `${more} more`, fewer > 0 && `${fewer} fewer`]
+        .filter(isText)
+        .join(', '),
+    ])
+  }
+  if (other && same) {
+    summary.push([
+      'changed',
+      `${other} to another version, ${same} at the same version`,
+    ])
+  }
+  const para = (segs: Seg[] = []): Para => ({
+    pieces: [segs],
+    indent: 0,
+    hang: 0,
+  })
+  /**
+   * Its labels in a column 2 wider than the widest, at least 10, then
+   * what each means
+   */
+  type Item = [label: Seg, means: string]
+  const block = (items: Item[]): Para[] => {
+    const column =
+      Math.max(8, ...items.map(([l]) => lengthOf(l.text))) + 2
+    return items.map(([label, means]) => ({
+      pieces: [
+        [{ ...label, text: cut(label.text, column) }],
+        ...words(means),
+      ],
+      indent: 2,
+      hang: 2 + column,
+    }))
+  }
+  return linesOf(
+    [
+      para([seg('LEGEND', { bold: true })]),
+      para(),
+      ...block(
+        [...Object.values(GLYPHS), MORE, FEWER].map((g): Item => [
+          seg(g.char, { colour: g.colour, bold: true }),
+          g.means,
+        ]),
+      ),
+      para(),
+      // a direct dependency's name is bold, a tag dim
+      ...block(
+        Object.entries(TAGS).map(([tag, means]): Item => [
+          seg(tag, tag === 'direct' ? { bold: true } : { dim: true }),
+          means,
+        ]),
+      ),
+      para(),
+      para([seg('SUMMARY', { bold: true })]),
+      para(),
+      ...block(
+        summary.map(([label, value]): Item => [seg(label), value]),
+      ),
+    ],
+    width,
+    true,
+  )
+}
 
 /** The diff, built once. */
 type Model = ReturnType<typeof modelOf>
@@ -461,15 +534,9 @@ const modelOf = ({ diff, base, head }: AppProps) => {
     rows,
     cells,
     totals,
-    /** the header's lines, the blank one under them included */
-    header: diff.filter ? 4 : 3,
-    names: diff.packages.map(p => p.name),
-    packageOf: packageOf(diff),
-    /** a package entry's name, for the search */
-    labels: diff.packages.map(p =>
-      safe(pkgText({ kind: p.kind, name: p.name, version: '' })),
-    ),
     detail: detailOf({ diff, base, head, rows, cells }),
+    /** the legend in a width */
+    legend: once((width: number) => legendOf(diff, width)),
   }
 }
 
@@ -508,14 +575,49 @@ const barOf = (rows: ViewerRows): Seg[] => {
 type Props = { m: Model; columns: number; color: boolean }
 
 /**
+ * Line 3: under a filter, the filter dim; an inverse chip per narrowing
+ * of the list, and `esc clears` when Esc undoes one.
+ */
+const chipsLine = (
+  m: Model,
+  chips: string[],
+  clears: boolean,
+  columns: number,
+): Seg[] => {
+  const narrowing = [
+    ...chips.flatMap(c => [
+      seg(' '),
+      seg(` ${c} `, { inverse: true }),
+    ]),
+    ...(clears ? [seg(' '), seg('esc clears', { dim: true })] : []),
+  ]
+  if (!m.diff.filter) return narrowing
+  // the filter gives way to the chips
+  const filter = ` ${safe(filterText(m.diff.filter))}`
+  const room = columns - widthOf(narrowing) - 1
+  return [
+    seg(
+      chips.length && lengthOf(filter) > room ?
+        cut(filter, Math.max(1, room))
+      : filter,
+      { dim: true },
+    ),
+    ...(chips.length ? [seg(' '), ...narrowing] : []),
+  ]
+}
+
+/**
  * `LOCKFILE DIFF`, the two sides and how many packages changed; then
- * the counts and the bar; under a filter, the filter.
+ * the counts and the bar; then, under a filter or while something
+ * narrows the list, line 3.
  */
 export const Header = ({
   m,
   columns,
   color,
-}: Props): ReactElement => {
+  chips,
+  clears,
+}: Props & { chips: string[]; clears: boolean }): ReactElement => {
   const { diff, totals, rows } = m
   const changed = totals.added + totals.removed + totals.changed
   // two spaces before it, however long the sides are
@@ -563,8 +665,8 @@ export const Header = ({
     bar.length > 0 && columns >= 70 && widthOf(withBar) <= columns ?
       withBar
     : second(counts),
-    ...(diff.filter ?
-      [[seg(` ${safe(filterText(diff.filter))}`, { dim: true })]]
+    ...(diff.filter || chips.length ?
+      [chipsLine(m, chips, clears, columns)]
     : []),
     [],
   ]
@@ -744,12 +846,19 @@ export const Detail = ({
     ),
   )
 
+/** the chip of each narrowing of the list, `direct only` first */
+const chipsOf = (state: State) => [
+  ...(state.direct ? ['direct only'] : []),
+  ...state.narrowed.map(() => `/${safe(state.query)}`),
+]
+
 /**
  * The lockfile diff in the terminal's window: a header, the rows in
  * sections by kind of change, the detail of the cursor's row beside
  * them from 100 columns, and a footer. Below 100 columns the detail
- * takes the screen when it has the keys. A search over the package
- * names is a screen of its own.
+ * takes the screen when it has the keys. `/` narrows the list as a
+ * query is typed, `d` to direct dependencies; the legend is over the
+ * screen.
  */
 export const App = (props: AppProps): ReactElement => {
   const [m] = useState(() => modelOf(props))
@@ -760,14 +869,16 @@ export const App = (props: AppProps): ReactElement => {
   const pane = paneOf(columns)
   // a blank column before it
   const detailWidth = (pane || columns) - 1
-  const heightOf = (s: State) =>
-    Math.max(1, rows - (s.stack.length > 1 ? 1 : m.header) - 1)
+  const legend = m.legend(columns - 1)
+  /** the header's lines, line 3 and the blank one under them included */
+  const headerOf = (s: State) =>
+    m.diff.filter || chipsOf(s).length ? 4 : 3
+  const heightOf = (s: State) => Math.max(1, rows - headerOf(s) - 1)
   const inputOf = (s: State): ViewerInput => ({
     rows: m.rows,
-    packageOf: m.packageOf,
-    names: m.names,
     detailLines: entry =>
       linesOf(m.detail(entry), detailWidth, true).length,
+    legendLines: legend.length,
     height: heightOf(s),
   })
 
@@ -784,36 +895,36 @@ export const App = (props: AppProps): ReactElement => {
   }, [state.exit, exit])
 
   const height = heightOf(state)
-  const screen = state.stack[state.stack.length - 1]
+  const { query } = state
+  // only the lines in the window are laid out
+  const { lines, stops, at } = listingOf(m.rows, state)
+  const here = stops[at]
+  const keys = state.keys === 'detail'
+  const header = $(Header, {
+    key: 'header',
+    m,
+    columns,
+    color,
+    chips: chipsOf(state),
+    clears: state.narrowed.length > 0,
+  })
   let body: ReactElement[]
-  let hints: Hint[]
-  let position: string
-  if (screen?.name === 'search') {
-    const hits = searchRows(m.names, screen.query)
-    const cursor = Math.min(screen.cursor, hits.length - 1)
-    const top = windowTop(cursor, hits.length, height)
+  if (state.legend !== undefined) {
+    const scroll = Math.min(
+      state.legend,
+      Math.max(0, legend.length - height),
+    )
     body = [
-      line('query', `/${safe(screen.query)}`),
-      ...hits.slice(top, top + height).map((entry, i) => {
-        const text = `    ${String(m.labels[entry])}`
-        return line(
-          String(entry),
-          top + i !== cursor ? text
-          : color ?
-            styleText('inverse', `>${text.slice(1)}`, {
-              validateStream: false,
-            })
-          : `>${text.slice(1)}`,
-        )
+      header,
+      $(Detail, {
+        key: 'legend',
+        lines: legend.slice(scroll, scroll + height),
+        width: columns,
+        height,
+        color,
       }),
     ]
-    hints = SEARCH_HINTS
-    position = `${cursor + 1}/${hits.length}`
   } else {
-    // only the lines in the window are laid out
-    const { lines, stops, at } = listingOf(m.rows, state)
-    const here = stops[at]
-    const keys = state.keys === 'detail'
     // made only when it is drawn
     const detail =
       here && (pane || keys) ?
@@ -823,7 +934,6 @@ export const App = (props: AppProps): ReactElement => {
       state.scroll,
       Math.max(0, detail.length - height),
     )
-    const header = $(Header, { key: 'header', m, columns, color })
     if (keys && !pane) {
       // the detail takes the screen
       body = [
@@ -840,21 +950,20 @@ export const App = (props: AppProps): ReactElement => {
       const width = pane ? columns - pane - 1 : columns
       const top = windowTop(here?.line ?? 0, lines.length, height)
       const widths = widthsOf(stops, m.cells, width, pane ? 36 : 30)
+      // what a list with no row says
+      const empty =
+        query || state.direct ?
+          [
+            seg(' nothing matches', { dim: true }),
+            ...(state.narrowed.length ?
+              [seg('  esc clears', { dim: true })]
+            : []),
+          ]
+        : [seg(` ${emptyText(m.diff)}`, { dim: true })]
       const list = [
         ...(stops.length ?
           []
-        : [
-            line(
-              'empty',
-              paint(
-                fit(
-                  [seg(` ${emptyText(m.diff)}`, { dim: true })],
-                  width,
-                ),
-                color,
-              ),
-            ),
-          ]),
+        : [line('empty', paint(fit(empty, width), color))]),
         ...lines.slice(top, top + height).map((l: Line, i) =>
           l.kind === 'heading' ?
             $(Heading, {
@@ -876,9 +985,11 @@ export const App = (props: AppProps): ReactElement => {
         ),
       ]
       // beside the list, what does not fit says how to read it
+      const row =
+        here?.entry.kind === 'row' ? here.entry.row : undefined
       const members =
-        here?.entry.kind === 'row' && 'members' in here.entry.row ?
-          here.entry.row.key
+        row && 'members' in row && !queryOpens(row, query) ?
+          row.key
         : undefined
       const shown =
         keys ? detail.slice(scroll, scroll + height)
@@ -920,9 +1031,12 @@ export const App = (props: AppProps): ReactElement => {
           ]
         : [header, ...list]
     }
-    hints = keys ? DETAIL_HINTS : listHints(!!pane)
-    position = positionOf(stops, at)
   }
+  const hints =
+    state.legend !== undefined ? legendHints(legend.length > height)
+    : keys ? DETAIL_HINTS
+    : state.keys === 'query' ? QUERY_HINTS
+    : listHints(!!pane)
 
   return $(
     Box,
@@ -933,6 +1047,11 @@ export const App = (props: AppProps): ReactElement => {
       overflow: 'hidden',
     },
     $(Box, { flexDirection: 'column', flexGrow: 1 }, ...body),
-    $(Footer, { hints, position, columns, color }),
+    $(Footer, {
+      hints,
+      position: positionOf(stops, at),
+      columns,
+      color,
+    }),
   )
 }

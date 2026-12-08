@@ -1,34 +1,47 @@
-import { CAP, listOf } from './sections.ts'
+import { CAP, listOf, queryOpens } from './sections.ts'
 import type {
   Entry,
   Listed,
   SectionKey,
-  ViewerRow,
+  Switches,
   ViewerRows,
 } from './sections.ts'
 
-/** A screen of the viewer. */
-export type Screen =
-  { name: 'list' } | { name: 'search'; query: string; cursor: number }
+/**
+ * Something that narrows the list, which Esc undoes: the query, the
+ * rows whose name holds its text.
+ */
+export type Narrowing = 'query'
 
 export type State = {
-  /** the List first, the shown screen last; Esc pops one */
-  stack: Screen[]
   /**
    * The key of the List's entry the cursor is on. When that entry is
    * not listed, or none was chosen yet, the cursor is on the first one.
    */
   cursor?: string
-  /** the sections listed past their first rows */
+  /** every section listed past its first rows: `a`, `--all` */
+  all: boolean
+  /** the sections folded the other way from `all` */
   open: ReadonlySet<SectionKey>
   /** the families and hidden classes whose members are listed */
   openMembers: ReadonlySet<string>
-  /** `HIDDEN BY DEFAULT` is listed */
+  /** `HIDDEN BY DEFAULT` is listed: `i` */
   hidden: boolean
-  /** who has the keys: the List, or the detail of its cursor's entry */
-  keys: 'list' | 'detail'
+  /** only the direct dependencies are listed: `d` */
+  direct: boolean
+  /** what narrows the list, the latest last: Esc undoes it first */
+  narrowed: Narrowing[]
+  /** the query's text, while `narrowed` has it */
+  query: string
+  /**
+   * Who has the keys: the List, the detail of its cursor's entry, or
+   * the query, which takes every character as text
+   */
+  keys: 'list' | 'detail' | 'query'
   /** the first line of the detail on the screen, while it has the keys */
   scroll: number
+  /** the first line of the legend on the screen, while it is open */
+  legend?: number
   /** set when the viewer closes, to this exit code */
   exit?: 0 | 130
 }
@@ -59,13 +72,11 @@ type KeyName = Extract<Action, { type: 'key' }>['key']
 export type ViewerInput = {
   /** the rows of the diff, built once */
   rows: ViewerRows
-  /** the package entry a row is about */
-  packageOf: (row: ViewerRow) => number | undefined
-  /** the name of each package entry, which Search ranks */
-  names: readonly string[]
   /** how many lines the detail of an entry has, with the keys */
   detailLines: (entry: Entry) => number
-  /** how many lines of the list, or of the detail, fit on the screen */
+  /** how many lines the legend has */
+  legendLines: number
+  /** how many lines of the list, the detail or the legend fit */
   height: number
 }
 
@@ -93,13 +104,17 @@ export type KeyInput = Partial<
 
 /**
  * The state the viewer starts in: the List, with `all` every section
- * open. The hidden classes are listed when nothing else is.
+ * open and the hidden rows listed. The hidden rows are listed when
+ * nothing else is.
  */
 export const startOf = (rows: ViewerRows, all = false): State => ({
-  stack: [{ name: 'list' }],
-  open: new Set(all ? rows.sections.map(s => s.key) : []),
+  all,
+  open: new Set(),
   openMembers: new Set(),
-  hidden: rows.sections.every(s => s.key === 'hidden'),
+  hidden: all || rows.sections.every(s => s.key === 'hidden'),
+  direct: false,
+  narrowed: [],
+  query: '',
   keys: 'list',
   scroll: 0,
 })
@@ -136,42 +151,10 @@ export const actionsOf = (input: string, key: KeyInput): Action[] => {
     char === '\r' ? [keyAction('enter')]
     : char === '\t' ? [keyAction('tab')]
     : char === '\x03' ? [keyAction('interrupt')]
+    : char === '\x7f' || char === '\b' ? [keyAction('erase')]
     : /[\p{Cc}\p{Cf}]/u.test(char) ? []
     : [{ type: 'char', char }],
   )
-}
-
-/**
- * The indexes of the names that hold `query`: exact match, then
- * prefix, then prefix of the part after the last `/`, then the rest;
- * ties in code-unit order of the name, then by index.
- */
-export const searchRows = (
-  names: readonly string[],
-  query: string,
-): number[] => {
-  const q = query.toLowerCase()
-  const rank = (name: string) => {
-    const n = name.toLowerCase()
-    return (
-      n === q ? 0
-      : n.startsWith(q) ? 1
-      : n.slice(n.lastIndexOf('/') + 1).startsWith(q) ? 2
-      : n.includes(q) ? 3
-      : 4
-    )
-  }
-  return names
-    .map((name, i) => ({ name, i, rank: rank(name) }))
-    .filter(h => h.rank < 4)
-    .sort(
-      (a, b) =>
-        a.rank - b.rank ||
-        (a.name < b.name ? -1
-        : a.name > b.name ? 1
-        : 0),
-    )
-    .map(h => h.i)
 }
 
 /** A line of the List under the header. */
@@ -204,32 +187,56 @@ export type Listing = {
   at: number
 }
 
-/** The List of a state: its sections, lines and the cursor's entry. */
+/** what a state lists */
+export const switchesOf = (state: State): Switches => ({
+  hidden: state.hidden,
+  all: state.all,
+  open: state.open,
+  openMembers: state.openMembers,
+  direct: state.direct,
+  query: state.query,
+})
+
+/** the last listing of each diff's rows, and its switches */
+const laid = new WeakMap<
+  ViewerRows,
+  { switches: Switches; listing: Omit<Listing, 'at'> }
+>()
+
+/**
+ * The List of a state: its sections, lines and the cursor's entry.
+ * Laid out again only when the switches change.
+ */
 export const listingOf = (
   rows: ViewerRows,
   state: State,
 ): Listing => {
-  const list = listOf(rows, {
-    hidden: state.hidden,
-    open: state.open,
-    all: false,
-    openMembers: state.openMembers,
-  })
-  const lines: Line[] = []
-  const stops: Stop[] = []
-  for (const [section, listed] of list.entries()) {
-    if (section) lines.push({ kind: 'blank' })
-    lines.push({ kind: 'heading', section: listed })
-    for (const entry of listed.entries) {
-      stops.push({ entry, line: lines.length, section })
-      lines.push({ kind: 'entry', entry, stop: stops.length - 1 })
+  const switches = switchesOf(state)
+  let last = laid.get(rows)
+  if (
+    !last ||
+    Object.entries(switches).some(
+      ([k, v]) => last?.switches[k as keyof Switches] !== v,
+    )
+  ) {
+    const list = listOf(rows, switches)
+    const lines: Line[] = []
+    const stops: Stop[] = []
+    for (const [section, listed] of list.entries()) {
+      if (section) lines.push({ kind: 'blank' })
+      lines.push({ kind: 'heading', section: listed })
+      for (const entry of listed.entries) {
+        stops.push({ entry, line: lines.length, section })
+        lines.push({ kind: 'entry', entry, stop: stops.length - 1 })
+      }
     }
+    last = { switches, listing: { list, lines, stops } }
+    laid.set(rows, last)
   }
+  const { stops } = last.listing
   const at = stops.findIndex(s => s.entry.key === state.cursor)
   return {
-    list,
-    lines,
-    stops,
+    ...last.listing,
     at: at === -1 && stops.length ? 0 : at,
   }
 }
@@ -303,6 +310,14 @@ const toggled = <T>(set: ReadonlySet<T>, value: T) => {
   return next
 }
 
+/** the sections folded the other way from `all`, `section` open */
+const opened = ({ all, open }: State, section: SectionKey) => {
+  const next = new Set(open)
+  if (all) next.delete(section)
+  else next.add(section)
+  return next
+}
+
 /** Enter on the List's entry under the cursor */
 const enter = (
   state: State,
@@ -333,7 +348,8 @@ const enter = (
     return { ...next, cursor: more?.entry.key }
   }
   const { row } = entry
-  if ('members' in row) {
+  // a hidden class lists what a query finds: Enter reads it
+  if ('members' in row && !queryOpens(row, state.query)) {
     return {
       ...state,
       cursor: entry.key,
@@ -341,36 +357,6 @@ const enter = (
     }
   }
   return { ...state, cursor: entry.key, keys: 'detail', scroll: 0 }
-}
-
-/**
- * The first row of the List about a package entry, family members and
- * hidden classes included, and what lists it: its section past the
- * first rows, its family or class, the hidden rows.
- */
-export const firstRowOf = (
-  rows: ViewerRows,
-  packageOf: (row: ViewerRow) => number | undefined,
-  entry: number,
-) => {
-  for (const section of rows.sections) {
-    for (const [i, row] of section.rows.entries()) {
-      const members = 'members' in row ? row.members : []
-      const found = [row, ...members].find(
-        r => packageOf(r) === entry,
-      )
-      if (!found) continue
-      return {
-        row: found,
-        section: section.key,
-        /** past the rows a closed section lists */
-        past: i >= CAP && section.rows.length > CAP + 1,
-        /** listed under this family or class */
-        of: found === row ? undefined : row,
-      }
-    }
-  }
-  return undefined
 }
 
 /** A key while the detail has the keys. */
@@ -398,6 +384,177 @@ const detailKey = (
   return { ...state, scroll: step(name, from, last, height) }
 }
 
+/** the entry of a row of the diff by its key, a member under its row */
+const rowEntry = (
+  rows: ViewerRows,
+  key?: string,
+): Entry | undefined => {
+  for (const s of rows.sections) {
+    for (const row of s.rows) {
+      if (row.key === key) return { kind: 'row', key: row.key, row }
+      const member =
+        'members' in row ?
+          row.members.find(m => m.key === key)
+        : undefined
+      if (member) {
+        return { kind: 'row', key: member.key, row: member, of: row }
+      }
+    }
+  }
+  return undefined
+}
+
+/**
+ * The next state of a change to what the List shows. Its cursor stays
+ * on an entry: with `pin` the one the cursor is shown on, else (or
+ * when none is) the one of its key, listed or not. While that entry is
+ * listed, by its key; when it is not, with `reveal` (a narrowing that
+ * goes) on its row, its family or its section opened to list it; else
+ * on the first row `a` lists past its `▾ N more` (as Enter does), on
+ * the `▾ N more` it folds into (as `▴` does), or, its row gone, on the
+ * first entry.
+ */
+const settled = (
+  state: State,
+  next: State,
+  rows: ViewerRows,
+  { pin = true, reveal = false } = {},
+): State => {
+  const { stops, at } = listingOf(rows, state)
+  const { list, stops: now } = listingOf(rows, next)
+  // nothing listed: nothing to stay on, its key kept for what lists it
+  if (!now.length) return next
+  // with no entry shown, the row of its key
+  const entry =
+    (pin ?
+      stops[at]?.entry
+    : stops.find(s => s.entry.key === state.cursor)?.entry) ??
+    rowEntry(rows, state.cursor)
+  if (!entry) {
+    // no row: a `▾`/`▴` entry while it is listed, else the first entry
+    const { cursor, ...first } = next
+    return now.some(t => t.entry.key === cursor) ? next : first
+  }
+  const kept = { ...next, cursor: entry.key }
+  if (now.some(t => t.entry.key === entry.key)) return kept
+  const listed = (s: State) =>
+    listingOf(rows, s).stops.some(t => t.entry.key === entry.key)
+  const section =
+    entry.kind === 'row' ? entry.row.section : entry.section
+  if (reveal && entry.kind === 'row') {
+    const members =
+      entry.of ?
+        {
+          ...kept,
+          openMembers: new Set([...kept.openMembers, entry.of.key]),
+        }
+      : kept
+    if (listed(members)) return members
+    const open = { ...members, open: opened(members, section) }
+    if (listed(open)) return open
+  }
+  const rest = list.find(s => s.key === section)?.rows ?? []
+  const of = entry.kind === 'row' ? (entry.of ?? entry.row).key : ''
+  // folded past the first rows of its section, not gone: on its
+  // `▾ N more`, as `▴` does
+  const folded =
+    entry.kind === 'fewer' || rest.slice(CAP).some(r => r.key === of)
+  const more = now.find(
+    t => t.entry.kind === 'more' && t.entry.section === section,
+  )?.entry.key
+  // opened past its `▾ N more`: the first row it adds, as Enter does
+  const to =
+    entry.kind === 'more' ? rest.at(CAP)?.key
+    : folded ? more
+    : undefined
+  if (now.some(t => t.entry.key === to))
+    return { ...next, cursor: to }
+  // its row gone: the first entry
+  const { cursor: _, ...first } = next
+  return first
+}
+
+/** the state without the query, the one narrowing there is */
+const unqueried = (state: State): State => ({
+  ...state,
+  narrowed: [],
+  query: '',
+})
+
+/**
+ * An action while the query has the keys: every character is text,
+ * Backspace erases one, Enter or `→` keeps the query and Esc or `←`
+ * clears it; the List's moves are not handled here.
+ */
+const queryAction = (
+  state: State,
+  action: Action,
+  { rows }: ViewerInput,
+): State | undefined => {
+  // the cursor's key stays while it is typed: a row a character hides
+  // comes back with Backspace, or Esc
+  const { query } = state
+  if (action.type === 'char') {
+    const typed = { ...state, query: query + action.char }
+    if (query) return typed
+    // an empty query starts from the entry the cursor is shown on
+    const { stops, at } = listingOf(rows, state)
+    return { ...typed, cursor: stops[at]?.entry.key }
+  }
+  switch (action.key) {
+    case 'erase':
+      return {
+        ...state,
+        query: Array.from(query).slice(0, -1).join(''),
+      }
+    case 'enter':
+    case 'right':
+      // on the row it shows; an empty query: nothing to keep
+      return settled(
+        state,
+        { ...(query ? state : unqueried(state)), keys: 'list' },
+        rows,
+      )
+    case 'escape':
+    case 'left':
+      return settled(
+        state,
+        { ...unqueried(state), keys: 'list' },
+        rows,
+        {
+          pin: false,
+          reveal: true,
+        },
+      )
+  }
+  return undefined
+}
+
+/** A key while the legend is open: `?` or Esc closes it. */
+const legendKey = (
+  state: State,
+  legend: number,
+  name: string,
+  { legendLines, height }: ViewerInput,
+): State => {
+  if (name === '?' || name === 'escape') {
+    const { legend: _, ...closed } = state
+    return closed
+  }
+  if (name === 'q') return { ...state, exit: 0 }
+  if (!moves.has(name)) return state
+  const last = Math.max(0, legendLines - height)
+  const from = Math.min(legend, last)
+  return { ...state, legend: step(name, from, last, height) }
+}
+
+/** `/`: the query takes the keys, a new one or the one kept */
+const query = (state: State): State => ({
+  ...state,
+  keys: 'query',
+  narrowed: ['query'],
+})
+
 /** The state after one action. Pure, never throws. */
 export const reduce = (
   state: State,
@@ -405,82 +562,59 @@ export const reduce = (
   input: ViewerInput,
 ): State => {
   if (state.exit !== undefined) return state
-  const { names, height } = input
-  const { stack } = state
-  const screen = stack[stack.length - 1]
-  const show = (shown: Screen): State => ({
-    ...state,
-    stack: [...stack.slice(0, -1), shown],
-  })
-  const push = (shown: Screen): State => ({
-    ...state,
-    stack: [...stack, shown],
-  })
+  if (action.type === 'key' && action.key === 'interrupt') {
+    return { ...state, exit: 130 }
+  }
+  if (state.keys === 'query') {
+    const next = queryAction(state, action, input)
+    if (next) return next
+  }
   let name =
     action.type === 'key' ?
       action.key
     : (aliases[action.char] ?? action.char)
-  if (name === 'interrupt') return { ...state, exit: 130 }
-  if (name === 'right' || name === 'left') {
-    // in the Search box they do nothing; elsewhere → opens, ← goes back
-    if (screen?.name === 'search') return state
-    name = name === 'right' ? 'enter' : 'escape'
+  // → opens, ← goes back
+  if (name === 'right') name = 'enter'
+  if (name === 'left') name = 'escape'
+  if (state.legend !== undefined) {
+    return legendKey(state, state.legend, name, input)
   }
-
-  // in the Search box every character is text
-  if (screen?.name === 'search') {
-    if (action.type === 'char') {
-      const query = screen.query + action.char
-      return show({ ...screen, query, cursor: 0 })
-    }
-    if (name === 'erase') {
-      const query = Array.from(screen.query).slice(0, -1).join('')
-      return show({ ...screen, query, cursor: 0 })
-    }
-  }
-
   if (name === 'q') return { ...state, exit: 0 }
-  if (screen?.name === 'search') {
-    if (name === 'escape')
-      return { ...state, stack: stack.slice(0, -1) }
-    if (name === 'enter') {
-      // the List, on the package's first row, its detail with the keys
-      const entry = searchRows(names, screen.query)[screen.cursor]
-      if (entry === undefined) return state
-      const found = firstRowOf(input.rows, input.packageOf, entry)
-      // a package no row is about: the List, where it was
-      if (!found) return { ...state, stack: stack.slice(0, -1) }
-      const { row, section, past, of } = found
-      return {
-        ...state,
-        stack: stack.slice(0, -1),
-        cursor: row.key,
-        open: past ? new Set([...state.open, section]) : state.open,
-        openMembers:
-          of ?
-            new Set([...state.openMembers, of.key])
-          : state.openMembers,
-        hidden: state.hidden || section === 'hidden',
-        keys: 'detail',
-        scroll: 0,
-      }
-    }
-    if (!moves.has(name)) return state
-    const last = searchRows(names, screen.query).length - 1
-    return show({
-      ...screen,
-      cursor: step(name, screen.cursor, last, height),
-    })
-  }
-
+  if (name === '?') return { ...state, legend: 0 }
   const listing = listingOf(input.rows, state)
   if (state.keys === 'detail') {
     return detailKey(state, name, listing, input)
   }
-  if (name === '/')
-    return push({ name: 'search', query: '', cursor: 0 })
+  const { rows } = input
+  switch (name) {
+    case 'escape':
+      // the latest narrowing: the query
+      return state.narrowed.length ?
+          settled(state, unqueried(state), rows, { reveal: true })
+        : state
+    case '/':
+      return query(state)
+    case 'd':
+      return settled(
+        state,
+        { ...state, direct: !state.direct },
+        rows,
+        {
+          reveal: state.direct,
+        },
+      )
+    case 'i':
+      return settled(state, { ...state, hidden: !state.hidden }, rows)
+    case 'a':
+      return settled(
+        state,
+        { ...state, all: !state.all, open: new Set() },
+        rows,
+      )
+    case 'enter':
+      return enter(state, listing, input)
+  }
   const { stops, at } = listing
-  if (name === 'enter') return enter(state, listing, input)
   const here = stops[at]
   if (!here) return state
   if (name === 'tab' || name === 'backTab') {
@@ -490,6 +624,6 @@ export const reduce = (
     return first ? { ...state, cursor: first.entry.key } : state
   }
   if (!moves.has(name)) return state
-  const to = stops[moveOn(listing, here, name, height)]
+  const to = stops[moveOn(listing, here, name, input.height)]
   return { ...state, cursor: to?.entry.key }
 }

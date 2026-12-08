@@ -7,17 +7,13 @@ import {
   CAP,
   viewerRows,
 } from '../../../src/commands/diff/sections.ts'
-import type {
-  ViewerRow,
-  ViewerRows,
-} from '../../../src/commands/diff/sections.ts'
+import type { ViewerRows } from '../../../src/commands/diff/sections.ts'
 import {
   actionsOf,
-  firstRowOf,
   listingOf,
   reduce,
-  searchRows,
   startOf,
+  switchesOf,
 } from '../../../src/commands/diff/state.ts'
 import type {
   Action,
@@ -72,22 +68,15 @@ const check = rowsOf(
 )
 const empty: ViewerRows = { sections: [], hidden: 0 }
 
-const names = ['react', '@rollup/rollup-x', 'b', 'a']
-
-/** the package entry of a transitive row, as the viewer finds it */
-const packageOf = (row: ViewerRow) =>
-  row.kind === 'transitive' ? row.row.packageIndex : undefined
-
 const inputOf = (
   rows: ViewerRows,
   more: Partial<ViewerInput> = {},
 ): ViewerInput => ({
   rows,
-  packageOf,
-  names,
   // the first row's detail has 10 lines, any other 2
   detailLines: entry =>
     entry.key === showcase.sections[0]?.rows[0]?.key ? 10 : 2,
+  legendLines: 10,
   height: 3,
   ...more,
 })
@@ -114,8 +103,6 @@ const named = (
   state: State = initial,
   vi: ViewerInput = input,
 ) => press('', state, key, vi)
-
-const shown = (state: State) => state.stack[state.stack.length - 1]
 
 /** the stop the cursor is on, and its entry */
 const at = (state: State, rows: ViewerRows = showcase) => {
@@ -182,8 +169,8 @@ t.test('actionsOf', async t => {
     actionsOf('a\bb\x1bc\x7fd\u{200b}e\u{202e}f', {}).map(a =>
       a.type === 'char' ? a.char : a.key,
     ),
-    ['a', 'b', 'c', 'd', 'e', 'f'],
-    'backspace, ESC, DEL, zero-width and bidi characters are dropped',
+    ['a', 'erase', 'b', 'c', 'erase', 'd', 'e', 'f'],
+    'backspace and DEL erase; ESC, zero-width and bidi characters are dropped',
   )
   t.strictSame(actionsOf('\u{1F600}', {}), [
     { type: 'char', char: '\u{1F600}' },
@@ -192,26 +179,32 @@ t.test('actionsOf', async t => {
 
 t.test('startOf', async t => {
   t.strictSame(initial, {
-    stack: [{ name: 'list' }],
+    all: false,
     open: new Set(),
     openMembers: new Set(),
     hidden: false,
+    direct: false,
+    narrowed: [],
+    query: '',
     keys: 'list',
     scroll: 0,
   })
+  const all = startOf(showcase, true)
+  t.equal(all.all, true, '--all opens every section')
+  t.equal(all.hidden, true, 'and lists the hidden rows')
   t.strictSame(
-    startOf(showcase, true).open,
-    new Set(showcase.sections.map(s => s.key)),
-    '--all opens every section',
-  )
-  t.equal(
-    startOf(showcase, true).hidden,
-    false,
-    'and leaves the hidden unlisted',
-  )
-  t.strictSame(
-    listingOf(showcase, startOf(showcase, true)).list.map(s => s.key),
-    ['major', 'removed', 'added', 'upgraded', 're-resolved'],
+    listingOf(showcase, all).list.map(s => [
+      s.key,
+      s.entries.at(-1)?.kind,
+    ]),
+    [
+      ['major', 'fewer'],
+      ['removed', 'row'],
+      ['added', 'row'],
+      ['upgraded', 'row'],
+      ['re-resolved', 'row'],
+      ['hidden', 'row'],
+    ],
   )
   t.equal(startOf(drift).hidden, true, 'every row hidden: listed')
   t.equal(startOf(check).hidden, false)
@@ -445,150 +438,427 @@ t.test('the cursor stays on its row', async t => {
   t.equal(at(resized).entry?.key, entry?.key)
 })
 
-t.test('search', async t => {
-  t.strictSame(press('/').stack, [
-    { name: 'list' },
-    { name: 'search', query: '', cursor: 0 },
-  ])
-  const typed = press('/qjaG/\t')
-  t.strictSame(shown(typed), {
-    name: 'search',
-    query: 'qjaG/',
-    cursor: 0,
-  })
-  t.equal(typed.exit, undefined)
+/** the names of the rows a state lists, members indented */
+const names = (state: State, rows: ViewerRows = showcase) =>
+  listingOf(rows, state).stops.map(({ entry }) =>
+    entry.kind !== 'row' ? entry.kind
+    : entry.row.kind === 'transitive' ?
+      `${entry.of ? '  ' : ''}${entry.row.row.name}`
+    : entry.row.kind === 'member' ? `  ${entry.row.member.name}`
+    : entry.row.kind,
+  )
 
+t.test('the query', async t => {
+  const open = press('/')
+  t.equal(open.keys, 'query')
+  t.strictSame(open.narrowed, ['query'])
+  t.equal(open.query, '')
+  t.strictSame(
+    names(open),
+    names(initial),
+    'an empty query narrows nothing',
+  )
+
+  // each character narrows the list as it is typed
+  t.strictSame(
+    ['ya', 'yarg', 'yargs-'].map(q => names(press(`/${q}`))),
+    [
+      [
+        'yargs',
+        'yargs-parser',
+        'yaml',
+        'yaml',
+        'folded',
+        '  yargs-parser',
+        '  yargs',
+        'folded',
+        '  volar-service-yaml',
+        'folded',
+        '  yargs-parser',
+        '  yargs',
+      ],
+      [
+        'yargs',
+        'yargs-parser',
+        'folded',
+        '  yargs-parser',
+        '  yargs',
+        'folded',
+        '  yargs-parser',
+        '  yargs',
+      ],
+      [
+        'yargs-parser',
+        'folded',
+        '  yargs-parser',
+        'folded',
+        '  yargs-parser',
+      ],
+    ],
+  )
+  t.equal(press('/YARGS').query, 'YARGS')
+  t.strictSame(
+    names(press('/YARGS')),
+    names(press('/yargs')),
+    'any case',
+  )
+  t.strictSame(names(press('/zzz')), [], 'nothing matches')
+
+  // every character is text, `q` too
+  const text = press('/qjaG/?dikn')
+  t.equal(text.query, 'qjaG/?dikn')
+  t.strictSame(
+    { ...text, query: '' },
+    {
+      ...initial,
+      cursor: at(initial).entry?.key,
+      keys: 'query',
+      narrowed: ['query'],
+    },
+    'no other key',
+  )
+  t.equal(
+    press('/a\u{1F600}b').query,
+    'a\u{1F600}b',
+    'a paste lands whole',
+  )
+  // Backspace erases one character
   const erase = { backspace: true }
-  t.strictSame(shown(named(erase, press('/a\u{1F600}'))), {
-    name: 'search',
-    query: 'a',
-    cursor: 0,
-  })
-  t.strictSame(shown(named(erase, press('/'))), {
-    name: 'search',
-    query: '',
-    cursor: 0,
-  })
+  t.equal(named(erase, press('/a\u{1F600}')).query, 'a')
+  t.equal(named(erase, press('/')).query, '')
+  t.equal(press('/ab\x7fc').query, 'ac', 'in one read')
+  t.strictSame(
+    named(erase, press('d')),
+    press('d'),
+    'nothing to erase in the list',
+  )
 
-  // '' lists every name: @rollup/rollup-x, a, b, react
-  const hits = named({ downArrow: true }, press('/'))
-  t.strictSame(shown(hits), { name: 'search', query: '', cursor: 1 })
-  t.strictSame(shown(press('r', hits)), {
-    name: 'search',
-    query: 'r',
-    cursor: 0,
-  })
-  t.strictSame(shown(named(erase, hits)), {
-    name: 'search',
-    query: '',
-    cursor: 0,
-  })
-  t.strictSame(shown(named({ end: true }, hits)), {
-    name: 'search',
-    query: '',
-    cursor: 3,
-  })
-  t.strictSame(shown(named({ upArrow: true }, hits)), {
-    name: 'search',
-    query: '',
-    cursor: 0,
-  })
-  t.strictSame(shown(named({ downArrow: true }, press('/zz'))), {
-    name: 'search',
-    query: 'zz',
-    cursor: 0,
-  })
-  t.strictSame(named({ tab: true }, hits), hits, 'Tab does nothing')
+  // the List's moves move its cursor while the query has the keys
+  const yarg = press('/yarg')
+  const down = named({ downArrow: true }, yarg)
+  t.equal(at(down).at, 1)
+  t.equal(down.keys, 'query')
+  t.equal(at(named({ end: true }, yarg)).at, 7)
+  t.equal(at(named({ tab: true }, yarg)).at, 2, 'Tab')
 
-  // in the box → and ← do nothing
-  const react = press('/react')
-  t.strictSame(named({ rightArrow: true }, react), react, '→')
-  t.strictSame(named({ leftArrow: true }, react), react, '←')
-  const none = press('/zz')
-  t.strictSame(named({ return: true }, none), none, 'no hits')
+  // Enter keeps the query and gives the keys back to the List
+  const kept = named({ return: true }, down)
+  t.strictSame(kept, { ...down, keys: 'list' })
+  t.equal(at(press('j', kept)).at, 2, 'j moves again')
+  t.equal(press('q', kept).exit, 0, 'q quits again')
+  t.strictSame(
+    named({ return: true }, open),
+    { ...initial, cursor: at(initial).entry?.key },
+    'an empty query: nothing to keep',
+  )
+  // `/` again: the same query, to type more of it
+  const again = press('/', kept)
+  t.equal(again.keys, 'query')
+  t.equal(press('s', again).query, 'yargs')
 
-  const list = press('jj/x')
-  const back = named({ escape: true }, list)
-  t.strictSame(back.stack, [{ name: 'list' }])
-  t.equal(at(back).at, 2, 'back on the same row')
-  t.strictSame(named({ escape: true }), initial)
+  // Esc clears it, typed or kept
+  const cleared = named({ escape: true }, down)
+  t.strictSame(cleared.narrowed, [])
+  t.equal(cleared.keys, 'list')
+  t.strictSame(
+    named({ escape: true }, kept),
+    { ...kept, narrowed: [], query: '', open: new Set(['major']) },
+    'its row stays listed: its section opens',
+  )
+  t.strictSame(named({ escape: true }), initial, 'nothing to undo')
+  t.strictSame(named({ leftArrow: true }), initial)
+  // → keeps it, ← clears it, as Enter and Esc
+  t.strictSame(named({ rightArrow: true }, down), kept, '→ keeps it')
+  t.strictSame(
+    named({ leftArrow: true }, down),
+    cleared,
+    '← clears it',
+  )
+
+  // a hidden class lists what a query finds: Enter reads it
+  const cls = press('j', kept)
+  t.equal(on(cls), 'folded')
+  const reads = press('\r', cls)
+  t.equal(reads.keys, 'detail')
+  t.equal(reads.openMembers, cls.openMembers)
 })
 
-t.test('search: Enter reads the first row of a package', async t => {
-  const [major, , removed] = showcase.sections
-  const rows = major?.rows ?? []
-  const row = (i: number) => rows[i]?.key
-  /** the package entry 0 is what these rows are about */
-  const about =
-    (...keys: (string | undefined)[]) =>
-    (r: ViewerRow) =>
-      keys.includes(r.key) ? 0 : undefined
-  const enter = (vi: ViewerInput, state = initial) =>
-    named({ return: true }, press('/react', state, {}, vi), vi)
-
-  const first = enter(inputOf(showcase, { packageOf: about(row(1)) }))
-  t.strictSame(first, {
-    ...initial,
-    cursor: row(1),
-    keys: 'detail',
-    scroll: 0,
-  })
-  t.equal(at(first).at, 1)
+t.test('the cursor stays on its row through a narrowing', async t => {
+  // ansi-styles, the second row of MAJOR VERSIONS
+  const row = press('j')
+  t.equal(on(row), 'ansi-styles')
+  // the rows of MAJOR VERSIONS that hold `ansi`: still on it
+  t.equal(on(press('/ansi', row)), 'ansi-styles')
+  t.equal(at(press('/ansi', row)).at, 1)
   t.equal(
-    enter(
-      inputOf(showcase, {
-        packageOf: about(removed?.rows[0]?.key, row(2)),
-      }),
-    ).cursor,
-    row(2),
-    'the first in the order of the list',
+    on(named({ escape: true }, press('/ansi', row))),
+    'ansi-styles',
   )
-
-  // past the first 6 rows: its section opens
-  const past = enter(inputOf(showcase, { packageOf: about(row(7)) }))
+  // gone: on the first row; back on it as the query widens again
+  const gone = press('/yarg', row)
+  t.equal(on(gone), 'yargs')
+  t.equal(on(press('\x7f\x7f\x7f\x7f', gone)), 'ansi-styles')
+  t.equal(at(press('/zzz', row)).at, -1, 'no row at all')
+  // Esc while it is typed: where it was
+  t.strictSame(named({ escape: true }, gone), row)
+  // the arrows moved it: on that row, its section opened to list it
+  const moved = named({ downArrow: true }, gone)
+  t.equal(on(moved), 'yargs-parser')
+  const back = named({ escape: true }, moved)
+  t.equal(on(back), 'yargs-parser')
+  t.strictSame(back.open, new Set(['major']))
+  // every section open but this one, folded by itself: it opens again
+  const folded = press('/yarg\r', press('ajjjjjjjjj\rg'))
+  t.strictSame(folded.open, new Set(['major']))
+  const reopened = named({ escape: true }, folded)
+  t.equal(on(reopened), 'yargs')
+  t.strictSame(reopened.open, new Set())
+  t.equal(reopened.all, true)
+  // a row the kept query found, past the first rows of its section:
+  // Esc while more of the query is typed lists it, as Esc in the list
+  const yargs = press('/yargs\r')
+  t.equal(on(yargs), 'yargs')
+  const past = named({ escape: true }, press('/x', yargs))
+  t.equal(on(past), 'yargs')
+  t.strictSame(past, named({ escape: true }, yargs))
   t.strictSame(past.open, new Set(['major']))
-  t.equal(at(past).entry?.key, row(7))
+  // moved by the keys to a row the query alone lists, then erased:
+  // the first entry, and a query typed anew starts from it
+  const typed = named({ end: true }, press('/y'))
+  t.equal(on(typed), 'member')
+  const erased = named({ backspace: true }, typed)
+  t.equal(on(erased), 'ansi-regex')
+  t.equal(on(press('a', erased)), 'ansi-regex', 'not the member')
   t.equal(
-    enter(
-      inputOf(showcase, { packageOf: about(row(7)) }),
-      startOf(showcase, true),
-    ).open.size,
-    showcase.sections.length,
-    'an open section stays open',
-  )
-
-  // a member: its family lists it
-  const [, , family] = families.sections
-  const fam = family?.rows.find(r => r.kind === 'family')
-  const member = fam && 'members' in fam ? fam.members[3] : undefined
-  const listed = enter(
-    inputOf(families, { packageOf: about(member?.key) }),
-    startOf(families),
-  )
-  t.strictSame(listed.openMembers, new Set([fam?.key]))
-  t.equal(at(listed, families).entry?.key, member?.key)
-
-  // a member of a hidden class: the hidden rows are listed
-  const hidden = showcase.sections.find(s => s.key === 'hidden')
-  const cls = hidden?.rows.find(r => 'members' in r)
-  const one = cls && 'members' in cls ? cls.members[0] : undefined
-  const shownHidden = enter(
-    inputOf(showcase, { packageOf: about(one?.key) }),
-  )
-  t.equal(shownHidden.hidden, true)
-  t.equal(at(shownHidden).entry?.key, one?.key)
-
-  // a package no row is about: the list, where it was
-  const nowhere = inputOf(showcase, { packageOf: () => undefined })
-  const typed = press('/react', press('j'), {}, nowhere)
-  t.strictSame(named({ return: true }, typed, nowhere), press('j'))
-  // no package at all: nothing
-  const none = press('/zz', initial, {}, nowhere)
-  t.strictSame(named({ return: true }, none, nowhere), none)
-  t.equal(
-    firstRowOf(showcase, () => undefined, 0),
+    named({ escape: true }, erased).cursor,
     undefined,
+    'Esc: no row lists it, the first entry',
   )
+  // Esc with nothing typed, or from a `▾ N more`: where it was
+  t.strictSame(named({ escape: true }, press('/')), initial)
+  t.equal(
+    on(named({ escape: true }, press('/zz', press('jjjjjj')))),
+    'more major',
+  )
+  // kept with nothing listed: its key, for what lists it again
+  const nothing = press('/zz\r', press('jjjjjj'))
+  t.equal(at(nothing).at, -1)
+  t.equal(on(named({ escape: true }, nothing)), 'more major')
+  const elsewhere = named({ escape: true }, press('d', nothing))
+  t.equal(
+    on(elsewhere),
+    '@astrojs/check',
+    'not listed: the first entry',
+  )
+  t.notOk('cursor' in elsewhere)
+  const yargsGone = press('/x\r', press('/yargs\r'))
+  t.equal(at(yargsGone).at, -1)
+  t.equal(
+    on(named({ escape: true }, yargsGone)),
+    'yargs',
+    'its row, by its key',
+  )
+  // kept, the row it shows; cleared, still on it
+  const kept = named({ return: true }, gone)
+  t.equal(on(kept), 'yargs')
+  const cleared = named({ escape: true }, kept)
+  t.equal(on(cleared), 'yargs')
+  t.strictSame(cleared.open, new Set(['major']))
+  // d: the first row; d again, where it is
+  t.equal(on(press('d', row)), '@astrojs/check', 'd: gone')
+  t.equal(on(press('dd', row)), '@astrojs/check', 'd again')
+  t.equal(on(press('d', press('\t\t\tj'))), '@astrojs/check')
+  t.equal(
+    on(press('d', press('jjjjjj'))),
+    '@astrojs/check',
+    'from a `more` entry',
+  )
+  // i: the hidden rows go, and the cursor with them
+  const hidden = press('iG')
+  t.equal(on(hidden), 'follows')
+  t.equal(on(press('i', hidden)), 'ansi-regex')
+  // a: folded past the first rows, on its section's `▾ N more`
+  const last = press('aG')
+  t.equal(on(last), 'yaml')
+  t.equal(on(press('a', last)), 'yaml', 'a short section')
+  t.equal(on(press('a', press('ajjjjjjj'))), 'more major')
+  t.equal(on(press('ajjjjjjjjj')), 'fewer major')
+  t.equal(
+    on(press('a', press('ajjjjjjjjj'))),
+    'more major',
+    'from its `▴ show fewer`, as Enter',
+  )
+  // opened from its `▾ N more`: the first row it adds, as Enter
+  const more = press('jjjjjj')
+  t.equal(on(more), 'more major')
+  t.equal(press('a', more).cursor, press('\r', more).cursor)
+  t.equal(at(press('a', more)).at, CAP)
+
+  // d: a transitive row gone from a section that keeps rows, and its
+  // `▾ N more`: the first entry, not one of its section's
+  const largest = rowsOf('vltpkg-v1.0.1-v1.9.0')
+  const { stops, list } = listingOf(largest, startOf(largest))
+  const added = list.findIndex(s => s.key === 'added')
+  const transitive = stops.find(
+    s =>
+      s.section === added &&
+      s.entry.kind === 'row' &&
+      !s.entry.row.direct,
+  )?.entry.key
+  t.ok(transitive && added > 0)
+  const direct = press(
+    'd',
+    { ...startOf(largest), cursor: transitive },
+    {},
+    inputOf(largest),
+  )
+  t.ok(
+    listingOf(largest, direct).list.some(s => s.key === 'added'),
+    'its section stays',
+  )
+  t.notOk('cursor' in direct, 'its row gone: the first entry')
+  t.equal(at(direct, largest).at, 0)
+  const directed: ViewerRows = {
+    ...largest,
+    sections: largest.sections.map(s => ({
+      ...s,
+      rows: s.rows.map(r => ({ ...r, direct: r.key !== transitive })),
+    })),
+  }
+  const capped = press(
+    'd',
+    { ...startOf(directed), cursor: transitive },
+    {},
+    inputOf(directed),
+  )
+  t.ok(
+    listingOf(directed, capped).stops.some(
+      s => s.entry.kind === 'more' && s.entry.section === 'added',
+    ),
+    'its section keeps its `▾ N more`',
+  )
+  t.notOk('cursor' in capped, 'not folded: gone')
+
+  // a member of a family, and of a hidden class
+  const vi = inputOf(families)
+  const fam = press('jjjjjjj\rj', startOf(families), {}, vi)
+  t.equal(at(fam, families).entry?.kind, 'row')
+  const member = at(fam, families).entry?.key
+  const found = press('/e\r', fam, {}, vi)
+  t.equal(
+    at(found, families).entry?.key,
+    member,
+    'listed while found',
+  )
+  const again = press('/', found, {}, vi)
+  t.equal(
+    at(named({ escape: true }, again, vi), families).entry?.key,
+    member,
+    'and when the query clears',
+  )
+  // found in a hidden class: gone with the query, `i` off
+  const one = press('/yarg\rjjj')
+  t.equal(on(one), 'member')
+  t.equal(on(named({ escape: true }, one)), 'ansi-regex')
+  // with `i` on, its class lists it
+  const shown = named({ escape: true }, press('i/yarg\rjjj'))
+  t.equal(on(shown), 'member')
+  t.equal(shown.openMembers.size, 1)
+})
+
+t.test('d, i and a', async t => {
+  // direct only: the one direct dependency
+  const direct = press('d')
+  t.equal(direct.direct, true)
+  t.strictSame(names(direct), ['direct'])
+  t.equal(press('dd').direct, false)
+  t.strictSame(
+    named({ escape: true }, direct),
+    direct,
+    'Esc: a switch',
+  )
+
+  // the hidden rows
+  const hidden = press('i')
+  t.equal(hidden.hidden, true)
+  t.equal(listingOf(showcase, hidden).list.at(-1)?.key, 'hidden')
+  t.equal(press('ii').hidden, false)
+  t.strictSame(named({ escape: true }, hidden), hidden)
+
+  // every section open, then all folded back
+  const all = press('a')
+  t.equal(all.all, true)
+  t.equal(names(all).length, 27, 'MAJOR VERSIONS lists all 9')
+  t.equal(names(all).at(9), 'fewer')
+  t.equal(names(press('aa')).length, names(initial).length)
+  t.strictSame(named({ escape: true }, all), all)
+  // a section opened by itself folds with the rest, and opens again
+  const one = press('jjjjjj\r')
+  t.strictSame(one.open, new Set(['major']))
+  t.strictSame(press('a', one).open, new Set(), 'all open')
+  t.equal(names(press('aa', one)).length, names(initial).length)
+  // with every section open, `▴ show fewer` folds one
+  const fold = press('jjjjjjjjj\r', all)
+  t.equal(on(fold), 'more major')
+  t.strictSame(fold.open, new Set(['major']))
+
+  // narrowings combine
+  t.strictSame(names(press('d/astro')), ['direct'])
+  t.strictSame(names(press('d/yarg')), [])
+  t.strictSame(names(press('/astro\rd')), ['direct'])
+  // and the List's switches say what it lists
+  t.strictSame(switchesOf(press('/yarg\rdia')), {
+    hidden: true,
+    all: true,
+    open: new Set(),
+    openMembers: new Set(),
+    direct: true,
+    query: 'yarg',
+  })
+})
+
+t.test('the legend', async t => {
+  const legend = press('?')
+  t.equal(legend.legend, 0)
+  t.strictSame(press('??'), initial, '? closes it')
+  t.strictSame(named({ escape: true }, legend), initial, 'Esc too')
+  t.strictSame(named({ leftArrow: true }, legend), initial, '← too')
+  t.equal(press('q', legend).exit, 0)
+  t.equal(press('\x03', legend).exit, 130)
+  // 10 lines, 3 on the screen
+  t.equal(press('j', legend).legend, 1)
+  t.equal(at(press('j', legend)).at, 0, 'the cursor stays')
+  t.equal(press('G', legend).legend, 7)
+  t.equal(press('Gk', legend).legend, 6)
+  t.equal(named({ pageDown: true }, legend).legend, 3)
+  t.equal(named({ home: true }, press('G', legend)).legend, 0)
+  // a resize that leaves it past its last line
+  const tall = inputOf(showcase, { height: 8 })
+  t.equal(press('k', press('G', legend), {}, tall).legend, 1)
+  for (const key of ['\r', '\t', '/', 'x', 'd', 'i', 'a', 'n']) {
+    t.strictSame(press(key, legend), legend, JSON.stringify(key))
+  }
+  t.equal(press('/?').legend, undefined, 'in the query, text')
+})
+
+t.test('Esc undoes one thing, the latest first', async t => {
+  // a query kept, the detail of its first row, the legend over it
+  const all = press('/yarg\r\r?')
+  t.equal(all.legend, 0)
+  t.equal(all.keys, 'detail')
+  t.equal(all.query, 'yarg')
+  const esc = { escape: true }
+  const one = named(esc, all)
+  t.equal(one.legend, undefined, 'the legend')
+  t.equal(one.keys, 'detail')
+  const two = named(esc, one)
+  t.equal(two.keys, 'list', 'the detail')
+  t.equal(two.query, 'yarg')
+  const three = named(esc, two)
+  t.strictSame(three.narrowed, [], 'the query')
+  t.strictSame(named(esc, three), three, 'nothing more')
+  // the switches stay
+  t.equal(named(esc, named(esc, press('di/x\r'))).direct, true)
 })
 
 t.test('the detail has the keys', async t => {
@@ -628,6 +898,7 @@ t.test('the detail has the keys', async t => {
     t.strictSame(press(key, detail), detail, JSON.stringify(key))
   }
   t.strictSame(named({ rightArrow: true }, detail), detail, '→')
+  t.equal(press('?', detail).legend, 0, '? opens the legend over it')
   const back = named({ escape: true }, press('jj', detail))
   t.strictSame(back, { ...detail, keys: 'list' })
   t.strictSame(named({ leftArrow: true }, detail), back)
@@ -652,14 +923,18 @@ t.test('exit', async t => {
   t.equal(press('q').exit, 0)
   const ctrlC = { ctrl: true }
   t.equal(press('c', initial, ctrlC).exit, 130)
-  t.equal(press('c', press('/ab'), ctrlC).exit, 130, 'in the box too')
+  t.equal(
+    press('c', press('/ab'), ctrlC).exit,
+    130,
+    'in the query too',
+  )
   t.equal(press('\x03', press('\r')).exit, 130, 'in the detail')
   t.equal(press('\x03', press('/react')).exit, 130)
   t.equal(press('q', press('\r')).exit, 0, 'in the detail')
   t.equal(
     press('q', press('/react')).exit,
     undefined,
-    'text in the box',
+    'text in the query',
   )
 
   const quit = press('jjq')
@@ -696,26 +971,37 @@ t.test('a key on the largest diffs', async t => {
     t.equal(at(state, rows).at, 20, `${name}: 20 rows down`)
     const median = took.sort((a, b) => a - b)[10] ?? 0
     t.ok(median < 16, `${name}: ${median.toFixed(2)} ms a key`)
+    // a character of a query, then Backspace: each lists again
+    state = reduce(state, { type: 'char', char: '/' }, vi)
+    const typed: number[] = []
+    for (const char of 'aeiouaeiou') {
+      for (const action of [
+        { type: 'char', char },
+        { type: 'key', key: 'erase' },
+      ] as const) {
+        const start = performance.now()
+        state = reduce(state, action, vi)
+        listingOf(rows, state)
+        typed.push(performance.now() - start)
+      }
+    }
+    t.equal(state.query, '')
+    const slow = typed.sort((a, b) => a - b)[10] ?? 0
+    t.ok(slow < 16, `${name}: ${slow.toFixed(2)} ms a character`)
   }
 })
 
-t.test('searchRows', async t => {
-  const list = [
-    '@astrojs/check',
-    'react',
-    '@rollup/rollup-x',
-    'rollup',
-    'Rollup',
-    'b',
-    'B',
-    'a',
-    'grove',
-  ]
-  t.strictSame(searchRows(list, 'ro'), [4, 3, 2, 0, 8])
-  t.strictSame(searchRows(list, 'rollup'), [4, 3, 2])
-  t.strictSame(searchRows(list, 'REACT'), [1])
-  t.strictSame(searchRows(list, ''), [0, 2, 6, 4, 7, 5, 8, 1, 3])
-  t.strictSame(searchRows(['b', 'a', 'b'], 'b'), [0, 2])
-  t.strictSame(searchRows(['b', 'a', 'b'], ''), [1, 0, 2])
-  t.strictSame(searchRows(list, 'zz'), [])
+t.test('the List is laid out again only when it changes', async t => {
+  const first = listingOf(showcase, initial)
+  const moved = listingOf(showcase, press('jj'))
+  t.equal(moved.list, first.list, 'a move: the same')
+  t.equal(moved.at, 2)
+  const direct = listingOf(showcase, press('d'))
+  t.not(direct.list, first.list, 'a switch: again')
+  t.strictSame(listingOf(showcase, initial).list, first.list)
+  t.strictSame(
+    listingOf(showcase, { ...initial, open: new Set() }).list,
+    first.list,
+    'an equal set: again, alike',
+  )
 })

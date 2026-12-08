@@ -419,7 +419,7 @@ const heading = (label: string): Para[] => [
 ]
 
 /** one piece per word, each with the spaces after it */
-const words = (text: string, style: Omit<Seg, 'text'> = {}) =>
+export const words = (text: string, style: Omit<Seg, 'text'> = {}) =>
   text.split(/(?<= )(?=[^ ])/).map(w => [seg(w, style)])
 
 /** a list with `join` after every item but the last */

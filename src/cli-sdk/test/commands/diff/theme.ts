@@ -28,6 +28,7 @@ import {
   ROUTE,
   RULE,
   SECTION_COLOURS,
+  TAGS,
 } from '../../../src/commands/diff/theme.ts'
 import { alsoSection } from '../../../src/commands/diff/text-direct.ts'
 
@@ -113,6 +114,38 @@ t.test('every section and glyph has its colour', async t => {
   t.equal(HEADING, 'gray')
   t.strictSame(ROUTE, { branch: '└─', join: '›', colour: 'gray' })
   t.equal(MISSING, 'red')
+})
+
+t.test('what each glyph and tag means', async t => {
+  // the legend lists them in this order
+  t.strictSame(Object.keys(GLYPHS), [
+    'major',
+    'downgrade',
+    'removed',
+    'added',
+    'upgrade',
+    'outside',
+    're-resolved',
+    'edited',
+    'check',
+    'hidden',
+  ])
+  const meanings = [...Object.values(GLYPHS), MORE, FEWER].map(
+    m => m.means,
+  )
+  t.ok(meanings.every(Boolean), 'each says something')
+  t.equal(new Set(meanings).size, meanings.length, 'each its own')
+  t.strictSame(Object.keys(TAGS), [
+    'direct',
+    'dev',
+    'optional',
+    'peer',
+    'outside',
+    'next to',
+    'already locked',
+    'stays locked',
+  ])
+  t.ok(Object.values(TAGS).every(Boolean))
 })
 
 t.test('hiddenText', async t => {
