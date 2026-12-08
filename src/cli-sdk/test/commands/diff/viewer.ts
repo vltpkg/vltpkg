@@ -96,7 +96,8 @@ const load = async (t: Test, { ci = false } = {}) => {
     columns: 80,
     rows: 24,
   })
-  stdout.resume()
+  let output = ''
+  stdout.on('data', (c: Buffer) => (output += c.toString()))
   const { viewer } = await t.mockImport<
     typeof import('../../../src/commands/diff/viewer.ts')
   >('../../../src/commands/diff/viewer.ts', {
@@ -130,7 +131,7 @@ const load = async (t: Test, { ci = false } = {}) => {
     stdin.write(keys)
     return done
   }
-  return { viewer, renders, open }
+  return { viewer, renders, open, output: () => output }
 }
 
 const tui = ['./a', './b', '--view=tui']
@@ -186,11 +187,14 @@ t.test('the viewer', async t => {
   })
 
   t.test('q leaves the exit status as it is', async t => {
-    const { open, renders } = await load(t)
+    const { open, renders, output } = await load(t)
     process.exitCode = 1
     t.equal(await open(terminal(t, tui), 'q'), undefined)
     t.match(renders, [{ alternateScreen: true, exitOnCtrlC: false }])
     t.equal(process.exitCode, 1)
+    // the list, in colour
+    t.match(output(), /LOCKFILE DIFF/)
+    t.match(output(), /\u{1b}\[44m/u, 'the cursor row')
   })
 
   t.test('Ctrl+C exits 130', async t => {
