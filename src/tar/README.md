@@ -60,7 +60,9 @@ tarball and returns, in tarball order:
 
 `path` is relative to the package root and `/`-separated (`''` for the
 root itself). `body` is a view into the inflated tarball. `executable`
-is the world exec bit, the one `unpack` honors.
+is the world exec bit, the one `unpack` honors. A directory is
+returned only where the tarball has a header for it; the parents of a
+file, which `unpack` also creates, follow from its path.
 
 The rules are `unpack`'s: the tarball's top folder is stripped,
 backslashes become `/`, `.` and `..` are resolved, entries outside the
@@ -73,14 +75,17 @@ to the current directory's drive, and outside the root on any other
 drive; elsewhere it is part of the name.
 
 `options.path` reads only that directory of the top folder, as in
-`pool.unpack`. Limits for untrusted tarballs, all off unless set:
+`pool.unpack`. A gzip or brotli tarball is always held to the inflate
+caps `unpack` uses: 1000 times its compressed size, and 2 GiB (or
+`VLT_TAR_MAX_UNPACKED_BYTES`). Further limits for untrusted tarballs,
+off unless set:
 
 - `maxEntries`: tar headers of any type
 - `maxPathBytes`: bytes in one file or directory path
 - `maxTotalPathBytes`: bytes in all file and directory paths
 - `maxExtendedHeaderBytes`: bytes in one pax or GNU long name header
-- `maxUnpackedBytes`: bytes inflated, replacing the default cap; also
-  bounds a raw tarball
+- `maxUnpackedBytes`: bytes inflated, replacing the 2 GiB cap (the
+  ratio cap still applies); also bounds a raw tarball
 
 Exceeding one throws an error whose `cause` is
 `{ code: 'ETARLIMIT', name, found, max }`, `name` being the option.
