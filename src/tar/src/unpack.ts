@@ -16,161 +16,22 @@ import {
   rename,
   writeFile,
 } from 'node:fs/promises'
-import {
-  basename,
-  dirname,
-  isAbsolute,
-  join,
-  posix,
-  relative,
-  resolve,
-  sep,
-} from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { rimraf, rimrafSync } from 'rimraf'
-import { Header } from 'tar/header'
-import type { HeaderData } from 'tar/header'
-import { Pax } from 'tar/pax'
-import {
-  brotliDecompress as brotliCB,
-  brotliDecompressSync as brotliSyncCB,
-  unzip as unzipCB,
-  unzipSync as unzipSyncCB,
-} from 'node:zlib'
 import type { TarballFormat } from '@vltpkg/types'
 import { span } from '@vltpkg/output/trace'
-import { findTarDir } from './find-tar-dir.ts'
+import {
+  decompress,
+  decompressSync,
+  driveOf,
+  entryKey,
+  parseEntries,
+} from './read-entries.ts'
+import type { TarEntry } from './read-entries.ts'
 import { storeIndexManifest } from './store-index.ts'
 import type { StoreIndex, StoreIndexFile } from './store-index.ts'
 
 export type { TarballFormat }
-
-// Matches node-tar's MAX_DECOMPRESSION_RATIO, which npm uses via pacote.
-const MAX_DECOMPRESSION_RATIO = 1000
-
-// node-tar streams, so its ratio alone bounds peak memory. We inflate into
-// a single Buffer, so without a ceiling a large tarball still commits
-// ratio * compressed bytes.
-const defaultMaxUnpackedBytes = 2 * 1024 * 1024 * 1024
-
-const parseMaxUnpackedBytes = (raw: string | undefined): number => {
-  const n = Number(raw)
-  return Number.isFinite(n) && n >= 1 ?
-      Math.floor(n)
-    : defaultMaxUnpackedBytes
-}
-const maxUnpackedBytes = parseMaxUnpackedBytes(
-  process.env.VLT_TAR_MAX_UNPACKED_BYTES,
-)
-
-const unzipMax = (len: number) =>
-  Math.min(maxUnpackedBytes, len * MAX_DECOMPRESSION_RATIO)
-
-// Inflate in one output chunk: zlib's default 16 KiB chunks each cost a
-// threadpool round trip (async) or a loop pass (sync), plus a concat.
-// The size is a guess, so a wrong one only costs extra chunks. zlib
-// reserves the whole chunk up front, so it stays within `max` and a cap.
-const minChunk = 64 * 1024
-const maxChunk = 256 * 1024 * 1024
-const chunkSize = (want: number, max: number) =>
-  Math.min(maxChunk, Math.max(minChunk, Math.min(want, max + 1)))
-
-// the gzip trailer holds the inflated size (of the last member, mod
-// 2^32); + 1 because zlib takes another pass when the chunk fills up
-const gzipChunkSize = (input: Buffer, max: number) =>
-  chunkSize(
-    (input.length < 4 ? 0 : input.readUInt32LE(input.length - 4)) + 1,
-    max,
-  )
-
-const brotliChunkSize = (input: Buffer, max: number) =>
-  chunkSize(input.length * 8, max)
-
-const unzipError = (er: unknown, found: number, max: number) =>
-  (er as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' ?
-    error('tarball exceeds maximum unpacked size', {
-      found,
-      max,
-      cause: er,
-    })
-  : er
-
-const unzip = async (input: Buffer) => {
-  const max = unzipMax(input.length)
-  return new Promise<Buffer>((res, rej) =>
-    unzipCB(
-      input,
-      {
-        maxOutputLength: max,
-        chunkSize: gzipChunkSize(input, max),
-      },
-      (er, result) =>
-        er ? rej(unzipError(er, input.length, max)) : res(result),
-    ),
-  )
-}
-
-const unzipSync = (input: Buffer): Buffer => {
-  const max = unzipMax(input.length)
-  try {
-    return unzipSyncCB(input, {
-      maxOutputLength: max,
-      chunkSize: gzipChunkSize(input, max),
-    })
-  } catch (er) {
-    throw unzipError(er, input.length, max)
-  }
-}
-
-const isGzip = (b: Buffer) => b[0] === 0x1f && b[1] === 0x8b
-
-const brotli = async (input: Buffer) => {
-  const max = unzipMax(input.length)
-  return new Promise<Buffer>((res, rej) =>
-    brotliCB(
-      input,
-      {
-        maxOutputLength: max,
-        chunkSize: brotliChunkSize(input, max),
-      },
-      (er, result) =>
-        er ? rej(unzipError(er, input.length, max)) : res(result),
-    ),
-  )
-}
-
-const brotliSync = (input: Buffer): Buffer => {
-  const max = unzipMax(input.length)
-  try {
-    return brotliSyncCB(input, {
-      maxOutputLength: max,
-      chunkSize: brotliChunkSize(input, max),
-    })
-  } catch (er) {
-    throw unzipError(er, input.length, max)
-  }
-}
-
-/**
- * Inflate a tarball body. `gzip` is sniffed from the magic bytes and
- * anything unrecognized is taken for a raw tar, so only `brotli` has to
- * be declared -- its bytes carry no signature of their own. Both paths
- * share the decompression-ratio cap.
- */
-const decompress = async (
-  input: Buffer,
-  format?: TarballFormat,
-): Promise<Buffer> =>
-  format === 'brotli' ? brotli(input)
-  : isGzip(input) ? unzip(input)
-  : input
-
-const decompressSync = (
-  input: Buffer,
-  format?: TarballFormat,
-): Buffer =>
-  format === 'brotli' ? brotliSync(input)
-  : isGzip(input) ? unzipSync(input)
-  : input
 
 const exists = async (path: string): Promise<boolean> => {
   try {
@@ -191,19 +52,7 @@ export type FileEntry = {
   body: Buffer
   /** written with the exec bit: world-executable in the tar header */
   executable: boolean
-  dir: false
 }
-type DirEntry = {
-  path: string
-  dir: true
-}
-type Entry = FileEntry | DirEntry
-
-/* c8 ignore start - case-folding is platform-specific */
-const foldKeys =
-  process.platform === 'darwin' || process.platform === 'win32'
-const entryKey = (p: string) => (foldKeys ? p.toLowerCase() : p)
-/* c8 ignore stop */
 
 // Shared across concurrent unpacks. Reify runs many extractions at
 // once; a per-tarball pool would multiply in-flight writeFile fds.
@@ -258,64 +107,6 @@ const rethrowFirst = (
   for (const result of results) {
     if (result.status === 'rejected') throw result.reason
   }
-}
-
-// Fast path: accept only paths that cannot escape. Anything else
-// falls through to relative()/resolve() so drive-relative and
-// `./`-segment cases keep today's exact (platform/cwd-dependent)
-// behavior.
-const isClearlySafeRelPath = (sub: string): boolean => {
-  const len = sub.length
-  if (len === 0) return true
-  // leading /
-  if (sub.charCodeAt(0) === 47) return false
-  // <letter>: prefix (drive-relative)
-  if (len >= 2 && sub.charCodeAt(1) === 58) {
-    const c = sub.charCodeAt(0)
-    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) {
-      return false
-    }
-  }
-  let i = 0
-  while (i < len) {
-    let j = i
-    while (j < len && sub.charCodeAt(j) !== 47) j++
-    const slen = j - i
-    if (slen === 1 && sub.charCodeAt(i) === 46) return false
-    if (
-      slen === 2 &&
-      sub.charCodeAt(i) === 46 &&
-      sub.charCodeAt(i + 1) === 46
-    ) {
-      return false
-    }
-    i = j + 1
-  }
-  return true
-}
-
-export const checkFs = (
-  h: { path?: string },
-  tarDir: string | undefined,
-  target: string,
-): h is { path: string } => {
-  if (!h.path) return false
-  if (!tarDir) return false
-  h.path = h.path.replace(/[\\/]+/g, '/')
-
-  // packages should always be in a 'package' tarDir in the archive
-  if (!h.path.startsWith(tarDir)) return false
-
-  const sub = h.path.slice(tarDir.length)
-  if (isClearlySafeRelPath(sub)) return true
-
-  // entries must stay within the package root. separator-aware, so that
-  // a sibling dir whose name extends the target's is not a prefix match.
-  const rel = relative(target, resolve(target, sub))
-  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-    return false
-  }
-  return true
 }
 
 const write = async (
@@ -478,156 +269,58 @@ export const tmpName = (target: string) =>
  */
 type TarEntries = { dirs: Set<string>; files: FileEntry[] }
 
-// `path` as a tarDir suffix: `a/b/`, '' for the root
-const subdir = (path?: string) => {
-  const p = path && posix.normalize(`${path.replace(/\\/g, '/')}/`)
-  return !p || p === './' ? '' : p
+/* c8 ignore start - drive letters only mean something on Windows */
+const windows = process.platform === 'win32'
+const nativeSep = (p: string) =>
+  windows ? p.replace(/\//g, '\\') : p
+/* c8 ignore stop */
+
+/** Entries of an inflated tarball, with path rules for `root`. */
+const entriesFor = (
+  buffer: Buffer,
+  root: string,
+  path?: string,
+): TarEntry[] =>
+  parseEntries(
+    buffer,
+    { path },
+    /* c8 ignore next */
+    windows ? driveOf(root) : undefined,
+  )
+
+/** Absolute path of an entry under `root`, which must be absolute. */
+const placer = (root: string) => {
+  // entry paths are normalized, so joining them needs no resolve()
+  const base = root.endsWith(sep) ? root : root + sep
+  return (p: string) => (p ? base + nativeSep(p) : root)
 }
 
 /**
- * Walk the tar headers and collect what has to be written. No IO, so
- * all writers share it and cannot drift on path sanitization.
+ * Walk the tarball and place its entries under `target`, in the order
+ * `parseEntries` found them.
  */
 const parseTarball = (
   buffer: Buffer,
-  tmp: string,
+  target: string,
   path?: string,
 ): TarEntries => {
-  /* c8 ignore start */
-  if (isGzip(buffer)) {
-    throw error('still gzipped after unzipping', {
-      found: true,
-      wanted: false,
-    })
-  }
-  /* c8 ignore stop */
-
-  // another real quick gutcheck before we get started
-  if (buffer.length % 512 !== 0) {
-    throw error('Invalid tarball: length not divisible by 512', {
-      found: buffer.length,
-    })
-  }
-  if (buffer.length < 1024) {
-    throw error(
-      'Invalid tarball: not terminated by 1024 null bytes',
-      {
-        found: buffer.length,
-      },
-    )
-  }
-  // make sure the last kb is all zeros
-  for (let i = buffer.length - 1024; i < buffer.length; i++) {
-    if (buffer[i] !== 0) {
-      throw error(
-        'Invalid tarball: not terminated by 1024 null bytes',
-        { found: buffer.subarray(i, i + 10) },
-      )
-    }
-  }
-
-  const entries = new Map<string, Entry>()
-  const sub = subdir(path)
-  const root = (p?: string) => {
-    const d = findTarDir(p)
-    return d && d + sub
-  }
-  let tarDir: string | undefined = undefined
-  let offset = 0
-  let h: Header
-  let ex: HeaderData | undefined = undefined
-  let gex: HeaderData | undefined = undefined
-  while (
-    offset < buffer.length &&
-    !(h = new Header(buffer, offset, ex, gex)).nullBlock
-  ) {
-    offset += 512
-    ex = undefined
-    gex = undefined
-    const size = h.size ?? 0
-    const body = buffer.subarray(offset, offset + size)
-    // skip invalid headers
-    if (!h.cksumValid) continue
-    offset += 512 * Math.ceil(size / 512)
-
-    // TODO: tarDir might not be named "package/"
-    // find the first tarDir in the first entry, and use that.
-    switch (h.type) {
-      case 'File':
-        if (!tarDir) tarDir = root(h.path)
-        /* c8 ignore next */
-        if (!tarDir) continue
-        if (!checkFs(h, tarDir, tmp)) continue
-        {
-          const dest = resolve(tmp, h.path.substring(tarDir.length))
-          const key = entryKey(dest)
-          // a repeated path is fine (last wins), but flipping between
-          // file and directory would silently discard data.
-          if (entries.get(key)?.dir === true) {
-            throw error('file/directory collision in tarball', {
-              path: dest,
-            })
-          }
-          entries.set(key, {
-            path: dest,
-            body,
-            executable: 1 === ((h.mode ?? 0x666) & 1),
-            dir: false,
-          })
-        }
-        break
-
-      case 'Directory':
-        /* c8 ignore next 2 */
-        if (!tarDir) tarDir = root(h.path)
-        if (!tarDir) continue
-        if (!checkFs(h, tarDir, tmp)) continue
-        {
-          const dest = resolve(tmp, h.path.substring(tarDir.length))
-          const key = entryKey(dest)
-          if (entries.get(key)?.dir === false) {
-            throw error('file/directory collision in tarball', {
-              path: dest,
-            })
-          }
-          entries.set(key, {
-            path: dest,
-            dir: true,
-          })
-        }
-        break
-
-      case 'GlobalExtendedHeader':
-        gex = Pax.parse(body.toString(), gex, true)
-        break
-
-      case 'ExtendedHeader':
-      case 'OldExtendedHeader':
-        ex = Pax.parse(body.toString(), ex, false)
-        break
-
-      case 'NextFileHasLongPath':
-      case 'OldGnuLongPath':
-        ex ??= Object.create(null) as HeaderData
-        ex.path = body.toString().replace(/\0.*/, '')
-        break
-    }
-  }
-
-  if (sub && !entries.size) {
-    throw error('path not found in tarball', { path })
-  }
-
-  // Per-unpack memo: paths are tmp-scoped and never reused across
-  // unpacks. The unique dir set is the memo; making/made globals
-  // previously leaked ~18k strings per install.
+  const root = resolve(target)
+  const place = placer(root)
+  // Per-unpack memo: paths are target-scoped and never reused across
+  // unpacks.
   const dirs = new Set<string>()
   const files: FileEntry[] = []
-  for (const e of entries.values()) {
-    if (e.dir) dirs.add(e.path)
-    else {
-      dirs.add(dirname(e.path))
-      files.push(e)
+  for (const e of entriesFor(buffer, root, path)) {
+    const dest = place(e.path)
+    if (e.type === 'directory') {
+      dirs.add(dest)
+    } else {
+      dirs.add(dirname(dest))
+      files.push({
+        path: dest,
+        body: e.body,
+        executable: e.executable,
+      })
     }
   }
   return { dirs, files }
@@ -736,13 +429,33 @@ export const storeLayout = (
   dir: string,
   format?: TarballFormat,
 ): { index: StoreIndex; files: FileEntry[]; binFiles: string[] } => {
-  const { dirs, files } = parseTarball(
-    decompressSync(tarData, format),
-    dir,
-  )
-  const rel = (p: string) => relative(dir, p).replace(/\\/g, '/')
+  const root = resolve(dir)
+  const place = placer(root)
+  const entries = entriesFor(decompressSync(tarData, format), root)
 
-  const list = files.map(f => [rel(f.path), f] as const)
+  const list: [string, FileEntry][] = []
+  const allDirs = new Set<string>()
+  const addDirs = (d: string) => {
+    for (let p = d; p && !allDirs.has(p);) {
+      allDirs.add(p)
+      p = p.slice(0, Math.max(0, p.lastIndexOf('/')))
+    }
+  }
+  for (const e of entries) {
+    if (e.type === 'directory') {
+      addDirs(e.path)
+    } else {
+      addDirs(e.path.slice(0, Math.max(0, e.path.lastIndexOf('/'))))
+      list.push([
+        e.path,
+        {
+          path: place(e.path),
+          body: e.body,
+          executable: e.executable,
+        },
+      ])
+    }
+  }
   const pj = list.find(([p]) => p === 'package.json')?.[1]
   if (!pj) throw error('no package.json in tarball', { path: dir })
   const manifest = storeIndexManifest(
@@ -761,13 +474,6 @@ export const storeLayout = (
     }
     indexFiles.push([p, f.body.length, f.executable ? 1 : 0])
   }
-  const allDirs = new Set<string>()
-  for (const d of dirs) {
-    for (let p = rel(d); p && !allDirs.has(p);) {
-      allDirs.add(p)
-      p = p.slice(0, Math.max(0, p.lastIndexOf('/')))
-    }
-  }
   // stable sort: lexical within each length
   const indexDirs = [...allDirs]
     .sort()
@@ -780,7 +486,7 @@ export const storeLayout = (
       dirs: indexDirs,
       ...manifest,
     },
-    files,
+    files: list.map(([, f]) => f),
     binFiles,
   }
 }

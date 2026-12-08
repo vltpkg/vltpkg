@@ -87,6 +87,11 @@
         "default": "./src/pool.ts"
       }
     },
+    "./read-entries": {
+      "import": {
+        "default": "./src/read-entries.ts"
+      }
+    },
     "./store-entry": {
       "import": {
         "default": "./src/store-entry.ts"

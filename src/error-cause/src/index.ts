@@ -211,6 +211,7 @@ export type Codes =
   | 'EDIFF'
   | 'ELOCKFILEVERSION'
   | 'EINVALIDNAME'
+  | 'ETARLIMIT'
 
 // `captureStackTrace` is non-standard so explicitly type it as possibly
 // undefined since it might be in browsers.

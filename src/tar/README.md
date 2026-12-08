@@ -49,6 +49,42 @@ Read the tarball from a file on disk, skipping `offset` leading bytes,
 and unpack it synchronously. The offset lets a tarball be extracted
 straight out of a cache entry whose file starts with a header block.
 
+### readEntries(tarData, options?)
+
+The files and directories `unpack` would write, without writing
+anything. Takes a gzipped, brotli (with `format: 'brotli'`) or raw
+tarball and returns, in tarball order:
+
+- `{ type: 'file', path, size, executable, body }`
+- `{ type: 'directory', path }`
+
+`path` is relative to the package root and `/`-separated (`''` for the
+root itself). `body` is a view into the inflated tarball. `executable`
+is the world exec bit, the one `unpack` honors.
+
+The rules are `unpack`'s: the tarball's top folder is stripped,
+backslashes become `/`, `.` and `..` are resolved, entries outside the
+root are skipped, as are links and every other type, pax and GNU long
+names apply, headers with a bad checksum are skipped, the last of two
+entries for one path wins, and a path that is both a file and a
+directory throws. Paths that differ only by case are one path on macOS
+and Windows. On Windows a leading drive letter (`c:foo`) is relative
+to the current directory's drive, and outside the root on any other
+drive; elsewhere it is part of the name.
+
+`options.path` reads only that directory of the top folder, as in
+`pool.unpack`. Limits for untrusted tarballs, all off unless set:
+
+- `maxEntries`: tar headers of any type
+- `maxPathBytes`: bytes in one file or directory path
+- `maxTotalPathBytes`: bytes in all file and directory paths
+- `maxExtendedHeaderBytes`: bytes in one pax or GNU long name header
+- `maxUnpackedBytes`: bytes inflated, replacing the default cap; also
+  bounds a raw tarball
+
+Exceeding one throws an error whose `cause` is
+`{ code: 'ETARLIMIT', name, found, max }`, `name` being the option.
+
 ### gitArchiveCommit(tarData)
 
 The commit a `git archive` tarball was made from: the full sha in the
