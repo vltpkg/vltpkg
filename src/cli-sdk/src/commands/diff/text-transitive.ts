@@ -14,6 +14,7 @@ import { cmp, pathText, plural, refText, short } from './text.ts'
 import type { TextOptions, TextRow, TextSection } from './text.ts'
 
 type Consumer = LockfileDiffTypes.Consumer
+type PackageRef = LockfileDiffTypes.PackageRef
 type SlotMove = LockfileDiffTypes.SlotMove
 type Via = LockfileDiffTypes.Via
 type WorkspaceSlot = LockfileDiffTypes.WorkspaceSlot
@@ -66,6 +67,33 @@ const cellsOf = (...cells: string[]) => {
   return cells
 }
 
+/** two versions of a package, as a row says them */
+const moveText = (from: PackageRef, to: PackageRef) =>
+  `${short(from.version)} → ${short(to.version)}`
+
+/** the versions a version added is next to, as its row says them */
+const nextText = (next: string[]) => {
+  const list = [...new Set(next.map(short))].sort(cmp)
+  return list.length ? `next to ${list.join(', ')}` : ''
+}
+
+/**
+ * What the row of a family says, as it prints: the rows that print
+ * alike are one family, whatever their raw values. None for a row that
+ * is in no family.
+ */
+export const familyText = (r: TransitiveRow) => {
+  if (r.family === undefined) return undefined
+  const { target, from = target, to = target, replacement } = r
+  return JSON.stringify([
+    r.sign,
+    replacement ? moveText(from, to) : '',
+    replacement ? movementWords(replacement, from) : nextText(r.next),
+    r.only,
+    viaText(r.via),
+  ])
+}
+
 /**
  * `Transitive`: one row per replacement, addition, removal,
  * re-resolution and change of dependencies that no direct row says.
@@ -111,7 +139,7 @@ export const transitiveSection = (
       move: '',
     }
     if (r.kind === 'replacement' && replacement) {
-      const move = `${short(from.version)} → ${short(to.version)}`
+      const move = moveText(from, to)
       return {
         ...item,
         what: `${name} ${move}`,
@@ -127,11 +155,10 @@ export const transitiveSection = (
       }
     }
     if (r.kind === 'version') {
-      const next = [...new Set(r.next.map(short))].sort(cmp)
       return {
         ...item,
         what: `${name} ${short(target.version)}`,
-        words: next.length ? `next to ${next.join(', ')}` : '',
+        words: nextText(r.next),
         only: r.only,
         by: viaText(r.via),
         set: r.set,
@@ -140,7 +167,7 @@ export const transitiveSection = (
     if (r.kind === 're-resolution' && movement) {
       return {
         ...item,
-        what: `${name} ${short(from.version)} → ${short(to.version)}`,
+        what: `${name} ${moveText(from, to)}`,
         words: movementWords(movement, from),
         by: forText(
           all ?
@@ -168,21 +195,10 @@ export const transitiveSection = (
       sub: r.slots.map(changeText),
     }
   }
-  const items = transitiveRows(diff).map(r => {
-    const i = itemOf(r)
-    return r.family === undefined ?
-        i
-      : {
-          ...i,
-          family: JSON.stringify([
-            i.sign,
-            i.move,
-            i.words,
-            i.only,
-            i.by,
-          ]),
-        }
-  })
+  const items = transitiveRows(diff).map((r): Item => ({
+    ...itemOf(r),
+    family: familyText(r),
+  }))
 
   const byOrder = (a: Item, b: Item) => cmp(a.order, b.order)
   const rest = new Set(items)
