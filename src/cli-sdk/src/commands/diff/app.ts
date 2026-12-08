@@ -4,6 +4,7 @@ import type {
   LockfileDiffTypes,
 } from '@vltpkg/graph'
 import { Box, Text, useApp, useInput, useWindowSize } from 'ink'
+import Spinner from 'ink-spinner'
 import { styleText } from 'node:util'
 import { createElement as $, useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
@@ -29,7 +30,13 @@ import type {
 import { cut, fit, lengthOf, safe, seg, widthOf } from './segs.ts'
 import type { Seg } from './segs.ts'
 import { actionsOf, listingOf, reduce, startOf } from './state.ts'
-import type { Line, State, Stop, ViewerInput } from './state.ts'
+import type {
+  Line,
+  Lookup,
+  State,
+  Stop,
+  ViewerInput,
+} from './state.ts'
 import { nameText, pkgText } from './text-direct.ts'
 import { familyName, nextText } from './text-transitive.ts'
 import {
@@ -77,6 +84,8 @@ export type AppProps = {
    * nothing.
    */
   advisories?: Advisories
+  /** without `--audit`, the lookup `s` makes */
+  audit?: () => Promise<Advisories>
 }
 
 /** what a row of the list says, its strings printed as plain data */
@@ -534,15 +543,61 @@ type Hint = {
   word: string
   /** the hints that do not fit drop, the highest first; 0 stays */
   drop: number
+  /** a shorter word, said in its turn to drop before it drops */
+  short?: string
+  /** a spinner in place of the key: something runs */
+  spins?: boolean
+  /** the word's colour, when it is not gray */
+  colour?: Colour
+}
+
+/**
+ * The hint of `s`: what it does, a lookup running, or one that did not
+ * complete, which `s` asks again; in a narrow footer, without the word
+ * `advisories`. None once one has completed, or with `--audit`.
+ */
+const lookupHint = (
+  lookup: Lookup,
+  status?: Advisories['status'],
+): Hint[] => {
+  switch (lookup) {
+    case 'idle':
+      return [{ key: 's', word: 'advisories', drop: 2 }]
+    case 'running':
+      return [
+        {
+          key: '',
+          word: 'looking up advisories',
+          short: 'looking up',
+          drop: 2,
+          spins: true,
+        },
+      ]
+    case 'failed': {
+      const said = `lookup ${status === 'timeout' ? 'timed out' : 'failed'}`
+      return [
+        {
+          key: 's',
+          word: `advisories: ${said}`,
+          short: said,
+          drop: 2,
+          colour: ADVISORY_COLOURS.failed,
+        },
+      ]
+    }
+    case 'done':
+      return []
+  }
 }
 
 /** the list's keys: `⏎` reads the detail beside it, or opens it */
-const listHints = (pane: boolean): Hint[] => [
-  { key: '↑↓', word: 'move', drop: 2 },
+const listHints = (pane: boolean, lookup: Hint[]): Hint[] => [
+  { key: '↑↓', word: 'move', drop: 3 },
   { key: '⏎', word: pane ? 'read' : 'open', drop: 0 },
   { key: '/', word: 'find', drop: 1 },
-  { key: 'd', word: 'direct', drop: 3 },
-  { key: 'i', word: 'hidden', drop: 4 },
+  { key: 'd', word: 'direct', drop: 4 },
+  { key: 'i', word: 'hidden', drop: 5 },
+  ...lookup,
   { key: '?', word: 'legend', drop: 0 },
   { key: 'q', word: 'quit', drop: 0 },
 ]
@@ -654,7 +709,7 @@ export const legendOf = (
   )
 }
 
-/** The diff, built once. */
+/** The diff, with what a lookup of advisories says if one was made. */
 type Model = ReturnType<typeof modelOf>
 
 /** `make(key)`, made the first time a key is asked for */
@@ -667,27 +722,46 @@ const once = <K, V>(make: (key: K) => V) => {
   }
 }
 
-const modelOf = ({ diff, base, head, advisories }: AppProps) => {
-  const rows = withAdvisories(
-    viewerRows(diff, reachedOn(diff, head)),
-    diff,
-    advisories,
-  )
+/** The diff, built once: its rows without a lookup of advisories. */
+const plainOf = ({ diff, head }: AppProps) => ({
+  diff,
+  rows: viewerRows(diff, reachedOn(diff, head)),
+  cells: once(cellsOf(diff)),
+  totals: diff.filter?.totals ?? diff.totals,
+  /** the legend in a width */
+  legend: once((width: number) => legendOf(diff, width)),
+})
+
+/**
+ * The diff with a lookup of advisories, made again when one comes: the
+ * rows built once, with `SECURITY` first and the same keys
+ */
+const modelOf = (
+  plain: ReturnType<typeof plainOf>,
+  { base, head }: AppProps,
+  advisories?: Advisories,
+) => {
+  const { diff, cells } = plain
+  const rows = withAdvisories(plain.rows, diff, advisories)
   const { advised } = rows
-  const cells = once(cellsOf(diff))
-  const totals = diff.filter?.totals ?? diff.totals
   return {
-    diff,
+    ...plain,
     rows,
-    cells,
-    totals,
     detail: detailOf({ diff, base, head, rows, cells }),
     /** with a lookup, how many advisories a row's version brings in */
     flag:
       advised && ((row: ViewerRow) => advisoryCount(advised, row)),
-    /** the legend in a width */
-    legend: once((width: number) => legendOf(diff, width)),
   }
+}
+
+/** a lookup that threw: as one that failed */
+const FAILED: Advisories = {
+  status: 'failed',
+  checked: 0,
+  unchecked: [],
+  introduced: [],
+  fixed: [],
+  carried: 0,
 }
 
 /** the header's bar: one run of `━` per kind of change, 24 in all */
@@ -1004,24 +1078,40 @@ export const Footer = ({
 }): ReactElement => {
   const right = [seg(` ${position} `, { dim: true })]
   const room = columns - widthOf(right)
+  // the column a spinner draws itself in
+  const spinner = seg(' ')
   const segsOf = (list: Hint[]) => [
     seg(' '),
     ...list.flatMap(h => [
-      seg(h.key, { bold: true }),
-      seg(` ${h.word}   `, { colour: MUTED }),
+      h.spins ? spinner : seg(h.key, { bold: true }),
+      seg(` ${h.word}   `, { colour: h.colour ?? MUTED }),
     ]),
   ]
   let kept = hints
   while (widthOf(segsOf(kept)) > room && kept.some(h => h.drop)) {
     const worst = Math.max(...kept.map(h => h.drop))
-    kept = kept.filter(h => h.drop !== worst)
+    // in its turn, a hint with a shorter word says that first
+    const long = kept.find(
+      (h): h is Hint & { short: string } =>
+        h.drop === worst && !!h.short,
+    )
+    kept =
+      long ?
+        kept.map(h =>
+          h === long ? { ...h, word: long.short, short: '' } : h,
+        )
+      : kept.filter(h => h.drop !== worst)
   }
-  return line(
-    'footer',
-    paint(
-      fit([...fit(segsOf(kept), room), ...right], columns),
-      color,
-    ),
+  const segs = fit([...fit(segsOf(kept), room), ...right], columns)
+  const at = segs.indexOf(spinner)
+  if (at === -1) return line('footer', paint(segs, color))
+  const spin = $(Spinner, { type: 'dots' })
+  return $(
+    Text,
+    { key: 'footer', wrap: 'truncate-end' },
+    paint(segs.slice(0, at), color),
+    color ? $(Text, { bold: true }, spin) : spin,
+    paint(segs.slice(at + 1), color),
   )
 }
 
@@ -1107,14 +1197,21 @@ const chipsOf = (m: Model, state: State): Chip[] => [
  * them from 100 columns, and a footer. Below 100 columns the detail
  * takes the screen when it has the keys. `/` narrows the list as a
  * query is typed, `d` to direct dependencies; the legend is over the
- * screen.
+ * screen. Without `--audit`, `s` looks up advisories while every other
+ * key works.
  */
 export const App = (props: AppProps): ReactElement => {
-  const [m] = useState(() => modelOf(props))
-  const [state, setState] = useState(() => startOf(m.rows, props.all))
+  const [plain] = useState(() => plainOf(props))
+  // with what `--audit` looked up, then with what `s` did
+  const [m, setModel] = useState(() =>
+    modelOf(plain, props, props.advisories),
+  )
+  const { audit, color } = props
+  const [state, setState] = useState(() =>
+    startOf(m.rows, props.all, audit ? 'idle' : 'done'),
+  )
   const { columns, rows } = useWindowSize()
   const { exit } = useApp()
-  const { color } = props
   const pane = paneOf(columns)
   // a blank column before it
   const detailWidth = (pane || columns) - 1
@@ -1142,6 +1239,43 @@ export const App = (props: AppProps): ReactElement => {
   useEffect(() => {
     if (state.exit !== undefined) exit(state.exit)
   }, [state.exit, exit])
+  // the lookup of `s`; once the viewer has closed, what it returns is
+  // not drawn
+  useEffect(() => {
+    if (state.lookup !== 'running' || !audit) return
+    let open = true
+    const run = async () => {
+      try {
+        return await audit()
+      } catch {
+        return FAILED
+      }
+    }
+    void run().then(lookup => {
+      if (!open) return
+      const { status } = lookup
+      const next = modelOf(plain, props, lookup)
+      // the cursor kept on its row, from the rows it is shown in
+      setState(s =>
+        reduce(
+          s,
+          {
+            type: 'looked',
+            lookup:
+              status === 'complete' || status === 'partial' ?
+                'done'
+              : 'failed',
+            rows: next.rows,
+          },
+          inputOf(s),
+        ),
+      )
+      setModel(next)
+    })
+    return () => {
+      open = false
+    }
+  }, [state.lookup, audit])
 
   const height = heightOf(state)
   const { query } = state
@@ -1294,7 +1428,10 @@ export const App = (props: AppProps): ReactElement => {
     state.legend !== undefined ? legendHints(legend.length > height)
     : keys ? DETAIL_HINTS
     : state.keys === 'query' ? QUERY_HINTS
-    : listHints(!!pane)
+    : listHints(
+        !!pane,
+        lookupHint(state.lookup, m.rows.advised?.lookup.status),
+      )
 
   return $(
     Box,

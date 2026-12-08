@@ -1,7 +1,7 @@
 import { render } from 'ink'
 import { createElement as $ } from 'react'
 import type { LoadedConfig } from '../../config/index.ts'
-import { isCI } from '../../output.ts'
+import { flushAndExit, isCI } from '../../output.ts'
 import type { ViewOptions } from '../../view.ts'
 import { commandLine, views } from '../diff.ts'
 import type { DiffResult } from '../diff.ts'
@@ -34,9 +34,23 @@ export const viewer = async (
   ) {
     return views.human(r, options, conf)
   }
+  // the lookups `s` made that have not returned
+  let running = 0
+  const { audit: lookup } = r
+  const audit =
+    lookup &&
+    (async () => {
+      running++
+      try {
+        return await lookup()
+      } finally {
+        running--
+      }
+    })
   const app = render(
     $(App, {
       ...r,
+      audit,
       color: !!options.colors,
       all,
       // a filter's own lookup compares nothing
@@ -47,5 +61,8 @@ export const viewer = async (
     { alternateScreen: true, exitOnCtrlC: false },
   )
   if ((await app.waitUntilExit()) === 130) process.exitCode = 130
+  // nothing ends the request of a lookup still running, which would
+  // hold the process open: it ends now, with the status set
+  if (running) return flushAndExit(process.exitCode)
   return undefined
 }

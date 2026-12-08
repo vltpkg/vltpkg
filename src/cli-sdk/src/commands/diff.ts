@@ -104,6 +104,12 @@ export type DiffResult = {
   /** the two lockfiles, loaded */
   base: Graph
   head: Graph
+  /**
+   * Without `--audit`, the lookup of advisories `--audit` makes, not
+   * made until it is called: the viewer's `s` calls it. Each call is a
+   * new request.
+   */
+  audit?: () => Promise<Advisories>
 }
 
 /**
@@ -196,16 +202,16 @@ export const command: CommandFn<DiffResult> = async conf => {
         ...(await selectSides(graphs, filter, found?.archive)),
       })
     : whole
+  const audit = async () =>
+    withFilterLookup(
+      await auditLockfileDiff(narrowed, graphs, {
+        registries,
+        timeout: 5_000,
+      }),
+      found?.advisories,
+    )
   const advisories =
-    flags.audit === true ?
-      withFilterLookup(
-        await auditLockfileDiff(narrowed, graphs, {
-          registries,
-          timeout: 5_000,
-        }),
-        found?.advisories,
-      )
-    : found?.advisories
+    flags.audit === true ? await audit() : found?.advisories
   const diff = advisories ? { ...narrowed, advisories } : narrowed
   // `run()` set 2 for a failure before this; under a filter, what the
   // diff only removes does not fail; an answer not known is 2
@@ -216,7 +222,12 @@ export const command: CommandFn<DiffResult> = async conf => {
       : fails ? 1
       : 0
   }
-  return { diff, ...graphs }
+  // for the viewer's `s`: nothing is asked until it is called
+  return {
+    diff,
+    ...graphs,
+    ...(flags.audit === true ? {} : { audit }),
+  }
 }
 
 /**
