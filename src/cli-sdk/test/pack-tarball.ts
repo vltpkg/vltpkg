@@ -2,7 +2,7 @@ import t from 'tap'
 import * as fs from 'node:fs'
 import { resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
-import { list as tarList } from 'tar'
+import { listSync as tarListSync } from 'tar'
 import { packTarball } from '../src/pack-tarball.ts'
 import { PackageJson } from '@vltpkg/package-json'
 import { PathScurry } from 'path-scurry'
@@ -1622,14 +1622,9 @@ t.test('ignore file support', async t => {
   )
 })
 
-const tarEntries = async (data: Buffer): Promise<string[]> => {
+const tarEntries = (data: Buffer): string[] => {
   const entries: string[] = []
-  await new Promise<void>((res, rej) => {
-    tarList({ onReadEntry: e => entries.push(e.path) })
-      .on('end', () => res())
-      .on('error', rej)
-      .end(data)
-  })
+  tarListSync({ input: data, onEntry: e => entries.push(e.path) })
   return entries
 }
 
@@ -1752,7 +1747,7 @@ t.test('files globs include nested matches', async t => {
       ['README.md', 'package.json', ...expected].sort(),
       files.join(),
     )
-    const entries = await tarEntries(result.tarballData)
+    const entries = tarEntries(result.tarballData)
     for (const absent of absentDirs) {
       t.notOk(
         entries.includes(absent),
@@ -1795,9 +1790,7 @@ t.test('unreadable dir partially matching a files glob', async t => {
     'unreadable dir is skipped, like npm does',
   )
   t.notOk(
-    (await tarEntries(result.tarballData)).includes(
-      'package/dist/nested/',
-    ),
+    tarEntries(result.tarballData).includes('package/dist/nested/'),
     'no entry for the unreadable dir',
   )
 })

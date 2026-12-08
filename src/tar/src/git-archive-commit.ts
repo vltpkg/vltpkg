@@ -1,7 +1,5 @@
 import { constants, gunzipSync } from 'node:zlib'
-import { Header } from 'tar/header'
-import { Parser } from 'tar/parse'
-import { Pax } from 'tar/pax'
+import { entriesSync, Header, Pax } from 'tar'
 
 // compressed bytes to inflate: git archive needs ~200 for its first 1024
 const gzipHead = 4096
@@ -28,8 +26,8 @@ export const gitArchiveCommit = (
     if (!cksumValid || type !== 'GlobalExtendedHeader' || !size) {
       return
     }
-    const { comment } = Pax.parse(
-      buf.subarray(512, 512 + size).toString(),
+    const { comment } = Pax.parseBytes(
+      buf.subarray(512, 512 + size),
       undefined,
       true,
     )
@@ -48,14 +46,11 @@ const rootGitmodules = /^[^/]+\/\.gitmodules$/
  * gzipped or raw tarball; `false` if it is not one.
  */
 export const gitArchiveSubmodules = (tarData: Buffer): boolean => {
-  let found = false
   try {
-    new Parser({
-      onReadEntry: e => {
-        found ||= e.type === 'File' && rootGitmodules.test(e.path)
-        e.resume()
-      },
-    }).end(tarData)
+    for (const e of entriesSync(tarData)) {
+      if (e.type === 'File' && rootGitmodules.test(e.path))
+        return true
+    }
   } catch {}
-  return found
+  return false
 }

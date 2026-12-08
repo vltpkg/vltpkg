@@ -1,10 +1,12 @@
 import { Header } from 'tar'
 import type { HeaderData } from 'tar'
-export const makeTar = (chunks: (string | Buffer | HeaderData)[]) => {
+export const makeTar = (
+  chunks: (string | Uint8Array | HeaderData)[],
+) => {
   let dataLen = 0
   return Buffer.concat(
     chunks.concat([Buffer.alloc(1024)]).map(chunk => {
-      if (Buffer.isBuffer(chunk)) {
+      if (chunk instanceof Uint8Array) {
         if (chunk.length % 512 !== 0) {
           const size = 512 * Math.ceil(chunk.length / 512)
           const c = Buffer.alloc(size - chunk.length)

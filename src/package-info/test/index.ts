@@ -34,7 +34,7 @@ import { brotliCompressSync, gunzipSync } from 'node:zlib'
 import * as util from 'node:util'
 import type { Test } from 'tap'
 import t from 'tap'
-import { x as tarX } from 'tar'
+import { extractSync as tarX } from 'tar'
 import type {
   PackageInfoClientExtractOptions,
   PackageInfoClientOptions,
@@ -4014,12 +4014,7 @@ t.test('workspace specs', async t => {
     pathResolve(dir, 'p/b'),
   )
   const tb = await tarball('a@workspace:*', opts)
-  const tx = tarX({
-    sync: true,
-    cwd: dir + '/tarx',
-    strip: 1,
-  })
-  tx.end(tb)
+  tarX({ input: tb, cwd: dir + '/tarx', strip: 1 })
   t.equal(
     readFileSync(dir + '/tarx/package.json', 'utf8'),
     '{"name":"a"}',

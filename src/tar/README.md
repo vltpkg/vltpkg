@@ -69,10 +69,12 @@ backslashes become `/`, `.` and `..` are resolved, entries outside the
 root are skipped, as are links and every other type, pax and GNU long
 names apply, headers with a bad checksum are skipped, the last of two
 entries for one path wins, and a path that is both a file and a
-directory throws. Paths that differ only by case are one path on macOS
-and Windows. On Windows a leading drive letter (`c:foo`) is relative
-to the current directory's drive, and outside the root on any other
-drive; elsewhere it is part of the name.
+directory throws. So do the headers tar refuses: a pax record or a
+size field it can't read, a body under a directory name, and a size or
+path in a global pax header. Paths that differ only by case are one
+path on macOS and Windows. On Windows a leading drive letter (`c:foo`)
+is relative to the current directory's drive, and outside the root on
+any other drive; elsewhere it is part of the name.
 
 `options.path` reads only that directory of the top folder, as in
 `pool.unpack`. A gzip or brotli tarball is always held to the inflate
