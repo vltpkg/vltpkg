@@ -1,3 +1,4 @@
+import type { DepID } from '@vltpkg/dep-id'
 import type { LockfileDiff, LockfileDiffTypes } from '@vltpkg/graph'
 import {
   directRows,
@@ -44,8 +45,22 @@ export const SECTIONS: readonly { key: SectionKey; label: string }[] =
     { key: 'added', label: 'ADDED' },
     { key: 'upgraded', label: 'UPGRADED' },
     { key: 're-resolved', label: 'RE-RESOLVED' },
+    { key: 'workspaces', label: 'WORKSPACES' },
     { key: 'hidden', label: 'HIDDEN BY DEFAULT' },
   ]
+
+/**
+ * The sections whose rows land in no workspace: direct dependencies
+ * only, or a workspace, keep them whole
+ */
+const WHOLE = new Set<SectionKey>(['security', 'check'])
+
+/** the sections sorted by a rule of their own */
+const OWN_ORDER = new Set<SectionKey>([
+  'check',
+  'workspaces',
+  'hidden',
+])
 
 /**
  * What a row's glyph says:
@@ -60,6 +75,9 @@ export const SECTIONS: readonly { key: SectionKey; label: string }[] =
  * - `edited`: an instance whose own dependencies changed, or a
  *   dependency whose spec or type changed and nothing else
  * - `check`: a row of `CHECK FIRST`
+ * - `workspace`: a workspace rows land in
+ * - `workspace-added`, `workspace-removed`, `workspace-moved`: a
+ *   workspace added, removed, or moved to another path
  * - `hidden`: a class of changes hidden by default, or its member
  */
 export type Glyph =
@@ -72,6 +90,10 @@ export type Glyph =
   | 're-resolved'
   | 'edited'
   | 'check'
+  | 'workspace'
+  | 'workspace-added'
+  | 'workspace-removed'
+  | 'workspace-moved'
   | 'hidden'
 
 /** A member of a class `foldedRows` returns. */
@@ -162,7 +184,27 @@ export type ViewerRow = {
       members: ViewerRow[]
     }
   | { kind: 'member'; of: FoldedRow; member: FoldedMember }
+  | {
+      /**
+       * A workspace rows land in, or one added, removed or moved: a
+       * move is one workspace on its two paths, the importers of
+       * `workspaces`
+       */
+      kind: 'workspace'
+      /** its path; where a moved one is now */
+      path: string
+      /** what happened to it, when it was added, removed or moved */
+      change?: WorkspaceChange
+      /**
+       * The direct rows that land in it, and every row that does, a
+       * family counting each of its packages that does
+       */
+      counts: { direct: number; changes: number }
+    }
 )
+
+/** a row of `WORKSPACES` */
+export type WorkspaceRow = Extract<ViewerRow, { kind: 'workspace' }>
 
 /** a class of changes hidden by default */
 type Hidden = Extract<ViewerRow, { count: number }>
@@ -289,10 +331,49 @@ const listed = (f: FoldedRow): FoldedMember[] => {
 }
 
 /**
- * The viewer's rows of a diff, in their sections: built once, then
- * listed by `listOf` each time the switches change.
+ * The workspaces, as indexes into `diff.importers`, that reach a
+ * package on head: the instances of `ids` it has, else every instance
+ * of the package at its version. With `by`, only through those of its
+ * dependents: the instances of these packages that depend on it.
  */
-export const viewerRows = (diff: LockfileDiff): ViewerRows => {
+export type Reached = (
+  ref: PackageRef,
+  ids: DepID[],
+  by?: PackageRef[],
+) => number[]
+
+/** the instances a row is about, when the diff names them */
+const instancesOf = (r: TransitiveRow): DepID[] => [
+  ...r.moves.flatMap(m => (m.head ? [m.head] : [])),
+  ...(r.dependencies ? [r.dependencies.id] : []),
+]
+
+/**
+ * The packages whose dependency moved, as the row names them: a
+ * re-resolution's or an instance's. An instance whose own dependencies
+ * changed is for everyone who reaches it.
+ */
+const movedFor = (r: TransitiveRow) =>
+  r.kind === 're-resolution' ?
+    r.follows ?
+      r.consumers
+    : r.kept
+  : r.kind === 'instance' ? r.consumers
+  : undefined
+
+/**
+ * The viewer's rows of a diff, in their sections: built once, then
+ * listed by `listOf` each time the switches change. A row the diff
+ * gives no reach of its own lands in the workspaces whose own
+ * dependency moved, and where `reached` says it is reached on head: a
+ * re-resolution, or a move to another instance, through the packages
+ * whose dependency moved; an instance whose dependencies changed,
+ * wherever it is.
+ */
+export const viewerRows = (
+  diff: LockfileDiff,
+  reached?: Reached,
+): ViewerRows => {
   /** the importers of sets of `diff.sets`, and more importers */
   const workspacesOf = (sets: number[], more: number[] = []) => {
     const all = new Set(more)
@@ -387,9 +468,13 @@ export const viewerRows = (diff: LockfileDiff): ViewerRows => {
       section: hide ? 'hidden' : section,
       glyph,
       direct: false,
-      workspaces: workspacesOf(
-        r.set === undefined ? r.importers : [r.set],
-      ),
+      workspaces:
+        r.set === undefined ?
+          workspacesOf(
+            r.importers,
+            reached?.(r.target, instancesOf(r), movedFor(r)),
+          )
+        : workspacesOf([r.set]),
       kind: 'transitive',
       row: r,
     }
@@ -483,6 +568,83 @@ export const viewerRows = (diff: LockfileDiff): ViewerRows => {
       members,
     })
   }
+  // WORKSPACES: each workspace the rows above land in (a check lands
+  // in none, a hidden row is not counted), and each workspace added,
+  // removed or moved
+  type Tally = WorkspaceRow['counts'] & {
+    importers: number[]
+    path: string
+    change?: WorkspaceChange
+  }
+  const tallies = new Map<number, Tally>()
+  for (const change of diff.workspaces) {
+    const paths =
+      change.change === 'moved' ?
+        [change.from, change.to]
+      : [change.path]
+    const tally: Tally = {
+      importers: paths
+        .map(p => diff.importers.indexOf(p))
+        .sort((a, b) => a - b),
+      path: change.change === 'moved' ? change.to : change.path,
+      change,
+      direct: 0,
+      changes: 0,
+    }
+    for (const i of tally.importers) tallies.set(i, tally)
+  }
+  const tallyOf = (i: number) => {
+    let tally = tallies.get(i)
+    if (!tally) {
+      tally = {
+        importers: [i],
+        path: String(diff.importers[i]),
+        direct: 0,
+        changes: 0,
+      }
+      tallies.set(i, tally)
+    }
+    return tally
+  }
+  for (const [section, list] of bySection) {
+    if (WHOLE.has(section)) continue
+    for (const { row } of list) {
+      // a family counts each of its packages
+      for (const one of row.kind === 'family' ? row.members : [row]) {
+        for (const tally of new Set(one.workspaces.map(tallyOf))) {
+          tally.changes++
+          if (row.direct) tally.direct++
+        }
+      }
+    }
+  }
+  // the most direct edits first, then the most changes, then path
+  const places = [...new Set(tallies.values())].sort(
+    (a, b) =>
+      b.direct - a.direct ||
+      b.changes - a.changes ||
+      cmp(a.path, b.path),
+  )
+  for (const { importers, path, change, direct, changes } of places) {
+    put(
+      sortable({
+        key: JSON.stringify([
+          'workspace',
+          ...(change?.change === 'moved' ? [change.from] : []),
+          path,
+        ]),
+        section: 'workspaces',
+        glyph: change ? `workspace-${change.change}` : 'workspace',
+        direct: false,
+        workspaces: importers,
+        kind: 'workspace',
+        path,
+        change,
+        counts: { direct, changes },
+      }),
+    )
+  }
+
   // the largest class first
   let total = 0
   for (const row of hidden.sort((a, b) => b.count - a.count)) {
@@ -494,8 +656,8 @@ export const viewerRows = (diff: LockfileDiff): ViewerRows => {
   for (const { key, label } of SECTIONS) {
     const list = bySection.get(key)
     if (!list) continue
-    // checks in the text's order, classes by count
-    if (key !== 'check' && key !== 'hidden') list.sort(byRow)
+    // checks in the text's order, workspaces and classes by count
+    if (!OWN_ORDER.has(key)) list.sort(byRow)
     sections.push({ key, label, rows: list.map(s => s.row) })
   }
   return { sections, hidden: total }
@@ -549,7 +711,8 @@ const checkNames = (row: CheckRow): (string | undefined)[] => {
 /**
  * Whether a row holds `query` (lower case) in its name: a package's
  * name, a dependency's name in its workspaces, what a check row is
- * about, or the name of a member of a family or class.
+ * about, a workspace's path (`root` for the root, both paths of a
+ * moved one), or the name of a member of a family or class.
  */
 const holds = (row: ViewerRow, query: string): boolean => {
   const has = (text?: string) =>
@@ -565,9 +728,33 @@ const holds = (row: ViewerRow, query: string): boolean => {
       return has(row.member.name)
     case 'check':
       return checkNames(row.row).some(has)
+    case 'workspace':
+      return [
+        row.change?.change === 'moved' ? row.change.from : undefined,
+        row.path,
+      ].some(p => has(p === '.' ? 'root' : p))
     default:
       return row.members.some(m => holds(m, query))
   }
+}
+
+/** Whether a row lands in one of the importers of `within`. */
+const lands = (row: ViewerRow, within: readonly number[]) =>
+  row.workspaces.some(i => within.includes(i))
+
+/**
+ * The row of `WORKSPACES` with that key: the workspace a list is
+ * narrowed to.
+ */
+export const workspaceOf = (
+  rows: ViewerRows,
+  key: string | undefined,
+): WorkspaceRow | undefined => {
+  if (key === undefined) return undefined
+  const row = rows.sections
+    .find(s => s.key === 'workspaces')
+    ?.rows.find(r => r.key === key)
+  return row?.kind === 'workspace' ? row : undefined
 }
 
 /**
@@ -583,13 +770,14 @@ export const queryOpens = (row: ViewerRow, query: string) =>
  * every row, then a `fewer` entry when it has more; `uncapped`, every
  * row and neither. A row in `openMembers` lists its members after it;
  * with a query, only those that hold it, and a hidden class lists them
- * anyway.
+ * anyway; `within` a workspace, only those that land in it.
  */
 export const entriesOf = (
   { key, rows }: Section,
   open: boolean | 'uncapped',
   openMembers: ReadonlySet<string>,
   query = '',
+  within?: readonly number[],
 ): Entry[] => {
   const q = query.toLowerCase()
   const long = open !== 'uncapped' && rows.length > CAP + 1
@@ -600,6 +788,7 @@ export const entriesOf = (
     if (!openMembers.has(row.key) && !queryOpens(row, q)) continue
     for (const m of row.members) {
       if (q && !holds(m, q)) continue
+      if (within && !lands(m, within)) continue
       entries.push({ kind: 'row', key: m.key, row: m, of: row })
     }
   }
@@ -642,6 +831,11 @@ export type Switches = {
    * family members included, and no section capped; empty, every row
    */
   query: string
+  /**
+   * The key of a row of `WORKSPACES`: only the rows that land in that
+   * workspace, and the rows to check first; `WORKSPACES` is not listed
+   */
+  workspace?: string
 }
 
 /** A section as the list shows it. */
@@ -654,28 +848,37 @@ export type Listed = Section & {
   entries: Entry[]
 }
 
-/** the sections a list of direct dependencies keeps whole */
-const WHOLE = new Set<SectionKey>(['security', 'check'])
-
 /**
  * The sections the list shows, each with the rows the switches keep and
  * its entries. A section left with no row is not shown.
  */
 export const listOf = (
   rows: ViewerRows,
-  { hidden, all, open, openMembers, direct, query }: Switches,
+  {
+    hidden,
+    all,
+    open,
+    openMembers,
+    direct,
+    query,
+    workspace,
+  }: Switches,
 ): Listed[] => {
   const q = query.toLowerCase()
+  const within = workspaceOf(rows, workspace)?.workspaces
   const listed: Listed[] = []
   for (const s of rows.sections) {
     // the hidden rows a query finds are listed, `i` or not
     if (s.key === 'hidden' && !hidden && !q) continue
+    if (s.key === 'workspaces' && within) continue
+    const whole = WHOLE.has(s.key)
     const kept =
-      direct || q ?
+      direct || q || within ?
         s.rows.filter(
           r =>
-            (!direct || r.direct || WHOLE.has(s.key)) &&
-            (!q || holds(r, q)),
+            (!direct || r.direct || whole) &&
+            (!q || holds(r, q)) &&
+            (!within || whole || lands(r, within)),
         )
       : s.rows
     if (!kept.length) continue
@@ -688,6 +891,7 @@ export const listOf = (
         q ? 'uncapped' : all !== open.has(s.key),
         openMembers,
         q,
+        within,
       ),
     })
   }

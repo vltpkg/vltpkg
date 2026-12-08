@@ -132,12 +132,18 @@ Also
   or `next to 2.8.3`. A section shows its first 6 rows and `▾ N more`,
   which lists the rest; `▴ show fewer` folds them again. A family of
   dev-only or optional-only packages is one row that lists its
-  members. Bookkeeping changes (re-keyed packages, peer variants,
-  links moved between instances of one version, stored flags) and
-  re-resolutions that follow a dependent's own update are counted as
-  hidden; `i` lists them by class under `HIDDEN BY DEFAULT`, and so
-  does the viewer when nothing else changed. `--all` starts with every
-  section open and the hidden rows listed.
+  members. Then `WORKSPACES` has a row for each workspace the rows
+  land in, and for each workspace added (`+`), removed (`-`) or moved
+  (`→`, both paths): its path, how many direct dependencies of it
+  changed and how many changes land in it, a family counting each of
+  its packages. The workspaces with the most direct changes come
+  first, then those with the most changes. Bookkeeping changes
+  (re-keyed packages, peer variants, links moved between instances of
+  one version, stored flags) and re-resolutions that follow a
+  dependent's own update are counted as hidden; `i` lists them by
+  class under `HIDDEN BY DEFAULT`, and so does the viewer when nothing
+  else changed. `--all` starts with every section open and the hidden
+  rows listed.
 - **Detail**: what the cursor's row is about. From 100 columns it is
   beside the list and follows the cursor; in a narrower terminal Enter
   opens it on the whole screen. Its first lines are the package, its
@@ -147,7 +153,8 @@ Also
     ways down from the workspaces to the version, on the base side for
     a version that left
   - `REACHES`: the workspaces its row counts: those that reach the
-    version, or for a direct dependency those that added, removed or
+    version, for a re-resolution those that reach the dependents it
+    moved for, or for a direct dependency those that added, removed or
     changed it
   - `BRINGS`: the packages a direct dependency adds and removes
   - `ITS DEPENDENCIES`: its own dependencies that changed with it
@@ -157,46 +164,55 @@ Also
     url the lockfile stores
   - `BOOKKEEPING`: its re-keyed versions and peer variants
 
-  A family lists its packages, a hidden class its members, and a
-  `CHECK FIRST` row says its sentence in full with what it counts.
+  A family lists its packages, a hidden class its members, a
+  `CHECK FIRST` row says its sentence in full with what it counts, and
+  a workspace says whether it was added, removed or moved (with its
+  name), its counts, and the dependencies of one added or removed.
   Beside the list a long value is cut; when the detail has the keys it
   is printed whole.
 
 - **Narrowing**: `/` opens a query on the third line. Each character
   narrows the list, as it is typed, to the rows whose name holds the
   text, case ignored. A row to check first matches by the option or
-  the packages it is about, a family when one of its packages does,
-  and a hidden class lists the members that match. Sections keep their
-  order and show every row while a query is on. While it is typed,
-  every key is text, `q` too; Enter or `→` keeps the query and gives
-  the keys back to the list, Esc or `←` clears it. `d` lists the
-  direct dependencies only (`CHECK FIRST` stays), `i` the hidden rows,
-  and `a` opens every section or folds them all back. Narrowings
-  combine, each shown as a chip on the third line; each heading counts
-  what it lists, while the header's counts stay those of the whole
-  diff. When nothing is left, the list says `nothing matches`.
+  the packages it is about, a family when one of its packages does, a
+  workspace by its path, and a hidden class lists the members that
+  match. Sections keep their order and show every row while a query is
+  on. While it is typed, every key is text, `q` too; Enter or `→`
+  keeps the query and gives the keys back to the list, Esc or `←`
+  clears it. Enter on a `WORKSPACES` row lists only the rows that land
+  in that workspace, a re-resolution where the packages it is for are
+  reached (`CHECK FIRST` stays, `WORKSPACES` is not listed, and a
+  query that found the workspace by its path goes): a row's where then
+  says how many other workspaces it goes to (`+42 workspaces`), and
+  nothing when it goes to no other. `d` lists the direct dependencies
+  only (`CHECK FIRST` stays), `i` the hidden rows, and `a` opens every
+  section or folds them all back. Narrowings combine, each shown as a
+  chip on the third line; each heading counts what it lists, while the
+  header's counts stay those of the whole diff. Esc undoes the latest
+  narrowing first, the query or the workspace. When nothing is left,
+  the list says `nothing matches`.
 - **Legend**: `?` shows what each glyph and tag means, and the counts
   of the two lockfiles: their entries and workspaces, the peer
   variants added or dropped, and the packages that changed to another
   version or at the same one. The arrows scroll it in a short window,
   and `?` or Esc closes it.
 
-| Key               | Action                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| `↑` `↓`, `j` `k`  | move; in the detail, scroll                                                                |
-| PgUp PgDn         | move a screen; in the detail, scroll a screen                                              |
-| Home End, `g` `G` | first, last; in the detail, its top and end                                                |
-| Tab, Shift+Tab    | next, previous section                                                                     |
-| Enter, `→`        | read a row's detail; list or fold a section's rest, a family's or a hidden class's members |
-| `n` `p`           | in the detail, the next and previous row                                                   |
-| `/`               | type a query; Enter keeps it, Esc clears it                                                |
-| `d`               | direct dependencies only, or every row again                                               |
-| `i`               | list the hidden rows, or hide them again                                                   |
-| `a`               | open every section, or fold them all back                                                  |
-| `?`               | the legend, or close it                                                                    |
-| Esc, `←`          | undo one thing: close the legend, then leave the detail, then clear the query              |
-| `q`               | quit                                                                                       |
-| Ctrl+C            | quit with status 130                                                                       |
+| Key               | Action                                                                                                                     |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `↑` `↓`, `j` `k`  | move; in the detail, scroll                                                                                                |
+| PgUp PgDn         | move a screen; in the detail, scroll a screen                                                                              |
+| Home End, `g` `G` | first, last; in the detail, its top and end                                                                                |
+| Tab, Shift+Tab    | next, previous section                                                                                                     |
+| Enter, `→`        | read a row's detail; list or fold a section's rest, a family's or a hidden class's members; narrow to a workspace          |
+| `n` `p`           | in the detail, the next and previous row                                                                                   |
+| `/`               | type a query; Enter keeps it, Esc clears it                                                                                |
+| `d`               | direct dependencies only, or every row again                                                                               |
+| `i`               | list the hidden rows, or hide them again                                                                                   |
+| `a`               | open every section, or fold them all back                                                                                  |
+| `?`               | the legend, or close it                                                                                                    |
+| Esc, `←`          | undo one thing: close the legend, then leave the detail, then the latest narrowing: clear the query or leave the workspace |
+| `q`               | quit                                                                                                                       |
+| Ctrl+C            | quit with status 130                                                                                                       |
 
 Without colour (`--no-color` or `NO_COLOR`), the cursor row starts
 with `>`, and every glyph, tag and count still reads.

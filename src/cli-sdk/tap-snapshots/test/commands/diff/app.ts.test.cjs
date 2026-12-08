@@ -5,6 +5,45 @@
  * Make sure to inspect the output below.  Do not ignore changes!
  */
 'use strict'
+exports[`test/commands/diff/app.ts > TAP > a workspace narrows the list > www/docs and direct only, at 120x36 > must match snapshot 1`] = `
+ LOCKFILE DIFF  ./before.json → ./after.json                                                        23 packages changed
+ +6 added   -4 removed   13 changed   32 hidden   ━━━━━━━━━━━━━━━━━━━━━━━━
+  in www/docs   direct only  esc clears
+
+ 1 UPGRADED ──────────────────────────────────────────────────────── │ ↑ @astrojs/check  0.9.9 → 0.9.10
+> ↑ @astrojs/check  0.9.9 → 0.9.10                    direct         │ patch update · direct dependency
+                                                                     │
+                                                                     │ REACHES
+                                                                     │   www/docs
+                                                                     │
+                                                                     │ BRINGS
+                                                                     │   +6 -4 packages
+                                                                     │
+                                                                     │ ITS DEPENDENCIES
+                                                                     │   ~ yargs  ^17.7.2 → ^18.0.0
+                                                                     │
+                                                                     │ ARTIFACT
+                                                                     │   registry.npmjs.org  .tgz
+                                                                     │   sha512-zgx/UQMozdjOa3bOxjgeCFdtpE3c9rRX6xHwa+2…
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+                                                                     │
+ ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                                1/1
+`
+
 exports[`test/commands/diff/app.ts > TAP > frames > 120x36 > must match snapshot 1`] = `
  LOCKFILE DIFF  ./before.json → ./after.json                                                        23 packages changed
  +6 added   -4 removed   13 changed   32 hidden   ━━━━━━━━━━━━━━━━━━━━━━━━
@@ -41,7 +80,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 120x36 > must match snapshot
  3 RE-RESOLVED ───────────────────────────────────────────────────── │
   → vscode-languageserver-types 3.17.5 → 3.18.0    for @vscode/emme… │
   → vscode-languageserver-prot… 3.17.5 → 3.18.2    for @volar/langu… │
- ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                               1/23
+ ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                               1/24
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 120x36, colour > must match snapshot 1`] = `
@@ -80,7 +119,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 120x36, colour > must match 
  3 RE-RESOLVED ───────────────────────────────────────────────────── │
   → vscode-languageserver-types 3.17.5 → 3.18.0    for @vscode/emme… │
   → vscode-languageserver-prot… 3.17.5 → 3.18.2    for @volar/langu… │
- ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                               1/23 
+ ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                               1/24 
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 200x60 > must match snapshot 1`] = `
@@ -121,6 +160,8 @@ exports[`test/commands/diff/app.ts > TAP > frames > 200x60 > must match snapshot
   → vscode-languageserver-protocol  3.17.5 → 3.18.2    for @volar/langu…                                                               │
   → yaml                            2.8.3 → 2.9.0      for @astrojs/yam…                                                               │
                                                                                                                                        │
+ 1 WORKSPACES ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+  · www/docs                        1 direct           26 changes                                                                      │
                                                                                                                                        │
                                                                                                                                        │
                                                                                                                                        │
@@ -141,9 +182,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 200x60 > must match snapshot
                                                                                                                                        │
                                                                                                                                        │
                                                                                                                                        │
-                                                                                                                                       │
-                                                                                                                                       │
- ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                                                                                                               1/23
+ ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                                                                                                               1/24
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 200x60, colour > must match snapshot 1`] = `
@@ -184,6 +223,8 @@ exports[`test/commands/diff/app.ts > TAP > frames > 200x60, colour > must match 
   → vscode-languageserver-protocol  3.17.5 → 3.18.2    for @volar/langu…                                                               │
   → yaml                            2.8.3 → 2.9.0      for @astrojs/yam…                                                               │
                                                                                                                                        │
+ 1 WORKSPACES ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+  · www/docs                        1 direct           26 changes                                                                      │
                                                                                                                                        │
                                                                                                                                        │
                                                                                                                                        │
@@ -204,9 +245,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 200x60, colour > must match 
                                                                                                                                        │
                                                                                                                                        │
                                                                                                                                        │
-                                                                                                                                       │
-                                                                                                                                       │
- ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                                                                                                               1/23 
+ ↑↓ move   ⏎ read   / find   d direct   i hidden   ? legend   q quit                                                                                                                               1/24 
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 60x10 > must match snapshot 1`] = `
@@ -219,7 +258,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 60x10 > must match snapshot 
   ▲ cliui              8.0.1 → 9.0.1      www/docs
   ▲ emoji-regex        8.0.0 → 10.6.0     www/docs
   ▲ string-width       4.2.3 → 7.2.0      www/docs
- ↑↓ move   ⏎ open   / find   ? legend   q quit         1/23
+ ↑↓ move   ⏎ open   / find   ? legend   q quit         1/24
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 60x10, colour > must match snapshot 1`] = `
@@ -232,7 +271,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 60x10, colour > must match s
   ▲ cliui              8.0.1 → 9.0.1      www/docs          
   ▲ emoji-regex        8.0.0 → 10.6.0     www/docs          
   ▲ string-width       4.2.3 → 7.2.0      www/docs          
- ↑↓ move   ⏎ open   / find   ? legend   q quit         1/23 
+ ↑↓ move   ⏎ open   / find   ? legend   q quit         1/24 
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 80x24 > must match snapshot 1`] = `
@@ -259,7 +298,7 @@ exports[`test/commands/diff/app.ts > TAP > frames > 80x24 > must match snapshot 
   + string-width                  8.2.2              www/docs
   + vscode-jsonrpc                9.0.1              www/docs
   + vscode-languageserver-protoc… 3.18.2             www/docs
- ↑↓ move   ⏎ open   / find   d direct   i hidden   ? legend   q quit       1/23
+ ↑↓ move   ⏎ open   / find   d direct   i hidden   ? legend   q quit       1/24
 `
 
 exports[`test/commands/diff/app.ts > TAP > frames > 80x24, colour > must match snapshot 1`] = `
@@ -286,5 +325,5 @@ exports[`test/commands/diff/app.ts > TAP > frames > 80x24, colour > must match s
   + string-width                  8.2.2              www/docs          
   + vscode-jsonrpc                9.0.1              www/docs          
   + vscode-languageserver-protoc… 3.18.2             www/docs          
- ↑↓ move   ⏎ open   / find   d direct   i hidden   ? legend   q quit       1/23 
+ ↑↓ move   ⏎ open   / find   d direct   i hidden   ? legend   q quit       1/24 
 `

@@ -2,6 +2,7 @@ import { joinDepIDTuple } from '@vltpkg/dep-id'
 import type { DepID } from '@vltpkg/dep-id'
 import { lockfile, lockfileDiff } from '@vltpkg/graph'
 import type {
+  Graph,
   LockfileData,
   LockfileDiff,
   LockfileDiffTypes,
@@ -9,6 +10,7 @@ import type {
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import t from 'tap'
+import { reachedOn } from '../../../src/commands/diff/detail.ts'
 import {
   directRows,
   foldedRows,
@@ -25,6 +27,7 @@ import {
   queryOpens,
   SECTIONS,
   viewerRows,
+  workspaceOf,
 } from '../../../src/commands/diff/sections.ts'
 import type {
   Entry,
@@ -65,15 +68,28 @@ const file = (arg: string): Side => ({
   absent: false,
 })
 
+/** the head graph of each diff */
+const heads = new WeakMap<LockfileDiff, Graph>()
+
 const diff = (base: LockfileData, head: LockfileData) => {
   const side = (data: LockfileData) => ({
     data,
     graph: lockfile.loadStandalone(data, { projectRoot: fixtures }),
   })
-  return lockfileDiff(side(base), side(head), {
+  const h = side(head)
+  const result = lockfileDiff(side(base), h, {
     base: file('./base.json'),
     head: file('./head.json'),
   })
+  heads.set(result, h.graph)
+  return result
+}
+
+/** where a diff's packages are reached on head, as the viewer says */
+const reachedIn = (result: LockfileDiff) => {
+  const graph = heads.get(result)
+  if (!graph) throw new Error('no head graph')
+  return reachedOn(result, graph)
 }
 
 /** two fixture files, read in place */
@@ -166,7 +182,7 @@ const held = (
       )
     : r.kind === 'transitive' || r.kind === 'folded' ? [r.row.key]
     : r.kind === 'check' ? [valuesOf(r.row)]
-    : r.kind === 'member' ? []
+    : r.kind === 'member' || r.kind === 'workspace' ? []
     : held(r.members, slots),
   )
 
@@ -299,7 +315,8 @@ t.test('every fixture pair', async t => {
 
   for (const [name, base, head] of cases) {
     const result = diff(base, head)
-    const built = viewerRows(result)
+    const reach = reachedIn(result)
+    const built = viewerRows(result, reach)
     const rows = everyRow(built)
     const want = values(result)
     t.equal(new Set(want).size, want.length, `${name}: values`)
@@ -337,10 +354,35 @@ t.test('every fixture pair', async t => {
 
     const keys = rows.map(r => r.key)
     t.equal(new Set(keys).size, keys.length, `${name}: unique keys`)
+    // a re-resolution, or a move to another instance, lands in the
+    // workspaces whose own dependency moved and where the packages it
+    // names are reached; an instance whose dependencies changed,
+    // wherever it is reached
+    for (const r of rows) {
+      if (r.kind !== 'transitive' || r.row.set !== undefined) continue
+      const { kind, follows, kept, consumers, dependencies } = r.row
+      const lands = new Set([
+        ...r.row.importers.flatMap(i => result.sets[i] ?? []),
+        ...(kind === 're-resolution' ?
+          follows ? consumers
+          : kept
+        : kind === 'instance' ? consumers
+        : []
+        ).flatMap(p => reach(p, [])),
+        ...(dependencies ?
+          reach(r.row.target, [dependencies.id])
+        : []),
+      ])
+      t.strictSame(
+        r.workspaces,
+        [...lands].sort((a, b) => a - b),
+        `${name}: ${r.key}: where it lands`,
+      )
+    }
     t.strictSame(
-      everyRow(viewerRows(result)).map(r => r.key),
+      everyRow(viewerRows(result, reach)).map(r => r.key),
       keys,
-      `${name}: the same keys each time`,
+      `${name}: the same keys each time, where packages are reached`,
     )
     const at = built.sections.map(s => order.indexOf(s.key))
     t.ok(
@@ -352,7 +394,7 @@ t.test('every fixture pair', async t => {
         walk(s.rows).every(r => r.section === s.key),
         `${name}: ${s.label}: its rows`,
       )
-      if (s.key !== 'hidden' && s.key !== 'check') {
+      if (!['hidden', 'check', 'workspaces'].includes(s.key)) {
         t.ok(inOrder(s.rows), `${name}: ${s.label}: sorted`)
       }
       for (const r of s.rows) {
@@ -412,6 +454,106 @@ t.test('every fixture pair', async t => {
           (more?.kind === 'more' ? more.more : 0),
         listed,
         `${name}: ${s.label}: shown and more`,
+      )
+    }
+
+    // a workspace row per workspace rows land in, and per workspace
+    // added, removed or moved
+    const places = built.sections
+      .filter(s => s.key === 'workspaces')
+      .flatMap(s => s.rows)
+      .filter(r => r.kind === 'workspace')
+    const counted = built.sections
+      .filter(s => !['check', 'workspaces', 'hidden'].includes(s.key))
+      .flatMap(s => s.rows)
+    const units = counted.flatMap(r =>
+      r.kind === 'family' ? r.members : [r],
+    )
+    t.strictSame(
+      places.flatMap(p => p.workspaces).sort((a, b) => a - b),
+      [
+        ...new Set([
+          ...units.flatMap(r => r.workspaces),
+          ...result.workspaces.flatMap(w =>
+            (w.change === 'moved' ? [w.from, w.to] : [w.path]).map(
+              p => result.importers.indexOf(p),
+            ),
+          ),
+        ]),
+      ].sort((a, b) => a - b),
+      `${name}: each workspace once`,
+    )
+    t.equal(
+      places.filter(p => p.change).length,
+      result.workspaces.length,
+      `${name}: each workspace added, removed or moved`,
+    )
+    t.ok(
+      result.workspaces.every(w => places.some(p => p.change === w)),
+      `${name}: each with its change`,
+    )
+    t.ok(
+      places.every((p, i) => {
+        const prev = places[i - 1]
+        return (
+          !prev ||
+          prev.counts.direct > p.counts.direct ||
+          (prev.counts.direct === p.counts.direct &&
+            (prev.counts.changes > p.counts.changes ||
+              (prev.counts.changes === p.counts.changes &&
+                cmp(prev.path, p.path) < 0)))
+        )
+      }),
+      `${name}: WORKSPACES sorted`,
+    )
+    for (const place of places) {
+      const lands = (r: ViewerRow) =>
+        r.workspaces.some(i => place.workspaces.includes(i))
+      t.strictSame(
+        place.counts,
+        {
+          direct: counted.filter(r => r.direct && lands(r)).length,
+          changes: units.filter(lands).length,
+        },
+        `${name}: ${place.path}: counted`,
+      )
+      // narrowed to it: the rows that land in it, and the checks
+      const narrowed = listOf(
+        built,
+        switches({ hidden: true, workspace: place.key }),
+      )
+      t.strictSame(
+        narrowed.map(s => [s.key, s.rows]),
+        built.sections.flatMap(s => {
+          const rows = s.rows.filter(
+            r =>
+              s.key === 'check' ||
+              (s.key !== 'workspaces' && lands(r)),
+          )
+          return rows.length ? [[s.key, rows]] : []
+        }),
+        `${name}: ${place.path}: narrowed`,
+      )
+      // what it lists agrees with its counts
+      const listed = narrowed
+        .filter(s => s.key !== 'check' && s.key !== 'hidden')
+        .flatMap(s => s.rows)
+      t.equal(
+        listed.reduce(
+          (n, r) =>
+            n +
+            (r.kind === 'family' ?
+              r.members.filter(lands).length
+            : 1),
+          0,
+        ),
+        place.counts.changes,
+        `${name}: ${place.path}: lists its changes`,
+      )
+      t.equal(
+        listed.filter(r => r.direct).length,
+        place.counts.direct,
+        `${name}: ${place.path}: lists its direct rows`,
       )
     }
 
@@ -481,6 +623,7 @@ t.test('sections and glyphs', async t => {
         ...Array(3).fill('upgrade transitive'),
       ],
       ['3 RE-RESOLVED', ...Array(3).fill('re-resolved transitive')],
+      ['1 WORKSPACES', 'workspace workspace'],
       [
         '4 HIDDEN BY DEFAULT',
         'hidden folded',
@@ -515,6 +658,7 @@ t.test('sections and glyphs', async t => {
         'upgrade transitive',
       ],
       ['1 RE-RESOLVED', 'edited direct'],
+      ['1 WORKSPACES', 'workspace workspace'],
       [
         '3 HIDDEN BY DEFAULT',
         'hidden follows',
@@ -535,25 +679,32 @@ t.test('sections and glyphs', async t => {
       'downgrade-major/before.json',
       'downgrade-major/after.json',
     ),
-    [['DOWNGRADED', 'downgrade']],
+    [
+      ['DOWNGRADED', 'downgrade'],
+      ['WORKSPACES', 'workspace'],
+    ],
   )
   t.strictSame(
     labels(
       'npm-alias/alias-added.json',
       'npm-alias/alias-retargeted.json',
     ),
-    [['RE-RESOLVED', 're-resolved']],
+    [
+      ['RE-RESOLVED', 're-resolved'],
+      ['WORKSPACES', 'workspace'],
+    ],
     'a dependency that now resolves to another package',
   )
   t.strictSame(labels('catalog/before.json', 'catalog/after.json'), [
     ['CHECK FIRST', 'check'],
     ['UPGRADED', 'upgrade'],
+    ['WORKSPACES', 'workspace'],
   ])
   t.strictSame(
     labels(
       'peer-variants-regrouped/before.json',
       'peer-variants-regrouped/regrouped.json',
-    ).at(-1),
+    ).find(([label]) => label === 'RE-RESOLVED'),
     ['RE-RESOLVED', 'edited', 'edited'],
     'instances whose own dependencies changed',
   )
@@ -563,6 +714,7 @@ t.test('sections and glyphs', async t => {
       ['CHECK FIRST', 'check'],
       ['DOWNGRADED', 'downgrade'],
       ['RE-RESOLVED', 'edited'],
+      ['WORKSPACES', 'workspace'],
     ],
   )
 
@@ -576,7 +728,10 @@ t.test('sections and glyphs', async t => {
         lock([pre], [[root, 'm', `prod ^2.0.0-0 ${pre}`]]),
       ),
     ).sections.map(s => [s.label, ...s.rows.map(r => r.glyph)]),
-    [['MAJOR VERSIONS', 'major']],
+    [
+      ['MAJOR VERSIONS', 'major'],
+      ['WORKSPACES', 'workspace'],
+    ],
     'a premajor',
   )
 
@@ -620,7 +775,7 @@ t.test('sections and glyphs', async t => {
   }
   t.strictSame(
     viewerRows(result).sections.map(s => s.key),
-    ['upgraded'],
+    ['upgraded', 'workspaces'],
   )
 })
 
@@ -652,11 +807,18 @@ const workspaces = (base: Dep[], head: Dep[]) => {
   return diff(side(base), side(head))
 }
 
-/** each section's rows: its glyph, name, versions and workspaces */
+/**
+ * each section's rows: its glyph, name, versions and workspaces; a
+ * workspace's glyph, path and counts
+ */
 const said = (result: LockfileDiff) =>
   viewerRows(result).sections.map(s => [
     s.key,
     ...s.rows.map(r => {
+      if (r.kind === 'workspace') {
+        const { direct, changes } = r.counts
+        return `${r.glyph} ${r.path} ${direct} ${changes}`
+      }
       const [name, from, to] =
         r.kind === 'direct' ?
           [r.rows[0].name, r.rows[0].from, r.rows[0].to]
@@ -695,6 +857,12 @@ t.test('one row per movement', async t => {
     ['major', 'direct m 1.0.0 2.0.0 packages/a,packages/b'],
     ['removed', 'direct gone 1.0.0  .,packages/a'],
     ['added', 'direct x  1.0.0 packages/a,packages/b'],
+    [
+      'workspaces',
+      'workspace packages/a 3 3',
+      'workspace packages/b 2 2',
+      'workspace . 1 1',
+    ],
   ])
   const [major] = viewerRows(result).sections
   const [row] = major?.rows ?? []
@@ -729,6 +897,12 @@ t.test('one row per movement', async t => {
         'direct m 1.0.0 2.0.1 packages/b',
       ],
       ['re-resolved', 'direct m 1.0.0 1.0.0 .'],
+      [
+        'workspaces',
+        'workspace . 1 1',
+        'workspace packages/a 1 1',
+        'workspace packages/b 1 1',
+      ],
     ],
   )
 })
@@ -740,13 +914,19 @@ t.test(
       said(
         pair('workspaces/before.json', 'workspaces/ws-added.json'),
       ),
-      [['added', 'direct mri  1.2.0 packages/c']],
+      [
+        ['added', 'direct mri  1.2.0 packages/c'],
+        ['workspaces', 'workspace-added packages/c 1 1'],
+      ],
     )
     t.strictSame(
       said(
         pair('workspaces/ws-added.json', 'workspaces/before.json'),
       ),
-      [['removed', 'direct mri 1.2.0  packages/c']],
+      [
+        ['removed', 'direct mri 1.2.0  packages/c'],
+        ['workspaces', 'workspace-removed packages/c 1 1'],
+      ],
     )
 
     // every package added
@@ -801,6 +981,11 @@ t.test(
         'direct x  1.0.0 packages/a,packages/c',
         'direct gone   packages/c',
         'direct k  1.0.0 packages/c',
+      ],
+      [
+        'workspaces',
+        'workspace-added packages/c 3 3',
+        'workspace packages/a 1 1',
       ],
     ])
     const rows = added(viewerRows(both))?.rows ?? []
@@ -869,6 +1054,11 @@ t.test(
         'direct x 1.0.0  packages/a,packages/c',
         'direct gone   packages/c',
         'direct k 1.0.0  packages/c',
+      ],
+      [
+        'workspaces',
+        'workspace-removed packages/c 3 3',
+        'workspace packages/a 1 1',
       ],
     ])
   },
@@ -955,6 +1145,11 @@ t.test('sort order', async t => {
       'upgraded',
       'direct m 1.0.1 1.0.5 packages/a',
       'direct m 1.0.2 1.0.3 packages/b',
+    ],
+    [
+      'workspaces',
+      'workspace packages/a 1 1',
+      'workspace packages/b 1 1',
     ],
   ])
 
@@ -1197,6 +1392,285 @@ const many = (n: number) => {
     ),
   )
 }
+
+/** the rows of `WORKSPACES` */
+const placesOf = (built: ViewerRows) =>
+  (
+    built.sections.find(s => s.key === 'workspaces')?.rows ?? []
+  ).filter(r => r.kind === 'workspace')
+
+t.test('WORKSPACES', async t => {
+  const fixture = (base: string, head: string) =>
+    pair(`workspaces/${base}.json`, `workspaces/${head}.json`)
+  const ws = (result: LockfileDiff) =>
+    placesOf(viewerRows(result)).map(r => [
+      r.glyph,
+      r.path,
+      r.change?.change,
+      r.workspaces.map(i => result.importers[i]),
+      r.counts.direct,
+      r.counts.changes,
+    ])
+  t.strictSame(
+    ws(fixture('before', 'ws-added')),
+    [
+      [
+        'workspace-added',
+        'packages/c',
+        'added',
+        ['packages/c'],
+        1,
+        1,
+      ],
+    ],
+    'added',
+  )
+  t.strictSame(
+    ws(fixture('ws-added', 'before')),
+    [
+      [
+        'workspace-removed',
+        'packages/c',
+        'removed',
+        ['packages/c'],
+        1,
+        1,
+      ],
+    ],
+    'removed',
+  )
+  const moved = fixture('ws-moved', 'ws-renamed')
+  t.strictSame(
+    ws(moved),
+    [
+      [
+        'workspace-moved',
+        'packages/c',
+        'moved',
+        ['libs/c', 'packages/c'],
+        0,
+        0,
+      ],
+    ],
+    'moved: one workspace on its two paths, nothing landing in it',
+  )
+  const [place] = placesOf(viewerRows(moved))
+  t.equal(
+    place?.key,
+    JSON.stringify(['workspace', 'libs/c', 'packages/c']),
+  )
+  t.equal(place?.direct, false)
+  t.strictSame(
+    ws(fixture('before', 'ws-moved')),
+    [
+      ['workspace-added', 'libs/c', 'added', ['libs/c'], 1, 1],
+      ['workspace', 'packages/a', undefined, ['packages/a'], 1, 1],
+    ],
+    'one added, and one a dependency was added to',
+  )
+  t.strictSame(
+    ws(fixture('before', 'ws-removed')),
+    [['workspace', 'packages/a', undefined, ['packages/a'], 1, 1]],
+    'a dependency removed from one, no workspace removed',
+  )
+  t.strictSame(
+    ws(fixture('ws-moved', 'ws-removed')),
+    [['workspace-removed', 'libs/c', 'removed', ['libs/c'], 1, 1]],
+    'removed',
+  )
+  t.equal(
+    placesOf(viewerRows(fixture('ws-added', 'before')))[0]?.key,
+    JSON.stringify(['workspace', 'packages/c']),
+  )
+
+  // a re-resolution lands where the dependents it is for are reached
+  const showcase = pair(
+    'vltpkg-f9956d13/before.json',
+    'vltpkg-f9956d13/after.json',
+  )
+  const reached = viewerRows(showcase, reachedIn(showcase))
+  const resolved =
+    reached.sections.find(s => s.key === 're-resolved')?.rows ?? []
+  t.strictSame(
+    resolved.map(r => r.workspaces.map(i => showcase.importers[i])),
+    [['www/docs'], ['www/docs'], ['www/docs']],
+  )
+  const docs = placesOf(reached).find(w => w.path === 'www/docs')
+  t.equal(docs?.counts.changes, 26, 'counted where they land')
+  t.equal(
+    placesOf(viewerRows(showcase)).find(w => w.path === 'www/docs')
+      ?.counts.changes,
+    23,
+    'without where packages are reached: their own workspaces only',
+  )
+  const inDocs = listOf(
+    reached,
+    switches({ hidden: true, workspace: docs?.key }),
+  )
+  t.strictSame(
+    inDocs
+      .filter(s => s.key === 're-resolved' || s.key === 'hidden')
+      .map(s => [s.key, s.rows.map(r => r.kind)]),
+    [
+      ['re-resolved', ['transitive', 'transitive', 'transitive']],
+      ['hidden', ['follows']],
+    ],
+    'listed in it, and the re-resolutions that follow an update too',
+  )
+
+  // only where the packages it moved for are reached: a workspace that
+  // depends on the new version itself, and whose own tree is the same,
+  // is not one of them
+  const c = pkg('c@1.0.0')
+  const x1 = pkg('x@1.0.0')
+  const x2 = pkg('x@2.0.0')
+  const forC = (to: DepID) =>
+    lock(
+      [c, x1, x2],
+      [
+        [root, 'x', `prod ^1.0.0 ${x1}`],
+        [wsA, 'c', `prod ^1.0.0 ${c}`],
+        [c, 'x', `prod * ${to}`],
+        [wsB, 'x', `prod ^2.0.0 ${x2}`],
+      ],
+    )
+  const forOne = diff(forC(x1), forC(x2))
+  const one = viewerRows(forOne, reachedIn(forOne))
+  t.strictSame(
+    one.sections.map(s => [
+      s.key,
+      s.rows.map(r => [
+        r.kind === 'workspace' ? r.path : r.key,
+        r.workspaces.map(i => forOne.importers[i]),
+      ]),
+    ]),
+    [
+      [
+        're-resolved',
+        [[transitiveRows(forOne)[0]?.key, ['packages/a']]],
+      ],
+      ['workspaces', [['packages/a', ['packages/a']]]],
+    ],
+    'a re-resolution: where its dependent is',
+  )
+  const regrouped = pair(
+    'peer-variants-regrouped/before.json',
+    'peer-variants-regrouped/merged.json',
+  )
+  t.strictSame(
+    placesOf(viewerRows(regrouped, reachedIn(regrouped))).map(w => [
+      w.path,
+      w.counts.direct,
+      w.counts.changes,
+    ]),
+    [
+      ['packages/c', 3, 3],
+      ['packages/a', 1, 2],
+    ],
+    'an instance: in the workspace whose own dependency moved only',
+  )
+
+  // a family counts each of its packages
+  t.strictSame(ws(family('dev', 10)), [
+    ['workspace', '.', undefined, ['.'], 1, 11],
+  ])
+  // the hidden rows are not counted
+  t.strictSame(
+    viewerRows(
+      pair('format-drift/before.json', 'format-drift/after.json'),
+    ).sections.map(s => s.key),
+    ['hidden'],
+  )
+
+  // the most direct edits first, then the most changes, then path
+  const p = pkg('p@1.0.0')
+  const q = pkg('q@1.0.0')
+  const r = pkg('r@1.0.0')
+  const order = workspaces(
+    [],
+    [
+      [wsA, 'p', 'prod *', p],
+      [wsB, 'q', 'prod *', q],
+      [q, 'r', 'prod *', r],
+      [root, 'p', 'dev *', p],
+      [root, 'q', 'dev *', q],
+    ],
+  )
+  t.strictSame(
+    ws(order).map(([, path, , , direct, changes]) =>
+      [path, direct, changes].join(' '),
+    ),
+    ['. 2 3', 'packages/b 1 2', 'packages/a 1 1'],
+  )
+
+  // a query finds a workspace by its path, root as it prints
+  const names = (result: LockfileDiff, query: string) =>
+    shown(listOf(viewerRows(result), switches({ query })))
+  t.strictSame(names(order, 'ROOT'), [
+    ['1 WORKSPACES', 'workspace .'],
+  ])
+  t.strictSame(names(moved, 'libs'), [
+    ['1 WORKSPACES', 'workspace-moved packages/c'],
+  ])
+  t.strictSame(names(moved, 'packages/c'), names(moved, 'libs'))
+  t.strictSame(names(moved, 'packages/a'), [])
+
+  // the workspace a list is narrowed to
+  const built = viewerRows(order)
+  const [first] = placesOf(built)
+  t.equal(workspaceOf(built, first?.key), first)
+  t.equal(workspaceOf(built, undefined), undefined)
+  t.equal(workspaceOf(built, 'gone'), undefined)
+  t.equal(
+    workspaceOf(built, built.sections[0]?.rows[0]?.key),
+    undefined,
+    'a row of another section',
+  )
+  t.equal(workspaceOf({ sections: [], hidden: 0 }, 'x'), undefined)
+
+  // narrowed: the rows that land in it, as long as they are listed;
+  // `direct` and a query narrow it further
+  const b = placesOf(built).find(w => w.path === 'packages/b')?.key
+  t.strictSame(shown(listOf(built, switches({ workspace: b }))), [
+    ['2 ADDED', 'q', 'r'],
+  ])
+  t.strictSame(
+    shown(listOf(built, switches({ workspace: b, direct: true }))),
+    [['1 ADDED', 'q']],
+  )
+  t.strictSame(
+    shown(listOf(built, switches({ workspace: b, query: 'r' }))),
+    [['1 ADDED', 'r']],
+  )
+  t.strictSame(
+    shown(listOf(built, switches({ workspace: 'gone' }))),
+    shown(listOf(built, switches())),
+    'a workspace there is no row of: every row',
+  )
+
+  // a family lists the members that land in it
+  const [fam] = added(viewerRows(family('dev', 10)))?.rows ?? []
+  if (fam?.kind !== 'family') throw new Error('no family')
+  const split = {
+    key: 'added' as const,
+    label: 'ADDED',
+    rows: [
+      {
+        ...fam,
+        members: fam.members.map((m, i) => ({
+          ...m,
+          workspaces: [i % 2],
+        })),
+      },
+    ],
+  }
+  const open = new Set([fam.key])
+  t.strictSame(
+    entriesOf(split, false, open, '', [1]).map(e => e.key),
+    [fam.key, ...fam.members.filter((_, i) => i % 2).map(m => m.key)],
+  )
+  t.equal(entriesOf(split, false, open).length, 11, 'no workspace')
+})
 
 t.test('a section shows its first rows', async t => {
   t.equal(CAP, 6)
@@ -1519,6 +1993,7 @@ const shown = (l: Listed[]) =>
       : e.row.kind === 'transitive' ?
         `${e.of ? '  ' : ''}${e.row.row.name}`
       : e.row.kind === 'member' ? `  ${e.row.member.name}`
+      : e.row.kind === 'workspace' ? `${e.row.glyph} ${e.row.path}`
       : e.row.kind,
     ),
   ])
@@ -1712,6 +2187,7 @@ t.test('direct dependencies only', async t => {
   t.strictSame(shown(listOf(check, switches())), [
     ['1 CHECK FIRST', 'check'],
     ['4 ADDED', 'local-a', 'local-b', 'ms-tarball', 'ms'],
+    ['1 WORKSPACES', 'workspace .'],
   ])
   // the checks stay; each heading counts what is left
   t.strictSame(shown(listOf(check, switches({ direct: true }))), [

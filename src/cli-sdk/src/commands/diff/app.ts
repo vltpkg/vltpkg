@@ -7,16 +7,17 @@ import { Box, Text, useApp, useInput, useWindowSize } from 'ink'
 import { styleText } from 'node:util'
 import { createElement as $, useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
-import { detailOf, linesOf, words } from './detail.ts'
+import { detailOf, linesOf, reachedOn, words } from './detail.ts'
 import type { Para } from './detail.ts'
 import type { DirectRow, NonEmpty, TransitiveRow } from './rows.ts'
-import { queryOpens, viewerRows } from './sections.ts'
+import { queryOpens, viewerRows, workspaceOf } from './sections.ts'
 import type {
   Entry,
   Listed,
   ViewerRow,
   ViewerRows,
   WorkspaceDependency,
+  WorkspaceRow,
 } from './sections.ts'
 import { cut, fit, lengthOf, safe, seg, widthOf } from './segs.ts'
 import type { Seg } from './segs.ts'
@@ -42,6 +43,7 @@ import {
   hiddenText,
   MORE,
   MUTED,
+  NARROWS,
   PANE,
   RULE,
   SECTION_COLOURS,
@@ -80,6 +82,16 @@ export type Cells =
       versions: string
       where: string
       tags: string[]
+      /**
+       * The workspaces `where` names, when it names them: narrowed to
+       * a workspace, it says how many others there are
+       */
+      placed?: number[]
+      /**
+       * The workspaces and packages `for …` names, each as it prints:
+       * narrowed to a workspace, it leaves that workspace out
+       */
+      dependents?: { importer?: number; name: string }[]
     }
 
 type PackageCells = Extract<Cells, { kind: 'cells' }>
@@ -118,6 +130,12 @@ const forText = (names: string[]) => {
     )
 }
 
+/** a workspace's path, `root` for the root; a moved one's two */
+const workspaceText = ({ path, change }: WorkspaceRow) =>
+  change?.change === 'moved' ?
+    `${pathText(change.from)} → ${pathText(change.to)}`
+  : pathText(path)
+
 /**
  * The cells of each row of a diff: the name, the versions, where it
  * lands and its tags, or one sentence.
@@ -140,6 +158,7 @@ export const cellsOf = (diff: LockfileDiff) => {
     versions: string,
     where: string,
     tags: (string | false | undefined)[],
+    more: Pick<PackageCells, 'placed' | 'dependents'> = {},
   ): PackageCells => ({
     kind: 'cells',
     mark: GLYPHS[row.glyph],
@@ -148,6 +167,7 @@ export const cellsOf = (diff: LockfileDiff) => {
     versions: safe(versions),
     where: safe(where),
     tags: tags.filter(isText).map(safe),
+    ...more,
   })
 
   const direct = (
@@ -180,30 +200,47 @@ export const cellsOf = (diff: LockfileDiff) => {
         outsideText(r?.movement, r?.from),
         r?.locked && `${r.locked} locked`,
       ],
+      { placed: row.workspaces },
     )
   }
 
+  /** the packages, and the workspaces whose own slot moved */
+  const dependentsOf = ({ importers, consumers }: TransitiveRow) => [
+    ...[
+      ...new Set(
+        importers.flatMap(i => diff.sets.slice(i, i + 1).flat()),
+      ),
+    ]
+      .sort((a, b) => a - b)
+      .map(importer => ({ importer, name: safe(path(importer)) })),
+    ...consumers.map(c => ({
+      name: safe(pkgText({ ...c, version: '' })),
+    })),
+  ]
+
   const transitive = (row: ViewerRow, r: TransitiveRow) => {
     const { target, from = target, to = target, kind } = r
-    const where =
+    // the dependents it is for, or the workspaces it lands in
+    const dependents =
+      kind === 'instance' || kind === 'dependencies' ?
+        dependentsOf(r)
+      : undefined
+    return cells(
+      row,
+      pkgText({ ...target, version: '' }),
+      versionsText(from, to),
       kind === 're-resolution' ?
         forText(
           (r.follows ? r.consumers : r.kept).map(c =>
             pkgText({ ...c, version: '' }),
           ),
         )
-      : kind === 'instance' || kind === 'dependencies' ?
-        forText([
-          ...row.workspaces.map(path),
-          ...r.consumers.map(c => pkgText({ ...c, version: '' })),
-        ])
-      : place(row.workspaces)
-    return cells(
-      row,
-      pkgText({ ...target, version: '' }),
-      versionsText(from, to),
-      where,
+      : dependents ? forText(dependents.map(d => d.name))
+      : place(row.workspaces),
       [r.only, outsideText(r.movement, r.from), nextText(r.next)],
+      kind === 're-resolution' ? {}
+      : dependents ? { dependents }
+      : { placed: row.workspaces },
     )
   }
 
@@ -232,6 +269,17 @@ export const cellsOf = (diff: LockfileDiff) => {
           '',
           [],
         )
+      case 'workspace': {
+        // the direct rows and every row that land in it
+        const { counts } = row
+        return cells(
+          row,
+          workspaceText(row),
+          counts.direct ? `${counts.direct} direct` : '',
+          plural(counts.changes, 'change'),
+          [],
+        )
+      }
       case 'direct':
         return direct(row, row.rows)
       case 'transitive':
@@ -256,6 +304,7 @@ export const cellsOf = (diff: LockfileDiff) => {
           tags: said
             .slice(0, 1)
             .flatMap(c => c.tags.filter(t => t !== only)),
+          placed: row.workspaces,
         }
       }
     }
@@ -358,11 +407,41 @@ const tagsText = (tags: string[], width: number) => {
 const glyph = (mark: Mark) =>
   seg(`${mark.char} `, { colour: mark.colour, glyph: true })
 
-/** the segments of an entry of the list, without its marker */
+/**
+ * Where a row goes, said `within` a workspace: how far past it, or who
+ * else it is for
+ */
+const whereText = (
+  { where, placed, dependents }: PackageCells,
+  within?: readonly number[],
+) => {
+  if (!within) return where
+  if (placed) {
+    const past = placed.filter(i => !within.includes(i)).length
+    return past ? `+${plural(past, 'workspace')}` : ''
+  }
+  return dependents ?
+      forText(
+        dependents
+          .filter(
+            d =>
+              d.importer === undefined ||
+              !within.includes(d.importer),
+          )
+          .map(d => d.name),
+      )
+    : where
+}
+
+/**
+ * The segments of an entry of the list, without its marker. `within` a
+ * workspace, where says how far past it the row goes.
+ */
 const entrySegs = (
   entry: Entry,
   cellsOf: (row: ViewerRow) => Cells,
   widths: Widths,
+  within?: readonly number[],
 ): Seg[] => {
   if (entry.kind === 'more') {
     return [glyph(MORE), seg(`${entry.more} more`, { dim: true })]
@@ -374,14 +453,14 @@ const entrySegs = (
   if (cells.kind === 'sentence') {
     return [glyph(cells.mark), seg(cells.text, { dim: cells.dim })]
   }
-  const { mark, name, bold, versions, where, tags } = cells
+  const { mark, name, bold, versions, tags } = cells
   // a member, under its family or class
   const indent = entry.of ? '  ' : ''
   return [
     glyph(mark),
     seg(cell(indent + name, widths.name), { bold }),
     seg(cell(versions, widths.versions), { colour: mark.colour }),
-    seg(cell(where, WHERE), { dim: true }),
+    seg(cell(whereText(cells, within), WHERE), { dim: true }),
     seg(tagsText(tags, widths.tags - 1), { dim: true }),
   ]
 }
@@ -526,7 +605,7 @@ const once = <K, V>(make: (key: K) => V) => {
 }
 
 const modelOf = ({ diff, base, head }: AppProps) => {
-  const rows = viewerRows(diff)
+  const rows = viewerRows(diff, reachedOn(diff, head))
   const cells = once(cellsOf(diff))
   const totals = diff.filter?.totals ?? diff.totals
   return {
@@ -574,23 +653,44 @@ const barOf = (rows: ViewerRows): Seg[] => {
 
 type Props = { m: Model; columns: number; color: boolean }
 
+/** A chip of line 3: one that gives way is cut when the line is short. */
+type Chip = { text: string; gives?: boolean }
+
 /**
  * Line 3: under a filter, the filter dim; an inverse chip per narrowing
- * of the list, and `esc clears` when Esc undoes one.
+ * of the list, and `esc clears` when Esc undoes one. The filter gives
+ * way to the chips, then a chip that gives way to the others.
  */
 const chipsLine = (
   m: Model,
-  chips: string[],
+  chips: Chip[],
   clears: boolean,
   columns: number,
 ): Seg[] => {
-  const narrowing = [
-    ...chips.flatMap(c => [
+  const narrowingOf = (list: Chip[]) => [
+    ...list.flatMap(c => [
       seg(' '),
-      seg(` ${c} `, { inverse: true }),
+      seg(` ${c.text} `, { inverse: true }),
     ]),
     ...(clears ? [seg(' '), seg('esc clears', { dim: true })] : []),
   ]
+  // a filter cut to `…` keeps two columns
+  const over =
+    widthOf(narrowingOf(chips)) - columns + (m.diff.filter ? 2 : 0)
+  const narrowing = narrowingOf(
+    over > 0 ?
+      chips.map(c =>
+        c.gives ?
+          {
+            text: cut(
+              c.text,
+              Math.max(4, lengthOf(c.text) - over),
+            ).trimEnd(),
+          }
+        : c,
+      )
+    : chips,
+  )
   if (!m.diff.filter) return narrowing
   // the filter gives way to the chips
   const filter = ` ${safe(filterText(m.diff.filter))}`
@@ -617,7 +717,7 @@ export const Header = ({
   color,
   chips,
   clears,
-}: Props & { chips: string[]; clears: boolean }): ReactElement => {
+}: Props & { chips: Chip[]; clears: boolean }): ReactElement => {
   const { diff, totals, rows } = m
   const changed = totals.added + totals.removed + totals.changed
   // two spaces before it, however long the sides are
@@ -722,12 +822,15 @@ export const Row = ({
   color,
   cursor,
   widths,
+  within,
 }: Props & {
   entry: Entry
   cursor: boolean
   widths: Widths
+  /** the importers of the workspace the list is narrowed to */
+  within?: readonly number[]
 }): ReactElement => {
-  const segs = entrySegs(entry, m.cells, widths)
+  const segs = entrySegs(entry, m.cells, widths, within)
   return line(
     entry.key,
     paint(
@@ -786,17 +889,6 @@ const positionOf = (stops: Stop[], at: number) => {
   return `${rows(stops.slice(0, at + 1))}/${rows(stops)}`
 }
 
-/** what a list with no row says: the workspaces that changed */
-const emptyText = ({ workspaces }: LockfileDiff) =>
-  (['added', 'removed', 'moved'] as const)
-    .map(change => ({
-      change,
-      n: workspaces.filter(w => w.change === change).length,
-    }))
-    .filter(({ n }) => n > 0)
-    .map(({ change, n }) => `${plural(n, 'workspace')} ${change}`)
-    .join(', ') || 'nothing to list'
-
 /** the first line of a window of `height` lines that shows `at` */
 const windowTop = (at: number, length: number, height: number) =>
   Math.max(0, Math.min(at - Math.floor(height / 2), length - height))
@@ -846,10 +938,21 @@ export const Detail = ({
     ),
   )
 
-/** the chip of each narrowing of the list, `direct only` first */
-const chipsOf = (state: State) => [
-  ...(state.direct ? ['direct only'] : []),
-  ...state.narrowed.map(() => `/${safe(state.query)}`),
+/**
+ * The chip of each narrowing of the list: the workspace, whose path
+ * gives way to the others, `direct only`, then the query
+ */
+const chipsOf = (m: Model, state: State): Chip[] => [
+  ...[workspaceOf(m.rows, state.workspace)]
+    .filter(row => row !== undefined)
+    .map(row => ({
+      text: `in ${safe(workspaceText(row))}`,
+      gives: true,
+    })),
+  ...(state.direct ? [{ text: 'direct only' }] : []),
+  ...(state.narrowed.includes('query') ?
+    [{ text: `/${safe(state.query)}` }]
+  : []),
 ]
 
 /**
@@ -872,7 +975,7 @@ export const App = (props: AppProps): ReactElement => {
   const legend = m.legend(columns - 1)
   /** the header's lines, line 3 and the blank one under them included */
   const headerOf = (s: State) =>
-    m.diff.filter || chipsOf(s).length ? 4 : 3
+    m.diff.filter || chipsOf(m, s).length ? 4 : 3
   const heightOf = (s: State) => Math.max(1, rows - headerOf(s) - 1)
   const inputOf = (s: State): ViewerInput => ({
     rows: m.rows,
@@ -905,7 +1008,7 @@ export const App = (props: AppProps): ReactElement => {
     m,
     columns,
     color,
-    chips: chipsOf(state),
+    chips: chipsOf(m, state),
     clears: state.narrowed.length > 0,
   })
   let body: ReactElement[]
@@ -950,16 +1053,17 @@ export const App = (props: AppProps): ReactElement => {
       const width = pane ? columns - pane - 1 : columns
       const top = windowTop(here?.line ?? 0, lines.length, height)
       const widths = widthsOf(stops, m.cells, width, pane ? 36 : 30)
+      const within = workspaceOf(m.rows, state.workspace)?.workspaces
       // what a list with no row says
       const empty =
-        query || state.direct ?
+        state.narrowed.length || state.direct ?
           [
             seg(' nothing matches', { dim: true }),
             ...(state.narrowed.length ?
               [seg('  esc clears', { dim: true })]
             : []),
           ]
-        : [seg(` ${emptyText(m.diff)}`, { dim: true })]
+        : [seg(' nothing to list', { dim: true })]
       const list = [
         ...(stops.length ?
           []
@@ -981,6 +1085,7 @@ export const App = (props: AppProps): ReactElement => {
               entry: l.entry,
               cursor: l.stop === at,
               widths,
+              within,
             }),
         ),
       ]
@@ -999,7 +1104,8 @@ export const App = (props: AppProps): ReactElement => {
             [
               seg('  '),
               seg(
-                members === undefined ? '… ⏎ reads the rest'
+                row?.kind === 'workspace' ? `… ${NARROWS}`
+                : members === undefined ? '… ⏎ reads the rest'
                 : state.openMembers.has(members) ?
                   '… ⏎ folds them in the list'
                 : '… ⏎ unfolds them in the list',

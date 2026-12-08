@@ -67,6 +67,9 @@ const check = rowsOf(
   'unused-entry-added.json',
 )
 const empty: ViewerRows = { sections: [], hidden: 0 }
+// 1 CHECK FIRST, 3 MAJOR VERSIONS, 7 REMOVED, 10 ADDED (6 and a
+// `more`), 4 UPGRADED, then www/docs and infra/benchmark in WORKSPACES
+const two = rowsOf('vltpkg-v1.0.1-v1.9.0')
 
 const inputOf = (
   rows: ViewerRows,
@@ -118,6 +121,7 @@ const on = (state: State, rows: ViewerRows = showcase) => {
     : entry.kind !== 'row' ? `${entry.kind} ${entry.section}`
     : entry.row.kind === 'transitive' ? entry.row.row.name
     : entry.row.kind === 'direct' ? entry.row.rows[0].name
+    : entry.row.kind === 'workspace' ? entry.row.path
     : entry.row.kind
   )
 }
@@ -203,6 +207,7 @@ t.test('startOf', async t => {
       ['added', 'row'],
       ['upgraded', 'row'],
       ['re-resolved', 'row'],
+      ['workspaces', 'row'],
       ['hidden', 'row'],
     ],
   )
@@ -214,10 +219,17 @@ t.test('listingOf', async t => {
   const { list, lines, stops, at } = listingOf(showcase, initial)
   t.strictSame(
     list.map(s => s.key),
-    ['major', 'removed', 'added', 'upgraded', 're-resolved'],
+    [
+      'major',
+      'removed',
+      'added',
+      'upgraded',
+      're-resolved',
+      'workspaces',
+    ],
     'the hidden classes are not listed',
   )
-  t.equal(stops.length, 24)
+  t.equal(stops.length, 25)
   t.equal(at, 0, 'on the first entry')
   // a heading, its entries, and a blank line between two sections
   t.strictSame(
@@ -274,10 +286,10 @@ t.test('moves over entries only', async t => {
     'color-convert',
     'past the blank line',
   )
-  t.equal(at(press('G')).at, 23)
-  t.equal(at(press('Gj')).at, 23)
-  t.equal(at(press('Gk')).at, 22)
-  t.equal(at(named({ end: true })).at, 23)
+  t.equal(at(press('G')).at, 24)
+  t.equal(at(press('Gj')).at, 24)
+  t.equal(at(press('Gk')).at, 23)
+  t.equal(at(named({ end: true })).at, 24)
   t.equal(at(named({ home: true }, press('G'))).at, 0)
   t.equal(at(press('Gg')).at, 0)
 
@@ -289,7 +301,7 @@ t.test('moves over entries only', async t => {
   // at least the next entry, when the window holds none
   const tall: ViewerInput = { ...input, height: 1 }
   t.equal(at(named({ pageDown: true }, press('jjjjjj'), tall)).at, 7)
-  t.equal(at(named({ pageDown: true }, press('G'))).at, 23)
+  t.equal(at(named({ pageDown: true }, press('G'))).at, 24)
   t.equal(at(named({ pageUp: true }, down)).at, 0)
   // up from line 10: lines 7 to 9 hold the `more` entry
   t.equal(at(named({ pageUp: true }, press('jjjjjjj'))).at, 6)
@@ -445,6 +457,7 @@ const names = (state: State, rows: ViewerRows = showcase) =>
     : entry.row.kind === 'transitive' ?
       `${entry.of ? '  ' : ''}${entry.row.row.name}`
     : entry.row.kind === 'member' ? `  ${entry.row.member.name}`
+    : entry.row.kind === 'workspace' ? entry.row.path
     : entry.row.kind,
   )
 
@@ -678,7 +691,7 @@ t.test('the cursor stays on its row through a narrowing', async t => {
   t.equal(on(hidden), 'follows')
   t.equal(on(press('i', hidden)), 'ansi-regex')
   // a: folded past the first rows, on its section's `▾ N more`
-  const last = press('aG')
+  const last = press('aGk')
   t.equal(on(last), 'yaml')
   t.equal(on(press('a', last)), 'yaml', 'a short section')
   t.equal(on(press('a', press('ajjjjjjj'))), 'more major')
@@ -788,7 +801,7 @@ t.test('d, i and a', async t => {
   // every section open, then all folded back
   const all = press('a')
   t.equal(all.all, true)
-  t.equal(names(all).length, 27, 'MAJOR VERSIONS lists all 9')
+  t.equal(names(all).length, 28, 'MAJOR VERSIONS lists all 9')
   t.equal(names(all).at(9), 'fewer')
   t.equal(names(press('aa')).length, names(initial).length)
   t.strictSame(named({ escape: true }, all), all)
@@ -814,6 +827,7 @@ t.test('d, i and a', async t => {
     openMembers: new Set(),
     direct: true,
     query: 'yarg',
+    workspace: undefined,
   })
 })
 
@@ -859,6 +873,143 @@ t.test('Esc undoes one thing, the latest first', async t => {
   t.strictSame(named(esc, three), three, 'nothing more')
   // the switches stay
   t.equal(named(esc, named(esc, press('di/x\r'))).direct, true)
+})
+
+t.test('a workspace narrows the list', async t => {
+  const vi = inputOf(two)
+  const start = startOf(two)
+  const p = (text: string, state = start) =>
+    press(text, state, {}, vi)
+  const key = (k: KeyInput, state: State) => named(k, state, vi)
+  const esc = { escape: true }
+  const docs = p('Gk')
+  t.equal(on(docs, two), 'www/docs')
+  t.equal(on(p('G'), two), 'infra/benchmark')
+
+  // Enter: the rows that land in it, and the checks
+  const narrowed = key({ return: true }, docs)
+  t.strictSame(narrowed.narrowed, ['workspace'])
+  t.equal(
+    narrowed.workspace,
+    JSON.stringify(['workspace', 'www/docs']),
+  )
+  t.equal(narrowed.cursor, undefined, 'on the first entry')
+  t.equal(switchesOf(narrowed).workspace, narrowed.workspace)
+  const { list } = listingOf(two, narrowed)
+  t.strictSame(
+    list.map(s => [s.key, s.count]),
+    [
+      ['check', 1],
+      ['removed', 7],
+      ['added', 8],
+      ['upgraded', 2],
+    ],
+    'no WORKSPACES, no MAJOR VERSIONS',
+  )
+  t.ok(
+    list.every(
+      s =>
+        s.key === 'check' ||
+        s.rows.every(r => r.workspaces.includes(3)),
+    ),
+    'each lands in www/docs',
+  )
+  t.strictSame(key({ rightArrow: true }, docs), narrowed, '→ too')
+
+  // Esc: out of it, back on its row
+  t.strictSame(key(esc, narrowed), docs)
+  t.strictSame(key({ leftArrow: true }, narrowed), docs, '← too')
+  // moved in it: on the row it is on, its section opened to list it
+  const moved = key({ return: true }, p('jjjjjjjjjjjjjj', narrowed))
+  t.equal(on(moved, two), 'esbuild')
+  t.strictSame(moved.open, new Set(['added']))
+  const out = key(esc, moved)
+  t.strictSame(out.narrowed, [])
+  t.equal(out.workspace, undefined)
+  t.equal(on(out, two), 'esbuild')
+  t.equal(at(out, two).at, 17)
+
+  // a query on top: Esc clears it, then leaves the workspace
+  const cookie = p('/cook\r', narrowed)
+  t.strictSame(cookie.narrowed, ['workspace', 'query'])
+  t.strictSame(names(cookie, two), ['cookie', 'cookie'])
+  const one = key(esc, cookie)
+  t.strictSame(one.narrowed, ['workspace'])
+  t.equal(one.query, '')
+  t.equal(on(one, two), 'cookie')
+  t.strictSame(names(one, two), names(narrowed, two))
+  const none = key(esc, one)
+  t.strictSame(none.narrowed, [])
+  t.equal(on(none, two), 'cookie')
+  // the legend, the detail, the query, the workspace: the latest first
+  const four = p('/cook\r\r?', narrowed)
+  t.equal(four.legend, 0)
+  t.equal(four.keys, 'detail')
+  const undo = [1, 2, 3, 4].map(n =>
+    Array.from({ length: n }).reduce<State>(s => key(esc, s), four),
+  )
+  t.strictSame(
+    undo.map(s => [
+      s.legend !== undefined,
+      s.keys,
+      s.narrowed.join(' '),
+    ]),
+    [
+      [false, 'detail', 'workspace query'],
+      [false, 'list', 'workspace query'],
+      [false, 'list', 'workspace'],
+      [false, 'list', ''],
+    ],
+  )
+
+  // a workspace a kept query lists by its path: the query found it,
+  // so Enter narrows to it without the query
+  const www = p('/www\r')
+  t.strictSame(names(www, two), ['www/docs'], 'its path')
+  t.strictSame(names(p('/root\r'), two), [], 'no row lands in root')
+  const found = key({ return: true }, www)
+  t.strictSame(found.narrowed, ['workspace'])
+  t.equal(found.query, '')
+  t.strictSame(names(found, two), names(narrowed, two), 'its rows')
+  t.strictSame(key(esc, found).narrowed, [])
+  t.equal(on(key(esc, found), two), 'www/docs')
+  // a query typed in it narrows it further
+  t.strictSame(p('/cook\r', found).narrowed, ['workspace', 'query'])
+
+  // d: its direct dependencies; Esc leaves the workspace, not d
+  const direct = p('d', narrowed)
+  t.strictSame(
+    listingOf(two, direct).stops.map(s =>
+      on({ ...direct, cursor: s.entry.key }, two),
+    ),
+    [
+      'check',
+      '@astrojs/vercel',
+      '@radix-ui/react-scroll-area',
+      'astro',
+      'fumadocs-mdx',
+      'radix-ui',
+      'shadcn',
+    ],
+  )
+  const left = key(esc, direct)
+  t.equal(left.direct, true)
+  t.strictSame(left.narrowed, [])
+  t.ok(
+    !listingOf(two, p('d')).list.some(s => s.key === 'workspaces'),
+    'direct only: no WORKSPACES',
+  )
+  // i: a hidden class lands in no workspace
+  t.strictSame(names(p('i', narrowed), two), names(narrowed, two))
+
+  // in a workspace's detail, Enter narrows the list to it too
+  const detail = p('Gkk\r')
+  t.equal(detail.keys, 'detail')
+  t.strictSame(key({ return: true }, detail), detail, 'a package')
+  const read = p('n', detail)
+  t.equal(on(read, two), 'www/docs')
+  t.equal(read.keys, 'detail')
+  t.strictSame(key({ return: true }, read), narrowed)
 })
 
 t.test('the detail has the keys', async t => {

@@ -9,8 +9,8 @@ type Output = Parameters<
   NonNullable<SharedCommandOptions['onOutput']>
 >[0]
 
-// 23 rows in five sections; the first shows 6 of its 9 rows and
-// `▾ 3 more`, which the footer's place does not count
+// 24 rows in six sections, the last WORKSPACES; the first shows 6 of
+// its 9 rows and `▾ 3 more`, which the footer's place does not count
 const pair = resolve(
   import.meta.dirname,
   '../../../src/graph/test/fixtures/lockfile-diff/vltpkg-f9956d13',
@@ -64,12 +64,12 @@ t.test(
           const { status, raw } = await viewer(
             t,
             variant,
-            [' 1/23', o => o.write('j')],
-            [' 2/23', o => o.write('jjjjj')],
+            [' 1/24', o => o.write('j')],
+            [' 2/24', o => o.write('jjjjj')],
             // the keys of one read all count: on `▾ 3 more`
-            [' 6/23', o => o.write('\r')],
+            [' 6/24', o => o.write('\r')],
             // the section lists the rest, from the first row it adds
-            [' 7/26', o => o.write('\r')],
+            [' 7/27', o => o.write('\r')],
             // a package: its detail takes the screen, Esc gives the
             // keys back to the list
             ['next / previous', o => o.write('\u001b')],
@@ -81,9 +81,14 @@ t.test(
             [' 1/8', o => o.write('\r')],
             [' legend', o => o.write('\u001b')],
             // Esc clears it, the cursor on yargs, past the first rows
-            [' 8/26', o => o.resize(80, 12)],
-            [' 8/26', o => o.resize(60, 12)],
-            [' 8/26', o => o.write('q')],
+            [' 8/27', o => o.resize(80, 12)],
+            [' 8/27', o => o.resize(60, 12)],
+            // Tab to WORKSPACES; Enter lists the rows that land in
+            // www/docs, Esc goes back to its row
+            [' 8/27', o => o.write('\t\t\t\t\t')],
+            [' 27/27', o => o.write('\r')],
+            ['in www/docs', o => o.write('\u001b')],
+            [' 27/27', o => o.write('q')],
           )
           t.equal(status, 0)
           t.equal(
@@ -100,7 +105,7 @@ t.test(
 
         t.test('SIGTERM', async t => {
           const { signal, raw } = await viewer(t, variant, [
-            ' 1/23',
+            ' 1/24',
             o => o.kill('SIGTERM'),
           ])
           t.equal(signal, '15')
@@ -120,8 +125,8 @@ t.test(
           const { status } = await viewer(
             t,
             variant,
-            [' 1/23', o => o.write('j')],
-            [' 2/23', o => o.write('\u0003')],
+            [' 1/24', o => o.write('j')],
+            [' 2/24', o => o.write('\u0003')],
           )
           t.equal(status, 130)
         })
