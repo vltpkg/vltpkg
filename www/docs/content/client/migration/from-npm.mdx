@@ -262,10 +262,10 @@ See [Authentication](/client/auth) for full details.
 
 npm uses `package-lock.json`. vlt uses `vlt-lock.json`.
 
-When you first run `vlt install`, vlt resolves from your
-`package.json` and creates `vlt-lock.json`. Your existing
-`package-lock.json` is not read or migrated — vlt performs a fresh
-resolution.
+When you first run `vlt install` (no `vlt-lock.json` yet), vlt keeps
+the versions your `package-lock.json` locked for semver ranges that
+still allow them, then writes `vlt-lock.json`. Run `vlt update` to
+resolve fresh versions instead.
 
 **What to do:**
 

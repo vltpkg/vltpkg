@@ -192,6 +192,66 @@ t.test('build from actual files', async t => {
   )
 })
 
+t.test(
+  'a first build keeps the package-lock.json versions',
+  async t => {
+    const projectRoot = t.testdir({
+      'package.json': JSON.stringify({
+        name: 'my-project',
+        version: '1.0.0',
+        dependencies: { debug: '^3.2.6', ms: '^2.0.0' },
+      }),
+      'package-lock.json': JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          '': { dependencies: { debug: '^3.2.6', ms: '^2.0.0' } },
+          'node_modules/debug': {
+            version: '3.2.6',
+            dependencies: { ms: '^2.1.1' },
+          },
+          'node_modules/debug/node_modules/ms': { version: '2.1.1' },
+          'node_modules/ms': { version: '2.0.0' },
+        },
+      }),
+    })
+    const newest: Record<string, string> = {
+      ms: '2.1.3',
+      debug: '3.2.7',
+    }
+    const packageInfo = {
+      async manifest(spec: Spec) {
+        const { name, bareSpec } = spec
+        return {
+          name,
+          version:
+            /^\d+\.\d+\.\d+$/.test(bareSpec) ? bareSpec : (
+              newest[name]
+            ),
+          ...(name === 'debug' && { dependencies: { ms: '^2.1.1' } }),
+        }
+      },
+    } as unknown as PackageInfoClient
+
+    const graph = await build({
+      ...specOptions,
+      scurry: new PathScurry(projectRoot),
+      monorepo: Monorepo.maybeLoad(projectRoot),
+      packageJson: new PackageJson(),
+      packageInfo,
+      projectRoot,
+      remover: new RollbackRemove(),
+    })
+
+    t.strictSame(
+      [...graph.nodes.values()]
+        .filter(n => !n.importer)
+        .map(n => `${n.name}@${n.version}`)
+        .sort(),
+      ['debug@3.2.6', 'ms@2.0.0', 'ms@2.1.1'],
+    )
+  },
+)
+
 t.test('add with file DepID not in graph throws', async t => {
   const projectRoot = t.testdir({
     'package.json': JSON.stringify({
