@@ -238,6 +238,14 @@ export async function install(
         }
       }
     }
+    // a dependency moved to another type still satisfies its edge
+    for (const [edge, dep] of importerSpecs.staleSpecs) {
+      if (edge.type !== dep.type) {
+        specChanges.push(
+          `  ${edge.from.location}: ${edge.name} type changed from "${edge.type}" to "${dep.type}"`,
+        )
+      }
+    }
 
     if (
       importerSpecs.add.modifiedDependencies ||

@@ -1148,6 +1148,7 @@ t.test('install with frozenLockfile and spec changes', async t => {
         remove: Object.assign(new Map(), {
           modifiedDependencies: false,
         }),
+        staleSpecs: new Map(),
       }),
     },
     '../src/lockfile/load.ts': {
@@ -2494,6 +2495,7 @@ t.test('install with frozenLockfile and changed options', async t => {
         remove: Object.assign(new Map(), {
           modifiedDependencies: false,
         }),
+        staleSpecs: new Map(),
       }),
     },
     '../src/lockfile/load.ts': {
@@ -2681,6 +2683,130 @@ t.test('a legacy importer edge heals its type', async t => {
   )
   t.ok(before, 'the first heal did write')
 })
+
+t.test(
+  'a frozen install fails when a dependency changes type',
+  async t => {
+    const fields = (spec: string) => ({
+      prod: { dependencies: { abbrev: spec } },
+      dev: { devDependencies: { abbrev: spec } },
+      optional: { optionalDependencies: { abbrev: spec } },
+      peer: { peerDependencies: { abbrev: spec } },
+      peerOptional: {
+        peerDependencies: { abbrev: spec },
+        peerDependenciesMeta: { abbrev: { optional: true } },
+      },
+    })
+    const typeMove = async (
+      t: Test,
+      before: Record<string, unknown>,
+      after: Record<string, unknown>,
+      line: string,
+      {
+        dir = '.',
+        vltJson = {},
+      }: { dir?: string; vltJson?: Record<string, unknown> } = {},
+    ) => {
+      const projectRoot = t.testdir({
+        'package.json': JSON.stringify({
+          name: 'root',
+          version: '1.0.0',
+        }),
+        'vlt.json': JSON.stringify(vltJson),
+      })
+      t.chdir(projectRoot)
+      unload('project')
+      const opts = (extra?: Record<string, unknown>) =>
+        ({
+          projectRoot,
+          scurry: new PathScurry(projectRoot),
+          packageJson: new PackageJson(),
+          packageInfo: mockPackageInfo,
+          allowScripts: ':not(*)',
+          registries: { npm: 'https://registry.npmjs.org/' },
+          ...extra,
+        }) as unknown as InstallOptions
+      const pj = resolve(projectRoot, dir, 'package.json')
+      const write = (deps: Record<string, unknown>) => {
+        mkdirSync(dirname(pj), { recursive: true })
+        writeFileSync(
+          pj,
+          JSON.stringify({ name: 'a', version: '1.0.0', ...deps }),
+        )
+        workspaceCache.clear()
+      }
+      const lockfile = () =>
+        readFileSync(resolve(projectRoot, 'vlt-lock.json'), 'utf8')
+      const { install } = await import('../src/install.ts')
+
+      write(before)
+      await install(opts())
+      const saved = lockfile()
+      write(after)
+      for (const extra of [
+        { frozenLockfile: true },
+        {
+          expectLockfile: true,
+          frozenLockfile: true,
+          cleanInstall: true,
+        },
+      ]) {
+        await t.rejects(install(opts(extra)), {
+          message:
+            'Lockfile is out of sync with package.json. Run "vlt install" to update.\n' +
+            `  ${line}`,
+        })
+        t.equal(lockfile(), saved, 'vlt-lock.json is untouched')
+      }
+
+      await install(opts())
+      await t.resolves(
+        install(opts({ frozenLockfile: true })),
+        'the updated lockfile is in sync',
+      )
+    }
+
+    const f = fields('2.0.0')
+    for (const [from, to] of [
+      ['dev', 'prod'],
+      ['prod', 'dev'],
+      ['optional', 'prod'],
+      ['prod', 'optional'],
+      ['peer', 'peerOptional'],
+      ['prod', 'peer'],
+      ['peer', 'prod'],
+    ] as const) {
+      await t.test(`${from} -> ${to}`, t =>
+        typeMove(
+          t,
+          f[from],
+          f[to],
+          `.: abbrev type changed from "${from}" to "${to}"`,
+        ),
+      )
+    }
+
+    await t.test('in a workspace', t =>
+      typeMove(
+        t,
+        f.dev,
+        f.prod,
+        './packages/a: abbrev type changed from "dev" to "prod"',
+        { dir: 'packages/a', vltJson: { workspaces: 'packages/*' } },
+      ),
+    )
+
+    await t.test('a governed dependency', t =>
+      typeMove(
+        t,
+        fields('^2.0.0').dev,
+        fields('^2.0.0').prod,
+        '.: abbrev type changed from "dev" to "prod"',
+        { vltJson: { modifiers: { ':root > #abbrev': '2.0.0' } } },
+      ),
+    )
+  },
+)
 
 t.test('a dev flag lost to a removed prod edge heals', async t => {
   const manifests: Record<string, Record<string, unknown>> = {
