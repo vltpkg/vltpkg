@@ -116,6 +116,13 @@ but operate on dependency graph nodes.
 | [`:registry()`](/client/selectors/pseudo-classes/registry)   | By registry name      | `:registry(npm)`          |
 | [`:skill()`](/client/selectors/pseudo-classes/skill)         | Pick agent skills     | `#pkg:skill(find-skills)` |
 
+## Quoted arguments
+
+Where a pseudo-class takes a quoted argument, double and single quotes
+are the same: `:path("packages/**")` and `:path('packages/**')` match
+the same packages. Single quotes save escaping in JSON, as in the
+`vlt.json` modifier key `"#lodash:v('^4')"`.
+
 ## See also
 
 - [Pseudo-state Selectors](/client/selectors/pseudo-states) — simple

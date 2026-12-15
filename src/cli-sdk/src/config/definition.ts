@@ -990,7 +990,7 @@ export const definition = j
                     after \`install\`, \`ci\`, \`update\` or
                     \`uninstall\`. End a selector with
                     \`:skill(<name>, …)\` to pick single skills (\`*\`
-                    globs, double-quoted names). Unset (the default) or
+                    globs, quoted names). Unset (the default) or
                     \`:not(*)\` links nothing and skips all skills work.
 
                     \`vlt install --allow-skills=<query>\` saves the query

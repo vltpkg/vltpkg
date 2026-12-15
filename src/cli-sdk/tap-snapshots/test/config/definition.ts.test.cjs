@@ -97,7 +97,7 @@ Object {
   },
   "allow-skills": Object {
     "description": String(
-      Link the agent skills (folders with a \`SKILL.md\`) shipped by installed packages matching this DSS query into the project's agent skill dirs (see \`skills-dir\`) after \`install\`, \`ci\`, \`update\` or \`uninstall\`. End a selector with \`:skill(<name>, …)\` to pick single skills (\`*\` globs, double-quoted names). Unset (the default) or \`:not(*)\` links nothing and skips all skills work.
+      Link the agent skills (folders with a \`SKILL.md\`) shipped by installed packages matching this DSS query into the project's agent skill dirs (see \`skills-dir\`) after \`install\`, \`ci\`, \`update\` or \`uninstall\`. End a selector with \`:skill(<name>, …)\` to pick single skills (\`*\` globs, quoted names). Unset (the default) or \`:not(*)\` links nothing and skips all skills work.
       
       \`vlt install --allow-skills=<query>\` saves the query to the project \`vlt.json\`; \`vlt skills link [<query>]\` sets, saves and applies it.
       
