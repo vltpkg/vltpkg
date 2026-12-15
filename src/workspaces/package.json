@@ -16,7 +16,7 @@
     "@vltpkg/semver": "workspace:*",
     "@vltpkg/types": "workspace:*",
     "@vltpkg/vlt-json": "workspace:*",
-    "glob": "^13.0.0",
+    "glob": "^14.0.9",
     "minimatch": "catalog:",
     "path-scurry": "catalog:"
   },

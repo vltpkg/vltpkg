@@ -13,7 +13,7 @@
     "p-retry": "^7.1.1",
     "package-json-from-dist": "^1.0.1",
     "pacote": "^21.0.4",
-    "path-scurry": "^2.0.1",
+    "path-scurry": "^3.0.3",
     "polite-json": "^5.0.0",
     "postcss-selector-parser": "^7.2.1",
     "prettier": "^3.7.4",
@@ -31,7 +31,10 @@
     "walk-up-path": "^4.0.0"
   },
   "modifiers": {
-    "#eslint-plugin-import > #eslint": "^2 || ^3 || ^4 || ^5 || ^6 || ^7.2.0 || ^8 || ^9 || ^10"
+    "#eslint-plugin-import > #eslint": "^2 || ^3 || ^4 || ^5 || ^6 || ^7.2.0 || ^8 || ^9 || ^10",
+    "#@npmcli/package-json > #glob": "^14.0.9",
+    "#cacache > #glob": "^14.0.9",
+    "#test-exclude > #glob": "^14.0.9"
   },
   "config": {
     "registry": "https://registry.vlt.io/upstream/npm/",
