@@ -238,11 +238,8 @@ export const getImporterSpecs = (
           continue
         }
 
-        // a lone `#name` modifier of `-` keeps it out of the graph
-        if (
-          !edge &&
-          options.modifiers?.removesImporterEdge(node, spec)
-        ) {
+        // a `-` modifier for that name keeps it out of the graph
+        if (!edge && options.modifiers?.removesEdge(depName)) {
           continue
         }
         addDeps.set(depName, asDependency({ spec, type }))

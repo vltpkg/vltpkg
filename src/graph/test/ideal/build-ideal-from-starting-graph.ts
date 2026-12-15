@@ -2931,7 +2931,12 @@ t.test(
           peerDependenciesMeta: { foo: { optional: true } },
           bundleDependencies: ['bundled'],
         },
-        { modifiers: { '#baz': '1.0.0', '#missing': '-' } },
+        {
+          modifiers: {
+            '#baz': '1.0.0',
+            ':root > #linked > #missing': '-',
+          },
+        },
       ),
     })
     t.teardown(() => unload('project'))

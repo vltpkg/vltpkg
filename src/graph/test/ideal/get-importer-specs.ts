@@ -1695,7 +1695,9 @@ t.test('file-type directory deps placement leaves out', async t => {
   }
   const projectRoot = t.testdir({
     'package.json': JSON.stringify(mainManifest),
-    'vlt.json': JSON.stringify({ modifiers: { '#removed': '-' } }),
+    'vlt.json': JSON.stringify({
+      modifiers: { '#nested > #removed': '-' },
+    }),
     nested: {
       'package.json': JSON.stringify({
         name: 'nested',
