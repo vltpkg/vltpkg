@@ -225,8 +225,8 @@ export const command: CommandFn<
       const registries: RegistryTokens[] = []
       const seen = new Set<string>()
 
-      // Query the registry option first
-      const { registry } = conf.options
+      // Query the registry option first, when the user set it
+      const registry = conf.get('registry')
       if (registry) {
         seen.add(normalizeRegistryKey(registry))
         registries.push(

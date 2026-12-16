@@ -61,7 +61,9 @@ type SpecOptions = {
 
 ## Bare-spec resolution & the `npm` alias
 
-There is **no default `registry` scalar**. A bare spec (`foo`,
+`@vltpkg/spec` has **no default `registry` scalar** (cli-sdk fills
+`conf.options.registry` with the default alias URL, see
+`registries-and-auth.mdc`). A bare spec (`foo`,
 `foo@latest`) or a transitive dep with no explicit registry protocol
 resolves its registry via, in precedence order:
 

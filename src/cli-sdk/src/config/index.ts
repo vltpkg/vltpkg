@@ -163,7 +163,8 @@ export const recordsToPairs = (obj: RecordPairs): RecordPairs => {
             k === 'monorepo' ||
             k === 'projectRoot' ||
             k === 'storeRoot' ||
-            k === 'packageInfo'
+            k === 'packageInfo' ||
+            k === 'registryIsDefault'
           ),
       )
       .map(([k, v]) => [
@@ -289,6 +290,11 @@ export type ConfigOptions = Omit<ConfigOptionsNoExtras, 'path'> &
     packageInfo: PackageInfoClient
     /** aborted when the command fails */
     signal: AbortSignal
+    /**
+     * `registry` is the default alias URL, not a value the user set
+     * (`conf.get('registry')` is the user's value)
+     */
+    registryIsDefault?: boolean
   }
 
 /**
@@ -381,6 +387,14 @@ export class Config {
         options as unknown as SpecOptions,
       ) as unknown as SpecOptions,
     )
+    // like npm, default `registry` to the URL bare specs resolve through.
+    // the flag keeps that default out of the lockfile, which records the
+    // user's `registry` only
+    if (options.registry === undefined) {
+      options.registry =
+        options.registries[options['default-registry-alias']]
+      options.registryIsDefault = true
+    }
 
     this.#options = Object.assign(options, {
       packageInfo: new PackageInfoClient(options),

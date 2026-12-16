@@ -57,15 +57,21 @@ const { usage, command, views, needsRegistry } = await t.mockImport<
 
 t.matchSnapshot(usage().usageMarkdown())
 
-await command({
-  options: { registry: 'https://registry.vlt.javascript/' },
-  positionals: ['add'],
-} as LoadedConfig)
+// `get` reads the user's own `registry`
+const userRegistry = (url?: string) => (k: string) =>
+  k === 'registry' ? url : undefined
 
 await command({
+  get: userRegistry('https://registry.vlt.javascript/'),
+  options: { registry: 'https://registry.vlt.javascript/' },
+  positionals: ['add'],
+} as unknown as LoadedConfig)
+
+await command({
+  get: userRegistry('https://registry.vlt.javascript/'),
   options: { registry: 'https://registry.vlt.javascript/' },
   positionals: ['rm'],
-} as LoadedConfig)
+} as unknown as LoadedConfig)
 
 t.strictSame(log, [
   ['readPassword', 'Paste bearer token: '],
@@ -94,13 +100,15 @@ t.test('preserves path for path-scoped registry', async t => {
     },
   })
   await cmd({
+    get: userRegistry('https://registry.vlt.io/luke/'),
     options: { registry: 'https://registry.vlt.io/luke/' },
     positionals: ['add'],
-  } as LoadedConfig)
+  } as unknown as LoadedConfig)
   await cmd({
+    get: userRegistry('https://registry.vlt.io/luke/'),
     options: { registry: 'https://registry.vlt.io/luke/' },
     positionals: ['rm'],
-  } as LoadedConfig)
+  } as unknown as LoadedConfig)
   t.strictSame(pathLog, [
     ['add', 'https://registry.vlt.io/luke', 'Bearer tok123'],
     ['delete', 'https://registry.vlt.io/luke'],
@@ -125,6 +133,7 @@ t.test('alias: ls works like list', async t => {
   })
 
   const result = await cmd({
+    get: userRegistry('https://registry.npmjs.org/'),
     options: {
       registry: 'https://registry.npmjs.org/',
       registries: {},
@@ -151,9 +160,10 @@ t.test('alias: remove works like rm', async t => {
   })
 
   await cmd({
+    get: userRegistry('https://registry.vlt.javascript/'),
     options: { registry: 'https://registry.vlt.javascript/' },
     positionals: ['remove'],
-  } as LoadedConfig)
+  } as unknown as LoadedConfig)
 
   t.strictSame(removeLog, [
     ['delete', 'https://registry.vlt.javascript'],
@@ -250,9 +260,10 @@ t.test('needsRegistry: only for add', async t => {
 t.test('invalid token sub command', async t => {
   await t.rejects(
     command({
+      get: userRegistry('https://registry.vlt.javascript/'),
       options: { registry: 'https://registry.vlt.javascript/' },
       positionals: ['wat'],
-    } as LoadedConfig),
+    } as unknown as LoadedConfig),
     { cause: { code: 'EUSAGE' } },
   )
   for (const positionals of [[], ['bogus']]) {
@@ -300,6 +311,7 @@ t.test('list tokens from default registry', async t => {
   })
 
   const result = await cmd({
+    get: userRegistry('https://registry.npmjs.org/'),
     options: {
       registry: 'https://registry.npmjs.org/',
       registries: {},
@@ -351,6 +363,7 @@ t.test('list skips remote query when no local token', async t => {
   })
 
   const result = await cmd({
+    get: userRegistry('https://registry.npmjs.org/'),
     options: {
       registry: 'https://registry.npmjs.org/',
       registries: {},
@@ -403,6 +416,7 @@ t.test('list tokens from multiple registries', async t => {
   })
 
   const result = await cmd({
+    get: userRegistry('https://registry.npmjs.org/'),
     options: {
       registry: 'https://registry.npmjs.org/',
       registries: {
@@ -452,6 +466,7 @@ t.test('list skips the built-in npm mirror', async t => {
   })
 
   const result = await cmd({
+    get: userRegistry(),
     options: {
       registries: {
         gh: 'https://npm.pkg.github.com/',
@@ -497,7 +512,10 @@ t.test('list without a configured registry', async t => {
   })
 
   const builtin = await cmd({
+    get: userRegistry(),
     options: {
+      // the default `registry` is not listed as a `default` row
+      registry: 'https://registry.vlt.io/upstream/npm/',
       registries: {
         gh: 'https://npm.pkg.github.com/',
         npm: 'https://registry.vlt.io/upstream/npm/',
@@ -516,6 +534,7 @@ t.test('list without a configured registry', async t => {
   )
 
   const ambiguous = await cmd({
+    get: userRegistry(),
     options: {
       registries: {
         a: 'https://a.example.com/',
@@ -574,6 +593,7 @@ t.test('list includes keychain-only registries', async t => {
   })
 
   const result = await cmd({
+    get: userRegistry('https://registry.npmjs.org/'),
     options: {
       registry: 'https://registry.npmjs.org/',
       registries: {},
@@ -625,6 +645,7 @@ t.test('list uses VLT_TOKEN default registry key', async t => {
   })
 
   const result = await cmd({
+    get: userRegistry('https://r.io/acme/npm/'),
     options: {
       registry: 'https://r.io/acme/npm/',
       registries: { main: 'https://r.io/acme/main/' },
@@ -655,6 +676,7 @@ t.test('list with named identity', async t => {
   })
 
   const result = await cmd({
+    get: userRegistry('https://registry.npmjs.org/'),
     options: {
       registry: 'https://registry.npmjs.org/',
       registries: {},
@@ -686,6 +708,7 @@ t.test('list handles registry errors gracefully', async t => {
   })
 
   const result = await cmd({
+    get: userRegistry('https://registry.npmjs.org/'),
     options: {
       registry: 'https://registry.npmjs.org/',
       registries: {},
@@ -719,6 +742,7 @@ t.test('list handles non-Error thrown gracefully', async t => {
   })
 
   const result = await cmd({
+    get: userRegistry('https://registry.npmjs.org/'),
     options: {
       registry: 'https://registry.npmjs.org/',
       registries: {},
