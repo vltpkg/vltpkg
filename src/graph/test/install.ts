@@ -16,7 +16,7 @@ import type { DepID } from '@vltpkg/dep-id'
 import { Spec } from '@vltpkg/spec'
 import { PackageJson } from '@vltpkg/package-json'
 import { mockPackageInfo as mockPackageInfoBase } from './fixtures/reify.ts'
-import { asDependency } from '../src/dependencies.ts'
+import { addKey, asDependency } from '../src/dependencies.ts'
 import { objectLikeOutput } from '../src/visualization/object-like-output.ts'
 import type {
   AddImportersDependenciesMap,
@@ -3761,6 +3761,84 @@ t.test('a project with modifiers stays in sync', async t => {
       `${f} was left alone`,
     )
   }
+})
+
+t.test('a nameless directory add is named after it', async t => {
+  const setup = (t: Test) => {
+    t.teardown(() => unload('project'))
+    const dir = t.testdir({
+      app: {
+        'package.json': JSON.stringify({ name: 'app' }),
+        'vlt.json': '{}',
+      },
+      nopkg: {},
+      noname: { 'package.json': '{"version":"1.0.0"}' },
+      'My Lib': { 'package.json': '{"version":"1.0.0"}' },
+    })
+    const projectRoot = resolve(dir, 'app')
+    t.chdir(projectRoot)
+    unload('project')
+    const opts = () =>
+      ({
+        projectRoot,
+        scurry: new PathScurry(projectRoot),
+        packageJson: new PackageJson(),
+        packageInfo: mockPackageInfo,
+        allowScripts: ':not(*)',
+      }) as unknown as InstallOptions
+    const add = (arg: string) => {
+      const spec = Spec.parseArgs(arg)
+      return Object.assign(
+        new Map([
+          [
+            joinDepIDTuple(['file', '.']),
+            new Map([
+              [addKey(spec), asDependency({ spec, type: 'prod' })],
+            ]),
+          ],
+        ]),
+        { modifiedDependencies: true },
+      ) as AddImportersDependenciesMap
+    }
+    const deps = () =>
+      (
+        JSON.parse(
+          readFileSync(resolve(projectRoot, 'package.json'), 'utf8'),
+        ) as { dependencies?: Record<string, string> }
+      ).dependencies
+    return { opts, add, deps }
+  }
+  const { install } = await import('../src/install.ts')
+
+  for (const [arg, saved] of [
+    ['link:../nopkg', { nopkg: 'link:../nopkg' }],
+    ['link:../noname', { noname: 'link:../noname' }],
+    ['link:../missing', { missing: 'link:../missing' }],
+    ['file:../noname', { noname: 'file:../noname' }],
+    ['../noname', { noname: 'file:../noname' }],
+  ] as const) {
+    await t.test(arg, async t => {
+      const { opts, add, deps } = setup(t)
+      const errs = t.capture(console, 'error')
+      await install(opts(), add(arg))
+      t.strictSame(deps(), saved)
+      t.equal(
+        errs.args().length,
+        arg === 'link:../missing' ? 1 : 0,
+        'only a missing directory warns',
+      )
+      await t.resolves(install(opts()), 'a plain reinstall works')
+    })
+  }
+
+  await t.test('an invalid directory name', async t => {
+    const { opts, add, deps } = setup(t)
+    await t.rejects(install(opts(), add('link:../My Lib')), {
+      message: /name it: <name>@link:\.\.\/My Lib$/,
+      cause: { code: 'EUSAGE', found: 'My Lib' },
+    })
+    t.equal(deps(), undefined, 'nothing saved')
+  })
 })
 
 t.test('a "-" modifier removes dependencies', async t => {

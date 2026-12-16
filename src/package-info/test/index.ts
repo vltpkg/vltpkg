@@ -3949,7 +3949,12 @@ t.test('link: spec manifests', async t => {
     name: 'pkg',
     version: '1.0.0',
   })
-  await t.rejects(manifest('link:./nopkg', o), 'nameless')
+  // a nameless one is named after the directory by the graph
+  t.strictSame(await manifest(Spec.parseArgs('link:./nopkg'), o), {})
+  t.strictSame(
+    await manifest(Spec.parseArgs('link:./missing'), o),
+    {},
+  )
   const notDir = {
     message: 'link: target is not a directory',
     cause: { code: 'ERESOLVE' },

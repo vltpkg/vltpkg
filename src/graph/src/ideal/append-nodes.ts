@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import {
   baseDepID,
   getId,
@@ -811,7 +812,15 @@ const processPlacementTasks = async (
     // a nameless explicit add is known by its fixed up name from here on
     const explicitKeys = explicit?.get(fromNode.id)
     const wasExplicit = explicitKeys?.has(addKey(spec))
-    spec = fixupAddedNames(additiveMap, manifest, options, spec)
+    spec = fixupAddedNames(
+      additiveMap,
+      manifest,
+      options,
+      spec,
+      fileTypeInfo?.isDirectory ?
+        resolve(fromNode.projectRoot, fileTypeInfo.path)
+      : undefined,
+    )
     if (wasExplicit) explicitKeys?.add(spec.name)
 
     // handles missing manifest resolution

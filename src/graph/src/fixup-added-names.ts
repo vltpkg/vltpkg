@@ -1,3 +1,5 @@
+import { basename } from 'node:path'
+import { error } from '@vltpkg/error-cause'
 import { Spec } from '@vltpkg/spec'
 import { addKey } from './dependencies.ts'
 import type { Dependency } from './dependencies.ts'
@@ -14,6 +16,8 @@ import { calculateSaveValue } from './reify/calculate-save-value.ts'
  *
  * This helper function fixes unknown names in the `add` map by replacing
  * placeholder specs with the correct names from the provided manifest.
+ * A directory (`dir`, its resolved path) whose manifest has no name is
+ * named after its basename.
  *
  * It also fixes empty bareSpec values (from CLI args like `vlt install foo`)
  * by calculating the proper semver range from the resolved manifest version.
@@ -23,22 +27,33 @@ export const fixupAddedNames = (
   manifest: Pick<Manifest, 'name' | 'version'> | undefined,
   options: SpecOptions,
   spec: Spec,
+  dir?: string,
 ): Spec => {
   // Handle nameless dependencies
-  if (add && manifest?.name && spec.name === '(unknown)') {
+  const name = manifest?.name ?? (manifest && dir && basename(dir))
+  if (add && name && spec.name === '(unknown)') {
     const key = addKey(spec)
     const s: Dependency | undefined = add.get(key)
     if (s) {
+      if (
+        !manifest?.name &&
+        !(/^[^._]/.test(name) && encodeURIComponent(name) === name)
+      ) {
+        throw error(
+          `Directory name is not a valid package name, name it: <name>@${spec.bareSpec}`,
+          { code: 'EUSAGE', found: name },
+        )
+      }
       // removes the previous, placeholder entry key
       add.delete(key)
       // replaces spec with a version with the correct name
-      spec = Spec.parse(manifest.name, spec.bareSpec, options)
+      spec = Spec.parse(name, spec.bareSpec, options)
       // updates the add map with the fixed up spec
       const n = {
         type: s.type,
         spec,
       }
-      add.set(manifest.name, n)
+      add.set(name, n)
     }
   }
 
