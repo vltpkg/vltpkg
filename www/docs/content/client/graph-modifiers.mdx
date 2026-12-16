@@ -30,6 +30,7 @@ subset of the Dependency Selector Syntax:
 - ID selectors (`#package-name`)
 - Semantic version selectors (`:v(^1.0.0)`)
 - Direct dependency combinator (`>`)
+- Selector lists (`,`), see [Selector Lists](#selector-lists)
 - `:workspace` as the last selector, right after `:root >`,
   `:project >` or `:workspace >`, matching any direct dependency named
   after one of the project's workspaces (see
@@ -92,6 +93,22 @@ version `^18.2.0`.
 
 Only overrides `react` when it’s a direct dependency of `next`, which
 is a direct dependency of the root project.
+
+### Selector Lists
+
+```json
+{
+  "modifiers": {
+    ":root > #react, :root > #react-dom": "^18.2.0"
+  }
+}
+```
+
+A key can hold a comma-separated list of
+[selectors](/client/selectors), as in `vlt query`: the value applies
+to every dependency that any selector of the list matches. Each
+selector keeps its own specificity (see
+[Specificity Resolution](#specificity-resolution)).
 
 ### Removing Dependencies
 

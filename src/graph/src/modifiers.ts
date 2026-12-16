@@ -1,5 +1,5 @@
 import {
-  parseBreadcrumb,
+  parseBreadcrumbs,
   specificitySort,
 } from '@vltpkg/dss-breadcrumb'
 import { error } from '@vltpkg/error-cause'
@@ -390,56 +390,64 @@ export class GraphModifier {
         )
       }
       this.modifierNames.add(key)
-      const breadcrumb = orThrow(
-        () => parseBreadcrumb(key),
+      let workspaceTarget = false
+      const breadcrumbs = orThrow(
+        () => parseBreadcrumbs(key),
         JSON.stringify(key),
         KEY_WANTED,
       )
-      const name = breadcrumb.last.name
-      if (!name) {
-        // `<importer> > :workspace` names no package up front, it is
-        // expanded into one entry per workspace once a graph is known
-        if (isWorkspaceTarget(breadcrumb.last)) {
-          this.#workspaceTargets.push({ query: key, value })
-          continue
+      // each selector of a list, e.g. `#a > #b, #c`, is its own entry
+      // under the same key, as each one matches in a query
+      for (const breadcrumb of breadcrumbs) {
+        const name = breadcrumb.last.name
+        if (!name) {
+          // `<importer> > :workspace` names no package up front, it is
+          // expanded into one entry per workspace once a graph is known
+          if (isWorkspaceTarget(breadcrumb.last)) {
+            workspaceTarget = true
+            continue
+          }
+          throw modifierError(
+            JSON.stringify(key),
+            'a selector ending in #<name>, or :root, :project or :workspace followed by > :workspace',
+          )
         }
-        throw modifierError(
-          JSON.stringify(key),
-          'a selector ending in #<name>, or :root, :project or :workspace followed by > :workspace',
-        )
+        let mod: ModifierEntry
+        if (typeof value === 'string') {
+          mod = {
+            breadcrumb,
+            query: key,
+            refs: new Set(),
+            spec: orThrow(
+              () => Spec.parse(name, value, options),
+              JSON.stringify({ [key]: value }),
+              VALUE_WANTED,
+            ),
+            type: 'edge',
+            value,
+          } satisfies EdgeModifierEntry
+          this.#edgeModifiers.add(mod)
+          /* c8 ignore start - TODO */
+        } else {
+          const manifest = asNormalizedManifest(
+            normalizeManifest(value),
+          )
+          mod = {
+            breadcrumb,
+            query: key,
+            manifest,
+            refs: new Set(),
+            type: 'node',
+            value: manifest,
+          } satisfies NodeModifierEntry
+          this.#nodeModifiers.add(mod)
+        }
+        /* c8 ignore end */
+        this.#register(mod)
       }
-      let mod: ModifierEntry
-      if (typeof value === 'string') {
-        mod = {
-          breadcrumb,
-          query: key,
-          refs: new Set(),
-          spec: orThrow(
-            () => Spec.parse(name, value, options),
-            JSON.stringify({ [key]: value }),
-            VALUE_WANTED,
-          ),
-          type: 'edge',
-          value,
-        } satisfies EdgeModifierEntry
-        this.#edgeModifiers.add(mod)
-        /* c8 ignore start - TODO */
-      } else {
-        const manifest = asNormalizedManifest(
-          normalizeManifest(value),
-        )
-        mod = {
-          breadcrumb,
-          query: key,
-          manifest,
-          refs: new Set(),
-          type: 'node',
-          value: manifest,
-        } satisfies NodeModifierEntry
-        this.#nodeModifiers.add(mod)
+      if (workspaceTarget) {
+        this.#workspaceTargets.push({ query: key, value })
       }
-      /* c8 ignore end */
-      this.#register(mod)
     }
   }
 
@@ -488,24 +496,27 @@ export class GraphModifier {
     if (this.#expandedNames.has(name)) return
     this.#expandedNames.add(name)
     for (const { query, value } of this.#workspaceTargets) {
-      // fresh breadcrumb per name: items are a linked list and the
+      // fresh breadcrumbs per name: items are a linked list and the
       // active entry maps key on the last item's name
-      const breadcrumb = parseBreadcrumb(query)
-      breadcrumb.last.name = name
-      const mod: EdgeModifierEntry = {
-        breadcrumb,
-        query,
-        refs: new Set(),
-        spec: orThrow(
-          () => Spec.parse(name, value, this.#options),
-          JSON.stringify({ [query]: value }),
-          VALUE_WANTED,
-        ),
-        type: 'edge',
-        value,
+      for (const breadcrumb of parseBreadcrumbs(query)) {
+        // named selectors of the same list were loaded up front
+        if (breadcrumb.last.name) continue
+        breadcrumb.last.name = name
+        const mod: EdgeModifierEntry = {
+          breadcrumb,
+          query,
+          refs: new Set(),
+          spec: orThrow(
+            () => Spec.parse(name, value, this.#options),
+            JSON.stringify({ [query]: value }),
+            VALUE_WANTED,
+          ),
+          type: 'edge',
+          value,
+        }
+        this.#edgeModifiers.add(mod)
+        this.#register(mod)
       }
-      this.#edgeModifiers.add(mod)
-      this.#register(mod)
     }
   }
 

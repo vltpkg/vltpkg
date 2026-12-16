@@ -554,6 +554,7 @@ t.test('GraphModifier', async t => {
           ':workspace > #wsdep': '-',
           '#core:workspace > #wsdep': '1.0.0',
           ':workspace#core > #named': '-',
+          ':root > #lista, #listb': '-',
         },
       }),
     })
@@ -618,6 +619,24 @@ t.test('GraphModifier', async t => {
         'named workspace removal',
       ],
       [ws, spec('named'), undefined, 'another workspace'],
+      [
+        root,
+        spec('lista'),
+        ':root > #lista, #listb',
+        'first selector of a list',
+      ],
+      [
+        ws,
+        spec('lista'),
+        undefined,
+        ':root of a list skips a workspace',
+      ],
+      [
+        ws,
+        spec('listb'),
+        ':root > #lista, #listb',
+        'second selector of a list',
+      ],
       [root, spec('swap'), undefined, 'non-removal value'],
       [root, spec('unrelated'), undefined, 'unrelated name'],
     ]
@@ -1113,6 +1132,47 @@ t.test('GraphModifier', async t => {
         t.equal(dep(node('b'), 'd')?.modifier.query, '#b > #d')
       },
     )
+
+    await t.test('every selector of a list', async t => {
+      const key = ':root > #a, #b > #c, #b > #d > #e'
+      const { modifier, root, node, dep } = setup(t, {
+        '#c': '3.0.0',
+        [key]: '2.0.0',
+      })
+      // the spec a complete entry of the list swaps in
+      const swap = (entry?: ModifierActiveEntry) =>
+        (
+          entry?.modifier.query === key &&
+          entry.interactiveBreadcrumb.current ===
+            entry.modifier.breadcrumb.last &&
+          entry.modifier.type === 'edge'
+        ) ?
+          `${entry.modifier.spec.name}@${entry.modifier.spec.bareSpec}`
+        : undefined
+      t.equal(
+        modifier.importerEdgeModifier(
+          root,
+          Spec.parse('a', '^1.0.0', mockSpecOptions),
+        )?.query,
+        key,
+        'governs the root a edge',
+      )
+      t.equal(swap(dep(root, 'a')), 'a@2.0.0', ':root > #a')
+      const b = dep(root, 'b')
+      t.equal(b?.modifier.query, key, 'b is on the way to c and e')
+      modifier.updateActiveEntry(node('b'), b!)
+      t.equal(
+        swap(dep(node('b'), 'c')),
+        'c@2.0.0',
+        '#b > #c, more specific than #c',
+      )
+      const d = dep(node('b'), 'd')
+      t.equal(swap(d), undefined, 'd is on the way to e')
+      modifier.updateActiveEntry(node('d'), d!)
+      t.equal(swap(dep(node('d'), 'e')), 'e@2.0.0', '#b > #d > #e')
+      t.equal(dep(root, 'e'), undefined, 'e of the root untouched')
+      t.equal(modifier.activeModifiers.size, 0, 'all complete')
+    })
   })
 
   await t.test('rollbackActiveEntries with cycle graph', async t => {
@@ -1414,6 +1474,7 @@ t.test('GraphModifier', async t => {
     const cases: [string, unknown, string, string][] = [
       ['key', { '#a #b': '1' }, '"#a #b"', 'Invalid query'],
       ['empty key', { '': '1' }, '""', 'Failed to parse query'],
+      ['list', { '#a, #b,': '1' }, '"#a, #b,"', 'Invalid query'],
       [
         'pseudo',
         { ':not(#b)': '1' },
@@ -1962,6 +2023,23 @@ t.test('trailing :workspace', async t => {
     }
   })
 
+  await t.test('in a selector list', async t => {
+    const key = ':project > :workspace, :root > #d'
+    const { modifier, root } = setup(t, { [key]: 'workspace:*' })
+    modifier.tryImporter(root)
+    t.equal(
+      new Set([...modifier.activeModifiers].map(e => e.modifier))
+        .size,
+      4,
+      'a, b and c expanded, d loaded once',
+    )
+    for (const name of ['a', 'b', 'c', 'd']) {
+      const entry = modifier.tryNewDependency(root, spec(name))
+      t.equal(entry?.modifier.query, key, name)
+      t.ok(isComplete(entry), `${name} complete`)
+    }
+  })
+
   await t.test('explicit names win', async t => {
     const { modifier, b } = setup(t, {
       ':workspace > :workspace': 'workspace:*',
@@ -2096,6 +2174,7 @@ t.test('trailing :workspace', async t => {
       ':root > #d > :workspace',
       '#a:workspace > :workspace',
       ':root > :project > :workspace',
+      ':project > :workspace, :workspace',
     ]) {
       await t.test(key, async t => {
         t.chdir(

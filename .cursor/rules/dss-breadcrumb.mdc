@@ -39,13 +39,14 @@ type BreadcrumbSpecificity = { idCounter: number, commonCounter: number }
 
 ### Key Functions
 
-- `parseBreadcrumb(query)` → `ModifierBreadcrumb` — parses query into linked list of breadcrumb items
+- `parseBreadcrumb(query)` → `ModifierBreadcrumb` — parses a single-selector query into linked list of breadcrumb items (throws `Expected a single selector` on a list)
+- `parseBreadcrumbs(query)` → `ModifierBreadcrumb[]` — one breadcrumb per selector of a comma-separated list (`#a > #b, #c`); an empty selector or a trailing comma throws `Invalid query`
 - `specificitySort(entries)` — sorts modifier entries by CSS specificity (most specific first)
 - `removeQuotes(value)` — utility for processing string values
 
 ### Supported Breadcrumb Selectors
 
-Limited subset for modifiers: `:root`, `:project`, `:workspace`, `#name` (id), `> #name` (child combinator). Pseudo selectors with semver params (`:semver(^1.0.0)`) supported via comparator functions.
+Limited subset for modifiers: `:root`, `:project`, `:workspace`, `#name` (id), `> #name` (child combinator), `,` (selector list, via `parseBreadcrumbs`). Pseudo selectors with semver params (`:semver(^1.0.0)`) supported via comparator functions.
 
 ## Where DSS is Used
 

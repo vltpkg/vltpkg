@@ -21,3 +21,13 @@ console.log(breadcrumb.current.value) // :root
 breadcrumb.next()
 console.log(breadcrumb.current.value) // a
 ```
+
+A selector list gets one breadcrumb per selector:
+
+```js
+import { parseBreadcrumbs } from '@vltpkg/dss-breadcrumb'
+
+const [first, second] = parseBreadcrumbs('#a > #b, :root > #c')
+console.log(first.last.value) // #b
+console.log(second.last.value) // #c
+```
