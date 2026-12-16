@@ -635,6 +635,61 @@ t.test('keeps an alias that only a node id names', async t => {
   t.strictSame(data.options.registries, { npm: npmjs, acme })
 })
 
+t.test('does not record a defaulted registry', async t => {
+  const mirror = 'https://registry.vlt.io/upstream/npm/'
+  // the CLI defaults `registry` to the npm alias URL, and says so
+  const specOptions = {
+    registry: mirror,
+    registries: { gh: 'https://npm.pkg.github.com/', npm: mirror },
+  }
+  const projectRoot = t.testdir({ 'vlt.json': '{}' })
+  t.chdir(projectRoot)
+  unload('project')
+  const graph = new Graph({
+    projectRoot,
+    ...specOptions,
+    mainManifest: {
+      name: 'my-project',
+      version: '1.0.0',
+      dependencies: { foo: '^1.0.0' },
+    },
+  })
+  graph
+    .placePackage(
+      graph.mainImporter,
+      'prod',
+      Spec.parse('foo', '^1.0.0', specOptions),
+      {
+        name: 'foo',
+        version: '1.0.0',
+        dist: { tarball: `${mirror}foo/-/foo-1.0.0.tgz` },
+      },
+    )
+    ?.setResolved()
+  const id = joinDepIDTuple(['registry', 'npm', 'foo@1.0.0'])
+
+  const defaulted = lockfileData({
+    ...specOptions,
+    registryIsDefault: true,
+    graph,
+  })
+  t.strictSame(defaulted.options, {}, 'no registry option')
+  t.equal(
+    defaulted.nodes[id]?.[3],
+    `${mirror}foo/-/foo-1.0.0.tgz`,
+    'resolved is kept',
+  )
+
+  // the same URL, set by the user, is recorded as before
+  const configured = lockfileData({ ...specOptions, graph })
+  t.strictSame(
+    configured.options,
+    { registry: mirror },
+    'a configured registry is recorded',
+  )
+  t.equal(configured.nodes[id]?.[3], undefined, 'resolved is elided')
+})
+
 t.test('persists a non-default default-registry-alias', async t => {
   const mainManifest = {
     name: 'my-project',

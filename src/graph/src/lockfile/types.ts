@@ -128,6 +128,18 @@ export const usedRegistries = (
     ),
   )
 
+/**
+ * The `registry` a lockfile records: the one the user configured, never
+ * a default the caller filled in (`registryIsDefault`).
+ */
+export const lockfileRegistry = ({
+  registry,
+  registryIsDefault,
+}: {
+  registry?: string
+  registryIsDefault?: boolean
+}): string | undefined => (registryIsDefault ? undefined : registry)
+
 export const getFlagNumFromNode = (node: {
   optional?: boolean
   dev?: boolean

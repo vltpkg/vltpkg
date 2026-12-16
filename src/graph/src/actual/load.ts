@@ -35,6 +35,13 @@ import { resolve } from 'node:path'
 
 export type LoadOptions = SpecOptions & {
   /**
+   * Whether `registry` is a default the caller filled in (the CLI config
+   * does this), not a value the user configured. Lockfiles store and
+   * compare the user's `registry` only.
+   */
+  registryIsDefault?: boolean
+
+  /**
    * The project root dirname.
    */
   projectRoot: string

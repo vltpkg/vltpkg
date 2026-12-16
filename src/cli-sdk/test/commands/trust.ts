@@ -78,16 +78,21 @@ const noPackageJson = { find: () => undefined }
 const mkConf = (
   positionals: string[],
   options: Record<string, unknown> = {},
-) =>
-  ({
+) => {
+  const opts = {
+    registry: REG,
+    registries: {},
+    packageJson: noPackageJson,
+    ...options,
+  }
+  return {
     positionals,
-    options: {
-      registry: REG,
-      registries: {},
-      packageJson: noPackageJson,
-      ...options,
-    },
-  }) as unknown as LoadedConfig
+    options: opts,
+    // options.registry stands for the user's own `registry`
+    get: (key: string) =>
+      key === 'registry' ? opts.registry : undefined,
+  } as unknown as LoadedConfig
+}
 
 const item = {
   type: 'github',

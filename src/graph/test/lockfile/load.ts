@@ -2417,6 +2417,44 @@ t.test('the built-in npm mirror and registries.npm', async t => {
     npmjs,
     'its nodes too',
   )
+
+  // the CLI defaults `registry` to the npm alias URL, and says so
+  const cli = (registries: Record<string, string>) => ({
+    ...current(registries),
+    registry: registries.npm,
+    registryIsDefault: true,
+  })
+  t.strictSame(
+    diffLockfileOptions(cli({ ...builtins, npm: npmjs }), pinned),
+    [],
+    'a defaulted registry is not a change',
+  )
+  t.strictSame(
+    diffLockfileOptions(
+      {
+        ...cli({ ...builtins, npm: npmjs }),
+        registryIsDefault: false,
+      },
+      pinned,
+    ),
+    [{ section: 'registry', from: undefined, to: npmjs }],
+    'the same URL set by the user is one',
+  )
+  const fromCli = loadObject(cli(builtins), lockfileData(pinned))
+  t.equal(
+    [...fromCli.edges][0]?.spec.final.registry,
+    npmjs,
+    'a defaulted registry does not outrank the stored registries.npm',
+  )
+  const stored = loadObject(
+    cli(builtins),
+    lockfileData({ ...pinned, registry: npmjs }),
+  )
+  t.equal(
+    stored.toJSON().options.registry,
+    npmjs,
+    'a stored registry is kept on the loaded graph',
+  )
 })
 
 t.test('registries the lockfile does not use', async t => {

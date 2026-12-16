@@ -17,6 +17,7 @@ import { loadNodes } from './load-nodes.ts'
 import { Graph } from '../graph.ts'
 import {
   LOCKFILE_VERSION,
+  lockfileRegistry,
   lockfileRegistryAliases,
   scopeRegistryDefaults,
   usedRegistries,
@@ -32,6 +33,13 @@ import type {
 import type { GraphModifier } from '../modifiers.ts'
 
 export type LoadOptions = SpecOptions & {
+  /**
+   * Whether `registry` is a default the caller filled in (the CLI config
+   * does this), not a value the user configured. Lockfiles store and
+   * compare the user's `registry` only.
+   */
+  registryIsDefault?: boolean
+
   /**
    * An optional {@link Graph} object to hydrate extra data from.
    */
@@ -175,6 +183,8 @@ const buildCurrentOptions = (
       )
     : undefined
 
+  const registry = lockfileRegistry(options)
+
   return {
     ...(hasItems(cleanModifiers) ?
       { modifiers: cleanModifiers }
@@ -191,9 +201,7 @@ const buildCurrentOptions = (
     ...(hasItems(cleanJsrRegistries) ?
       { 'jsr-registries': cleanJsrRegistries }
     : undefined),
-    ...(options.registry !== undefined ?
-      { registry: options.registry }
-    : undefined),
+    ...(registry !== undefined ? { registry } : undefined),
     ...((
       options['default-registry-alias'] !== undefined &&
       options['default-registry-alias'] !== defaultRegistryName
@@ -471,8 +479,11 @@ export const loadObject = (
   const lockfileOptions = lockfileData.options ?? {}
 
   // Optimize options merging - only create new objects when needed
+  // the `registry` merged below is the lockfile's or the user's own,
+  // never a default, so the flag does not carry over to the graph
+  const { registryIsDefault: _, ...configOptions } = options
   const mergedOptions = {
-    ...options,
+    ...configOptions,
     // catalog entries are indirections resolved at parse time: prefer
     // the current config so loading a lockfile (e.g. the hidden
     // lockfile cache) yields the same edge specs as a fresh scan of
@@ -485,7 +496,7 @@ export const loadObject = (
       scopeRegistries ?
         { ...options['scoped-registries'], ...scopeRegistries }
       : options['scoped-registries'],
-    registry: registry ?? options.registry,
+    registry: registry ?? lockfileRegistry(options),
     'default-registry-alias':
       defaultRegistryAlias ?? options['default-registry-alias'],
     registries:

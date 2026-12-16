@@ -112,6 +112,7 @@ export const dispatchRegistry = async (
   })
 
   conf.options.registry = registry
+  conf.options.registryIsDefault = false
   conf.values.registry = registry
   conf.command = subRaw
   conf.positionals = args

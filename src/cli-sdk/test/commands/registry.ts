@@ -70,6 +70,7 @@ t.test('alias + subcommand dispatch', async t => {
   t.equal(conf.command, 'token')
   t.strictSame(conf.positionals, ['list'])
   t.equal(conf.options.registry, 'https://m/')
+  t.equal(conf.options.registryIsDefault, false, 'not a default')
   t.equal(conf.values.registry, 'https://m/')
 })
 

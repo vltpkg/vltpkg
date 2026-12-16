@@ -131,6 +131,10 @@ t.test(
           lock.options.registries,
           'the built-in npm alias is not recorded',
         )
+        t.notOk(
+          lock.options.registry,
+          'the default registry is not recorded',
+        )
         t.match(
           lock.nodes['~npm~abbrev@1.1.1'][3],
           new RegExp(`^${mirror.replaceAll('.', '\\.')}`),
