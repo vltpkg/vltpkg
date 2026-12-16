@@ -28,7 +28,7 @@ packages its selector matched. It only works in `--allow-skills` and
   them and never filters packages.
 - A pattern matches the skill name or the `name` in its `SKILL.md`,
   ignoring case. `*` matches any run of characters. Quote names with
-  spaces, with double quotes only.
+  spaces, in double or single quotes (`'my skill'`).
 - A selector without `:skill()` picks every skill of its packages, the
   same as `:skill(*)`.
 - `:skill(x)` alone is `*:skill(x)`. `#a :skill(x)` picks skill `x` of

@@ -237,7 +237,7 @@ $ vlt skills link ":skill(find-skills)"`}
 - A pattern matches the skill name (its folder name, or the root
   `SKILL.md` name) or the `name` in its `SKILL.md` frontmatter, in any
   case. `*` matches any run of characters. Quote names with spaces:
-  `:skill("my skill")`.
+  `:skill("my skill")` or `:skill('my skill')`.
 - A selector without `:skill()` picks every skill of its packages, and
   comma lists are a union. So `:root > *, #skills:skill(find-skills)`
   links every skill of every direct dependency, `skills` included. To

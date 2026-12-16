@@ -37,11 +37,6 @@ export const skill = async (state: ParserState) => {
       ) {
         pattern += n.value
       } else if (n.type === 'string') {
-        if (n.value.startsWith("'")) {
-          throw fail(
-            'Invalid skill name in :skill(), use double quotes',
-          )
-        }
         pattern += removeQuotes(n.value)
       } else {
         throw fail(

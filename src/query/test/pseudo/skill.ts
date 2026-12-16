@@ -54,6 +54,8 @@ t.test('patterns', async t => {
   const cases: [string, string[]][] = [
     ['#a:skill(find-skills)', ['find-skills']],
     ['#a:skill("my skill")', ['my skill']],
+    ["#a:skill('my skill')", ['my skill']],
+    ['#a:skill(x, \'y\', "z")', ['x', 'y', 'z']],
     [
       '#a:skill(vercel*, *-review, a*b*c, *, **)',
       ['vercel*', '*-review', 'a*b*c', '*', '**'],
@@ -63,9 +65,11 @@ t.test('patterns', async t => {
       ['X', 'my.skill', 'a_b', '3d-print', '-x'],
     ],
     ['#a:skill("my "*)', ['my *']],
+    ["#a:skill('my '*)", ['my *']],
     ['#a:skill(a\\ b)', ['a b']],
     ['#a:skill(/* c */ a)', ['a']],
     ['#a:skill("it\'s")', ["it's"]],
+    ['#a:skill(\'say "hi"\')', ['say "hi"']],
     ['#a:skill(x)/* c */ /* d */', ['x']],
   ]
   for (const [q, patterns] of cases) {
@@ -128,6 +132,7 @@ t.test('errors', async t => {
       '#a:skill(a,)',
       '#a:skill(/* c */)',
       '#a:skill("")',
+      "#a:skill('')",
     ],
     'Missing skill name in :skill()',
   )
@@ -135,11 +140,6 @@ t.test('errors', async t => {
     t,
     ['#a:skill(a b)', '#a:skill(x > y)', '#b, #a:skill(a b)'],
     'Invalid skill name in :skill(), quote names with spaces',
-  )
-  await fails(
-    t,
-    ["#a:skill('b c')", "#a:skill(x, 'y')", "#a:skill('y'*)"],
-    'Invalid skill name in :skill(), use double quotes',
   )
   await fails(
     t,
