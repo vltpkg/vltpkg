@@ -441,7 +441,11 @@ supported with `-g`, and the dependency type flags (`--save-dev`,
 `vlt install -g vlt` updates the `vlt` your shell runs (the one in
 your `PATH`), the way it was installed:
 
-- installed with npm (e.g. by the install script): runs that npm,
+- installed with npm (e.g. by the install script): replaces its own
+  folder in npm's global `node_modules`, keeping npm's links and your
+  `PATH` (`npm ls -g` shows the new version). A version it can't swap
+  that way (a tarball or git spec, or one with other bins,
+  dependencies or install scripts) is installed by that npm,
   `npm install -g vlt@<version>`
 - installed as a global package: re-installs it like any global
   package
