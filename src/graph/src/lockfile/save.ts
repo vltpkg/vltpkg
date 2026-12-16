@@ -20,6 +20,7 @@ import {
   getFlagNumFromNode,
   getBuildStateFromNode,
   LOCKFILE_VERSION,
+  lockfileRegistry,
   lockfileRegistryAliases,
   scopeRegistryDefaults,
   usedRegistries,
@@ -41,6 +42,13 @@ import { error } from '@vltpkg/error-cause'
 import { removeInstallState } from '../install-state.ts'
 
 export type SaveOptions = SpecOptions & {
+  /**
+   * Whether `registry` is a default the caller filled in (the CLI config
+   * does this), not a value the user configured. Lockfiles store and
+   * compare the user's `registry` only.
+   */
+  registryIsDefault?: boolean
+
   /**
    * The graph to be stored in the lockfile.
    */
@@ -205,7 +213,8 @@ export const lockfileData = ({
   'git-hosts': gitHosts,
   'git-host-archives': gitHostArchives,
   modifiers,
-  registry,
+  registry: configRegistry,
+  registryIsDefault,
   registries,
   'default-registry-alias': defaultRegistryAlias,
   saveManifests,
@@ -214,6 +223,10 @@ export const lockfileData = ({
   'jsr-registries': jsrRegistries,
   throwOnMissingManifest,
 }: SaveOptions): LockfileData => {
+  const registry = lockfileRegistry({
+    registry: configRegistry,
+    registryIsDefault,
+  })
   const cleanGitHosts =
     isRecordStringString(gitHosts) ?
       removeDefaultItems(defaultGitHosts, gitHosts)

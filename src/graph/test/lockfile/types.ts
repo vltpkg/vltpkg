@@ -25,6 +25,7 @@ import {
   BuildStateFailed,
   LOCKFILE_NODE_FIELDS,
   LOCKFILE_VERSION,
+  lockfileRegistry,
   lockfileRegistryAliases,
   scopeRegistryDefaults,
   usedRegistries,
@@ -590,5 +591,21 @@ t.test('usedRegistries', async t => {
     usedRegistries(registries, new Set(), 'internal'),
     { npm: registries.npm, internal: registries.internal },
     'and the default-registry-alias entry',
+  )
+})
+
+t.test('lockfileRegistry', async t => {
+  const x = 'https://x/'
+  t.equal(lockfileRegistry({}), undefined, 'nothing set')
+  t.equal(lockfileRegistry({ registry: x }), x, "the user's registry")
+  t.equal(
+    lockfileRegistry({ registry: x, registryIsDefault: false }),
+    x,
+    'not a default',
+  )
+  t.equal(
+    lockfileRegistry({ registry: x, registryIsDefault: true }),
+    undefined,
+    'a default is left out',
   )
 })

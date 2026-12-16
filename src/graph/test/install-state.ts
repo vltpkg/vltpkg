@@ -318,6 +318,20 @@ t.test('tree-affecting config', async t => {
     start({ ...config, before: new Date('2024-01-02') }).hit,
     'dates compare by value',
   )
+  // the CLI defaults `registry` to the npm alias URL, and says so. the
+  // user setting that same URL changes what the lockfile records
+  const defaulted = {
+    ...config,
+    registry: 'https://a/',
+    registryIsDefault: true,
+  }
+  record(config)
+  t.ok(start(defaulted).hit, 'a defaulted registry is no registry')
+  record(defaulted)
+  t.notOk(
+    start({ ...config, registry: 'https://a/' }).hit,
+    'the same registry set by the user is a miss',
+  )
   record(config)
   t.intercept(process, 'version', { value: 'v0.0.0' })
   t.notOk(start(config).hit, 'another node version')

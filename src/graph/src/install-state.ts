@@ -27,6 +27,7 @@ import { registrySpecVersion } from './lockfile/load-nodes.ts'
 import {
   BuildStateNeeded,
   getBooleanFlagsFromNum,
+  lockfileRegistry,
 } from './lockfile/types.ts'
 import type { LockfileData, LockfileNode } from './lockfile/types.ts'
 
@@ -104,6 +105,8 @@ export type InstallStateOptions = Partial<
   Record<(typeof configKeys)[number], unknown>
 > & {
   projectRoot: string
+  /** `registry` is a default, not a value the user configured */
+  registryIsDefault?: boolean
   upToDateCheck?: boolean
   lockfileOnly?: boolean
   cleanInstall?: boolean
@@ -191,7 +194,15 @@ const sorted = (value: unknown): unknown => {
 const configHash = (options: InstallStateOptions) =>
   sha(
     JSON.stringify([
-      configKeys.map(k => sorted(options[k])),
+      configKeys.map(k =>
+        sorted(
+          // the user's own, as the lockfile records it: setting or
+          // unsetting a `registry` equal to the default changes that
+          k === 'registry' ?
+            lockfileRegistry(options as { registry?: string })
+          : options[k],
+        ),
+      ),
       process.platform,
       process.arch,
       process.version,
