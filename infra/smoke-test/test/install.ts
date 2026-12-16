@@ -555,7 +555,6 @@ t.test(
         t.equal(res.status, 0, 'updated through npm', {
           stderr: res.stderr,
         })
-        // npm's output held back
         t.match(JSON.parse(res.raw.stdout), {
           self: { case: 'npm', status: 'updated', to: '99.0.1' },
         })
