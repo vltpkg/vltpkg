@@ -51,8 +51,8 @@ type PackageReportData = {
   only ever gain optional members; see `@audit.mdc`.
 - `refresh({ nodes, revalidate })`: `background` (default) uses expired
   entries and refreshes them in a detached process; `blocking` (used
-  by `vlt audit`) fetches them before returning and leaves out the ones
-  it could not refresh.
+  by `vlt audit` and `vlt query --expect-results`) fetches them before
+  returning and leaves out the ones it could not refresh.
 
 ## Security Pseudo-Selectors (in `src/query/src/pseudo/`)
 

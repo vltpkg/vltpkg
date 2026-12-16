@@ -276,6 +276,12 @@ $ vlt query ':score("<0.5")' --expect-results=0 $ vlt query
 $ vlt query ':workspace' --expect-results=">0"`} title="Terminal"
 lang="bash" />
 
+Security data is a live feed that can change between runs, and answers
+are cached per user for 3 hours. With `--expect-results`, expired
+answers are fetched again first, and a query using a security selector
+fails when some packages have no security data, unless the query uses
+`:scanned` to handle them.
+
 ### Security-First Development
 
 - Always check new dependencies:

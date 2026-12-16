@@ -160,6 +160,16 @@ export const views = {
     ),
 } as const satisfies Views<QueryResult>
 
+// whether the queries read security data and none says, with
+// `:scanned`, what to do with packages that have none
+const usesSecurityData = (...queries: (string | undefined)[]) => {
+  const used = queries.filter(q => q !== undefined)
+  return (
+    used.some(q => Query.hasSecuritySelectors(q)) &&
+    !used.some(q => /:scanned(?![\w-])/.test(q))
+  )
+}
+
 export const command: CommandFn<QueryResult> = async conf => {
   const modifiers = GraphModifier.maybeLoad(conf.options)
   const monorepo = conf.options.monorepo
@@ -168,6 +178,7 @@ export const command: CommandFn<QueryResult> = async conf => {
   )
   let graph: Graph | undefined
   let securityArchive: SecurityArchive | undefined
+  const expectsResults = !!conf.values['expect-results']
 
   // retrieve default values and set up host contexts
   const defaultProjectQueryString = '*'
@@ -199,7 +210,22 @@ export const command: CommandFn<QueryResult> = async conf => {
     })
     securityArchive = await SecurityArchive.start({
       nodes: [...graph.nodes.values()],
+      // a gate is judged on current data, not on expired entries
+      ...(expectsResults ? { revalidate: 'blocking' as const } : {}),
     })
+  }
+  // a package without security data matches no security selector, so
+  // a gate would pass without it having been checked
+  if (
+    expectsResults &&
+    securityArchive &&
+    !securityArchive.ok &&
+    usesSecurityData(queryString, scopeQueryString)
+  ) {
+    throw error(
+      'Security data is missing for some packages, cannot check --expect-results. Run the command again, or handle them in the query with :scanned.',
+      { code: 'EREQUEST' },
+    )
   }
   const hostContexts = await createHostContextsMap(conf)
   const diffFiles = createDiffFilesProvider(conf.options.projectRoot)
