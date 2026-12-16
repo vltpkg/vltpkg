@@ -93,6 +93,30 @@ t.test('Breadcrumb', async t => {
       'should throw on a trailing combinator followed by a comment',
     )
 
+    // a comment between two selectors keeps them in one item
+    const commentInItem = parseBreadcrumb(
+      '#minimist/* pin */:semver(1)',
+    )
+    t.strictSame(
+      [...commentInItem].map(i => i.value),
+      ['#minimist:semver(1)'],
+      'should not read a comment as a combinator',
+    )
+    t.equal(commentInItem.last.name, 'minimist')
+    t.equal(commentInItem.comment, 'pin')
+
+    // an item can only name one package
+    t.throws(
+      () => parseBreadcrumb('#a/* c */#b'),
+      { message: 'Invalid query', cause: { found: '#a/* c */#b' } },
+      'should throw on two names around a comment',
+    )
+    t.throws(
+      () => parseBreadcrumb('#mkdirp#minimist'),
+      /Invalid query/,
+      'should throw on two names in one item',
+    )
+
     const semverBreadcrumb = parseBreadcrumb(':semver(1)')
     t.equal(
       semverBreadcrumb.first.value,

@@ -227,7 +227,6 @@ export class Breadcrumb implements ModifierBreadcrumb {
           .replace(/\*\/$/, '')
           .trim()
         this.comment = cleanComment
-        afterCombinator = true
       } else {
         // we define the last item as we iterate through the list of
         // breadcrumb items so that this value can also be used to
@@ -257,8 +256,11 @@ export class Breadcrumb implements ModifierBreadcrumb {
         // If we have a previous item and we haven't encountered a combinator
         // since then, consolidate with the previous item
         if (lastItem && !afterCombinator) {
-          // Check for invalid chained pseudo selectors
-          if (pseudoNode && isPseudoNode(lastItem)) {
+          // Check for chained pseudo selectors or a second name
+          if (
+            (pseudoNode && isPseudoNode(lastItem)) ||
+            (isIdentifierNode(item) && lastItem.name)
+          ) {
             throw error('Invalid query', { found: query })
           }
 
