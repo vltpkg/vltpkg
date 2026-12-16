@@ -330,15 +330,31 @@ const updateStandalone = async (
 }
 
 const runNpm = (npmCli: string, prefix: string, arg: string) =>
-  new Promise<number>((res, rej) => {
-    // stdout to stderr: keeps --view=json parseable
+  new Promise<{ code: number; output: Buffer }>((res, rej) => {
+    // npm's output is held back and shown only when npm fails
     const child = spawn(
       process.execPath,
-      [npmCli, 'install', '--global', '--prefix', prefix, arg],
-      { stdio: ['inherit', 2, 2] },
+      [
+        npmCli,
+        'install',
+        '--global',
+        '--prefix',
+        prefix,
+        '--no-update-notifier',
+        '--no-fund',
+        '--no-audit',
+        arg,
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
     )
+    const chunks: Buffer[] = []
+    const keep = (d: Buffer) => chunks.push(d)
+    child.stdout.on('data', keep)
+    child.stderr.on('data', keep)
     child.on('error', rej)
-    child.on('close', (code: number | null) => res(code ?? 1))
+    child.on('close', (code: number | null) =>
+      res({ code: code ?? 1, output: Buffer.concat(chunks) }),
+    )
   })
 
 const rewriteReceipt = (
@@ -470,13 +486,14 @@ export const selfUpdate = async (
     return { done: { ...base, status: 'updated' } }
   }
   if (owner.kind === 'npm' && !bootstrap) {
-    const code = await runNpm(
+    const { code, output } = await runNpm(
       owner.npmCli,
       owner.prefix,
       registry ? `vlt@${to}` : `vlt@${spec.bareSpec}`,
     )
-    // npm already said why
+    // npm says why
     if (code !== 0) {
+      process.stderr.write(output)
       process.exitCode = code
       return { done: { ...base, status: 'failed' } }
     }
@@ -606,6 +623,6 @@ export const selfUpdateLines = (s: SelfUpdate): string[] => {
     ]
   }
   return [
-    `⬆️  Updated vlt ${s.from} → ${s.to} in ${prettyPath(s.dir)}${s.case === 'npm' ? ' (via npm)' : ''}`,
+    `⬆️  Updated vlt ${s.from} → ${s.to} in ${prettyPath(s.dir)}`,
   ]
 }

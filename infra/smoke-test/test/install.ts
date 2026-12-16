@@ -555,10 +555,15 @@ t.test(
         t.equal(res.status, 0, 'updated through npm', {
           stderr: res.stderr,
         })
-        // npm's output went to stderr
+        // npm's output held back
         t.match(JSON.parse(res.raw.stdout), {
           self: { case: 'npm', status: 'updated', to: '99.0.1' },
         })
+        t.notMatch(
+          res.stderr,
+          /\d+ packages? in /,
+          "npm's output held back",
+        )
         t.equal(readJSON(pkg).version, '99.0.1')
       },
     })
