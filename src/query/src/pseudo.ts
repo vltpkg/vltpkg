@@ -13,6 +13,7 @@ import {
 
 // imported pseudo selectors
 import { abandoned } from './pseudo/abandoned.ts'
+import { affected } from './pseudo/affected.ts'
 import { attr } from './pseudo/attr.ts'
 import { built } from './pseudo/built.ts'
 import { confused } from './pseudo/confused.ts'
@@ -106,6 +107,7 @@ const has = async (state: ParserState) => {
           nodes: new Set(state.partial.nodes),
         },
         diffFiles: state.diffFiles,
+        diffLockfile: state.diffLockfile,
         hasSkills: state.hasSkills,
         loose: state.loose,
         hostContexts: state.hostContexts,
@@ -194,6 +196,7 @@ const is = async (state: ParserState) => {
         },
         current: node,
         diffFiles: state.diffFiles,
+        diffLockfile: state.diffLockfile,
         hasSkills: state.hasSkills,
         initial: state.initial,
         loose: true,
@@ -242,6 +245,7 @@ const not = async (state: ParserState) => {
         },
         current: node,
         diffFiles: state.diffFiles,
+        diffLockfile: state.diffLockfile,
         hasSkills: state.hasSkills,
         initial: state.initial,
         loose: state.loose,
@@ -326,6 +330,7 @@ const scope = async (state: ParserState) => {
 const pseudoSelectors = new Map<string, ParserFn>(
   Object.entries({
     abandoned,
+    affected,
     attr,
     built,
     confused,

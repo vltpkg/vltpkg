@@ -77,8 +77,11 @@ Find packages that have a dependency that was modified:
   lang="bash"
 />
 
-See [Affected Dependencies](/client/affected) for using this to test
-only what a branch could have broken.
+This reaches the direct dependents only.
+[`:affected()`](/client/selectors/pseudo-classes/affected) matches the
+changed packages and their dependents at any depth. See
+[Affected Dependencies](/client/affected) for using it to test only
+what a branch could have broken.
 
 ### Reaching further than one hop
 

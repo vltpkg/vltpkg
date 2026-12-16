@@ -14,6 +14,7 @@
     "path",
     "type",
     "diff",
+    "affected",
     "hostname",
     "registry",
     "skill"
