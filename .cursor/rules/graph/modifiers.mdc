@@ -30,11 +30,13 @@ Importer selectors: `:root` (main), `:workspace` (any workspace), `:project` (an
 
 Trailing `<importer> > :workspace` (e.g. `":project > :workspace": "workspace:*"`) expands lazily, per graph, into one `<importer> > #<name>` entry per named workspace. Other nameless last items, and keys or values that fail to parse, throw `ECONFIG` `Invalid graph modifier in vlt.json` (`found` = the key, or the entry for a bad value, as JSON).
 
+A key holding a selector list (`"#a > #b, #c > #d"`) loads one entry per selector (`parseBreadcrumbs`), all with the full key as `query` (so DepIDs carry the whole key) and the same value; each selector keeps its own specificity.
+
 ## Key Modules
 
 - `src/graph/src/modifiers.ts` — `GraphModifier` class
 - `src/dss-parser/` — DSS query AST
-- `src/dss-breadcrumb/` — Interactive breadcrumb walking (provides `parseBreadcrumb()`, `specificitySort()`)
+- `src/dss-breadcrumb/` — Interactive breadcrumb walking (provides `parseBreadcrumbs()`, `specificitySort()`)
 - `src/vlt-json/` — loads config
 
 ## Type Definitions

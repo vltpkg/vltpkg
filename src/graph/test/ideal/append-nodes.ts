@@ -2060,6 +2060,32 @@ t.test('modifiers sharing a path all apply', async t => {
       })
     }
   })
+
+  await t.test('every selector of a list', async t => {
+    await t.test('different targets', async t => {
+      const key = '#a > #b, :root > #a > #c'
+      const { a } = await run(t, { [key]: '1.0.0' })
+      t.equal(a?.modifier, key, 'a modifier')
+      for (const name of ['b', 'c']) {
+        const edge = a?.edgesOut.get(name)
+        t.equal(edge?.spec.bareSpec, '1.0.0', `a -> ${name} spec`)
+        t.equal(edge?.to?.version, '1.0.0', `a -> ${name} version`)
+        t.equal(edge?.to?.modifier, key, `${name} modifier`)
+      }
+    })
+
+    await t.test('through an edge the list swaps', async t => {
+      const key = '#a > #b, #b > #d'
+      const { a } = await run(t, { [key]: '2.0.0' })
+      const b = a?.edgesOut.get('b')
+      t.equal(b?.to?.version, '2.0.0')
+      t.equal(b?.to?.modifier, key)
+      const d = b?.to?.edgesOut.get('d')
+      t.equal(d?.spec.bareSpec, '2.0.0')
+      t.equal(d?.to?.version, '2.0.0')
+      t.equal(d?.to?.modifier, key)
+    })
+  })
 })
 
 t.test(

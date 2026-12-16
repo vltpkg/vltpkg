@@ -26,6 +26,28 @@ import type {
 export * from './types.ts'
 
 /**
+ * One selector of a parsed query, e.g. `#c` in `#a > #b, #c`.
+ */
+type Selector = ReturnType<typeof parse>['nodes'][number]
+
+/**
+ * Parses a query string into its list of selectors, rejecting an empty
+ * selector in a list, as the strict parse in `@vltpkg/dss-parser` does.
+ */
+const parseQuery = (query: string) => {
+  const ast = parse(query, { loose: true })
+  if (
+    // a trailing comma, the parser drops it (same check as dss-parser)
+    /(^|[^\\])(\\\\)*,\s*$/.test(query) ||
+    (ast.nodes.length > 1 &&
+      ast.nodes.some(s => s.nodes.every(isCommentNode)))
+  ) {
+    throw error('Invalid query', { found: query })
+  }
+  return ast
+}
+
+/**
  * The returned pseudo selector parameters object.
  */
 type ParsedPseudoParameters = {
@@ -172,13 +194,21 @@ export class Breadcrumb implements ModifierBreadcrumb {
   specificity: BreadcrumbSpecificity
 
   /**
-   * Initializes the interactive breadcrumb with a query string.
+   * Initializes the breadcrumb with a query string holding a single
+   * selector, or with one `selector` of the list parsed from `query`,
+   * see {@link parseBreadcrumbs}.
    */
-
-  constructor(query: string) {
+  constructor(query: string, selector?: Selector) {
     this.#items = []
     this.specificity = { idCounter: 0, commonCounter: 0 }
-    const ast = parse(query, { loose: true })
+    if (!selector) {
+      const ast = parseQuery(query)
+      // a list gets one breadcrumb per selector, see parseBreadcrumbs
+      if (ast.nodes.length > 1) {
+        throw error('Expected a single selector', { found: query })
+      }
+      selector = ast.first
+    }
 
     // Track whether we encountered a combinator since the last item
     let afterCombinator = true
@@ -187,7 +217,7 @@ export class Breadcrumb implements ModifierBreadcrumb {
 
     // iterates only at the first level of the AST since any
     // pseudo selectors that relies on nested nodes are invalid syntax
-    for (const item of ast.first.nodes) {
+    for (const item of selector.nodes) {
       const pseudoNode = isPseudoNode(item)
 
       // checks for only supported pseudo selectors
@@ -425,10 +455,21 @@ export class InteractiveBreadcrumb implements ModifierInteractiveBreadcrumb {
 
 /**
  * Returns an {@link Breadcrumb} list of items
- * for a given query string.
+ * for a given query string holding a single selector.
  */
 export const parseBreadcrumb = (query: string): ModifierBreadcrumb =>
   new Breadcrumb(query)
+
+/**
+ * Returns one {@link Breadcrumb} per selector of a query string, so
+ * that `#a > #b, #c` gives the breadcrumbs of `#a > #b` and of `#c`.
+ */
+export const parseBreadcrumbs = (
+  query: string,
+): ModifierBreadcrumb[] =>
+  parseQuery(query).nodes.map(
+    selector => new Breadcrumb(query, selector),
+  )
 
 /**
  * Sorts an array of Breadcrumb objects by specificity. Objects with

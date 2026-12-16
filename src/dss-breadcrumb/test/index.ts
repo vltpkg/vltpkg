@@ -1,6 +1,7 @@
 import t from 'tap'
 import {
   parseBreadcrumb,
+  parseBreadcrumbs,
   InteractiveBreadcrumb,
   specificitySort,
   extractPseudoParameter,
@@ -34,6 +35,78 @@ t.test('Breadcrumb', async t => {
       'should accept a comment between an item and a combinator',
     )
     t.equal(commentBeforeCombinator.comment, 'c')
+
+    t.throws(
+      () => parseBreadcrumb('#a > #b, #c'),
+      {
+        message: 'Expected a single selector',
+        cause: { found: '#a > #b, #c' },
+      },
+      'should throw on a selector list',
+    )
+  })
+
+  await t.test('parseBreadcrumbs', async t => {
+    const [first, second, ...rest] = parseBreadcrumbs(
+      '/* c */ #a > #b, :root > #c:v(^1)',
+    )
+    t.strictSame(
+      [...first!].map(i => i.value),
+      ['#a', '#b'],
+      'first selector',
+    )
+    t.equal(first?.comment, 'c', 'comment of the first selector')
+    t.strictSame(first?.specificity, {
+      idCounter: 2,
+      commonCounter: 0,
+    })
+    t.strictSame(
+      [...second!].map(i => i.value),
+      [':root', '#c:v(^1)'],
+      'second selector',
+    )
+    t.equal(second?.comment, undefined, 'no comment')
+    t.strictSame(second?.specificity, {
+      idCounter: 1,
+      commonCounter: 2,
+    })
+    t.equal(second?.last.comparator({ semver: '^1.2.0' }), true)
+    t.equal(second?.last.comparator({ semver: '^2.0.0' }), false)
+    t.strictSame(rest, [], 'one breadcrumb per selector')
+
+    t.strictSame(
+      parseBreadcrumbs('#a').map(b => [...b].map(i => i.value)),
+      [['#a']],
+      'a single selector',
+    )
+
+    // an empty selector anywhere in the list
+    for (const query of [
+      '#a,',
+      '#a , ',
+      ', #a',
+      '#a,,#b',
+      '#a, /* c */',
+      '#a, /* c */, #b',
+    ]) {
+      t.throws(
+        () => parseBreadcrumbs(query),
+        { message: 'Invalid query', cause: { found: query } },
+        `empty selector: ${query}`,
+      )
+    }
+
+    // errors in any selector name the whole query
+    t.throws(
+      () => parseBreadcrumbs('#a, #b >'),
+      { message: 'Invalid query', cause: { found: '#a, #b >' } },
+      'invalid second selector',
+    )
+    t.throws(
+      () => parseBreadcrumbs('#a, [name=b]'),
+      { message: 'Invalid query', cause: { found: '#a, [name=b]' } },
+      'attribute selector in a list',
+    )
   })
 
   await t.test('error cases', async t => {
