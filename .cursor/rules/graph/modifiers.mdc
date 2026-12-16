@@ -9,7 +9,7 @@ Overrides/resolutions and package extensions via DSS selectors in `vlt.json`.
 
 ## Concepts
 
-- **Edge modifiers** (overrides): Replace dependency specs. Value = string spec (e.g., `"^1.0.0"`, `"-"` to remove)
+- **Edge modifiers** (overrides): Replace dependency specs. Value = string spec (e.g., `"^1.0.0"`, `"-"` to remove); an empty or whitespace-only value throws ECONFIG `Invalid graph modifier in vlt.json` in `load()`
 - **Node modifiers** (package extensions): Augment manifests. Value = object with deps/peerDeps/etc.
 - Uses DSS (Dependency Selector Syntax) for matching. Most specific selector wins (CSS specificity) among selectors that end on the same edge; longer selectors passing through that edge keep matching below it.
 

@@ -1384,6 +1384,32 @@ t.test('GraphModifier', async t => {
     )
   })
 
+  await t.test('blank values are rejected', async t => {
+    for (const [key, value] of [
+      ['#d', ''],
+      [':root > #a > #d', ' '],
+      [':project > :workspace', ''],
+    ] as const) {
+      await t.test(`${key}: ${JSON.stringify(value)}`, async t => {
+        t.chdir(
+          t.testdir({
+            'vlt.json': JSON.stringify({
+              modifiers: { '#e': '1.0.0', [key]: value },
+            }),
+          }),
+        )
+        reload('modifiers', 'project')
+        t.throws(() => new GraphModifier({ ...mockSpecOptions }), {
+          message: 'Invalid graph modifier in vlt.json',
+          cause: {
+            code: 'ECONFIG',
+            found: JSON.stringify({ [key]: value }),
+          },
+        })
+      })
+    }
+  })
+
   await t.test('workspaces modifiers', async t => {
     const testdir = t.testdir({
       'vlt.json': JSON.stringify({

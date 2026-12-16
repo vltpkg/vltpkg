@@ -63,7 +63,9 @@ to use it:
 ```
 
 The keys are selectors that identify which dependency to override, and
-the values specify the versions to enforce.
+the values specify the versions to enforce. An empty value (`""`)
+fails with an error that names the key: use `"*"` to allow any
+version, or remove the entry.
 
 ### Universal Selector
 
