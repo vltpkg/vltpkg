@@ -3,6 +3,7 @@ import * as RC from '@vltpkg/registry-client'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
+import assert from 'node:assert'
 import t from 'tap'
 import type { Test } from 'tap'
 import { Header } from 'tar'
@@ -39,6 +40,10 @@ type Reply = {
 }
 const sent: Sent[] = []
 let reply: (url: string) => Reply
+// what request() would send as the authorization header
+const tokens: (string | undefined)[] = []
+let client:
+  { registryKeys: string[]; defaultRegistryKey?: string } | undefined
 
 const Stage = await t.mockImport<
   typeof import('../../src/commands/stage.ts')
@@ -53,6 +58,13 @@ const Stage = await t.mockImport<
   '@vltpkg/registry-client': {
     ...RC,
     RegistryClient: class {
+      registryKeys: string[]
+      defaultRegistryKey?: string
+      constructor(options: RC.RegistryClientOptions) {
+        this.registryKeys = RC.registryKeys(options)
+        this.defaultRegistryKey = RC.defaultRegistryKey(options)
+        client = this
+      }
       async request(
         url: URL,
         { method, useCache, headers, otp }: Omit<Sent, 'url'>,
@@ -64,6 +76,14 @@ const Stage = await t.mockImport<
           headers,
           otp,
         })
+        tokens.push(
+          await RC.getTokenByURL(
+            String(url),
+            '',
+            this.registryKeys,
+            this.defaultRegistryKey,
+          ),
+        )
         return reply(String(url))
       }
     },
@@ -110,6 +130,7 @@ const json = (body: unknown) => () => ({
 t.beforeEach(() => {
   calls.length = 0
   sent.length = 0
+  tokens.length = 0
   reply = json({})
 })
 
@@ -523,5 +544,49 @@ t.test('registry selection', async t => {
       },
     )
     t.strictSame(sent, [])
+  })
+
+  t.test('sends its VLT_TOKEN_<key>', async t => {
+    process.env.VLT_TOKEN_https_p_example_acme_pub = 'tok'
+    t.teardown(() => {
+      delete process.env.VLT_TOKEN_https_p_example_acme_pub
+    })
+    const packageJson = local(t, { publishConfig })
+    reply = url =>
+      url.endsWith('/tarball') ?
+        {
+          statusCode: 200,
+          buffer: () =>
+            tgz({
+              'package.json': JSON.stringify({
+                name: 'pkg',
+                version: '1.0.0',
+              }),
+            }),
+        }
+      : json({ items: [], total: 0 })()
+    for (const sub of [
+      ['list'],
+      ['view', ID],
+      ['approve', ID],
+      ['reject', ID],
+      ['download', ID],
+    ]) {
+      await Stage.command(
+        mkConf(sub, { packageJson, registry: undefined }),
+      )
+    }
+    t.strictSame(tokens, Array(5).fill('Bearer tok'))
+    assert(client)
+    t.equal(
+      await RC.getTokenByURL(
+        'https://p-example/acme/pub/-/stage',
+        '',
+        client.registryKeys,
+        client.defaultRegistryKey,
+      ),
+      undefined,
+      'not sent to a lookalike host',
+    )
   })
 })
