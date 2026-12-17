@@ -1,4 +1,5 @@
 import t from 'tap'
+import { joinDepIDTuple } from '@vltpkg/dep-id'
 import postcssSelectorParser from 'postcss-selector-parser'
 import type { ParserState } from '../../src/types.ts'
 import { hostname } from '../../src/pseudo/hostname.ts'
@@ -201,6 +202,31 @@ t.test('selects nodes by hostname', async t => {
         nodes: [...res.partial.nodes].map(n => n.name).sort(),
         edges: [...res.partial.edges].map(e => e.name).sort(),
       })
+    },
+  )
+
+  await t.test(
+    'matches a registry with no alias by the URL in its id',
+    async t => {
+      // a registry set only through scoped-registries is named by
+      // its URL in the node id, not by an alias
+      const graph = getUnknownRegistryGraph()
+      for (const node of graph.nodes.values()) {
+        if (node.name === 'a') {
+          node.id = joinDepIDTuple([
+            'registry',
+            'https://registry.yarnpkg.com/',
+            'a@1.0.0',
+          ])
+        }
+      }
+      const names = async (host: string) =>
+        [
+          ...(await hostname(getState(`:hostname("${host}")`, graph)))
+            .partial.nodes,
+        ].map(n => n.name)
+      t.strictSame(await names('registry.yarnpkg.com'), ['a'])
+      t.strictSame(await names('registry.npmjs.org'), [])
     },
   )
 
