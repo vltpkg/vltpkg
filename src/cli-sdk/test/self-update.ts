@@ -64,11 +64,17 @@ const load = async (t: Test, o: Opts = {}) => {
     'node:child_process': t.createMock(cp, {
       spawn: (cmd: string, args: string[], opts: unknown) => {
         spawned.push({ cmd, args, opts })
-        const child = new EventEmitter()
+        const child = Object.assign(new EventEmitter(), {
+          stdout: new EventEmitter(),
+          stderr: new EventEmitter(),
+        })
         setImmediate(() => {
           const { close = 0 } = o
-          if (close instanceof Error) child.emit('error', close)
-          else child.emit('close', close)
+          if (close instanceof Error)
+            return child.emit('error', close)
+          child.stdout.emit('data', Buffer.from('npm out\n'))
+          child.stderr.emit('data', Buffer.from('npm err\n'))
+          child.emit('close', close)
         })
         return child
       },
@@ -244,6 +250,9 @@ t.test('classify', async t => {
       '--global',
       '--prefix',
       prefix,
+      '--no-update-notifier',
+      '--no-fund',
+      '--no-audit',
       'vlt@1.3.0',
     ])
     t.strictSame(mod.receipts, [[receipt.file, { version: '1.3.0' }]])
@@ -657,7 +666,9 @@ t.test('npm', async t => {
     const tgz = './vlt-1.3.0.tgz'
     const mod = await load(t, { self })
     const c = conf(g, [tgz])
+    const err = t.capture(process.stderr, 'write', () => true)
     t.match(await mod.selfUpdate(c), { done: { status: 'updated' } })
+    t.strictSame(err.args(), [], 'npm output held back')
     t.match(mod.spawned[0], {
       cmd: process.execPath,
       args: [
@@ -666,9 +677,12 @@ t.test('npm', async t => {
         '--global',
         '--prefix',
         String,
+        '--no-update-notifier',
+        '--no-fund',
+        '--no-audit',
         /^vlt@file:/,
       ],
-      opts: { stdio: ['inherit', 2, 2] },
+      opts: { stdio: ['ignore', 'pipe', 'pipe'] },
     })
     t.strictSame(c.positionals, [tgz])
   })
@@ -686,9 +700,18 @@ t.test('npm', async t => {
       [null, 1],
     ] as const) {
       const mod = await load(t, { self: { ...self, receipt }, close })
+      const err = t.capture(process.stderr, 'write', () => true)
       t.match(await mod.selfUpdate(conf(g, ['vlt'])), {
         done: { status: 'failed' },
       })
+      t.equal(
+        err
+          .args()
+          .map(([b]) => String(b))
+          .join(''),
+        'npm out\nnpm err\n',
+        'npm output shown',
+      )
       t.equal(process.exitCode, code)
       t.strictSame(mod.receipts, [], 'receipt kept')
     }
@@ -1320,10 +1343,7 @@ t.test('selfUpdateLines', async t => {
     to: '1.3.0',
     dir: '/p/bin',
   }
-  t.strictSame(mod.selfUpdateLines(s), [
-    '⬆️  Updated vlt 1.2.3 → 1.3.0 in /p/bin (via npm)',
-  ])
-  for (const c of ['standalone', 'global-project'] as const) {
+  for (const c of ['npm', 'standalone', 'global-project'] as const) {
     t.strictSame(mod.selfUpdateLines({ ...s, case: c }), [
       '⬆️  Updated vlt 1.2.3 → 1.3.0 in /p/bin',
     ])

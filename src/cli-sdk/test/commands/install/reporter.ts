@@ -583,7 +583,8 @@ t.test('vlt install -g vlt', async t => {
   t.test('self only', async t => {
     offers.length = 0
     const o = await run({ self })
-    t.match(o, '⬆️  Updated vlt 1.0.0 → 1.1.0 in /g/bin (via npm)')
+    t.match(o, '⬆️  Updated vlt 1.0.0 → 1.1.0 in /g/bin')
+    t.notMatch(o, 'via npm')
     t.notMatch(o, 'Done in')
     t.match(
       await run({ self: { ...self, status: 'up-to-date' } }),
