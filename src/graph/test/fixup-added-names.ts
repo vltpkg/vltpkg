@@ -1,5 +1,7 @@
+import { basename } from 'node:path'
 import { Spec } from '@vltpkg/spec'
 import t from 'tap'
+import { addKey } from '../src/dependencies.ts'
 import type { Dependency } from '../src/dependencies.ts'
 import { fixupAddedNames } from '../src/fixup-added-names.ts'
 
@@ -93,6 +95,49 @@ t.test('fixupAddedNames', async t => {
       )
     },
   )
+
+  t.test('names a nameless directory after its basename', async t => {
+    const spec = Spec.parse('(unknown)', 'link:../nopkg')
+    const add = new Map<string, Dependency>()
+    add.set(addKey(spec), { type: 'prod', spec })
+
+    const result = fixupAddedNames(add, {}, {}, spec, '/x/nopkg')
+
+    t.equal(result.name, 'nopkg', 'named after the directory')
+    t.equal(result.bareSpec, 'link:../nopkg', 'bareSpec unchanged')
+    t.strictSame([...add.keys()], ['nopkg'], 'add map rekeyed')
+  })
+
+  t.test('the manifest name wins over the directory', async t => {
+    const spec = Spec.parse('(unknown)', 'file:../c')
+    const add = new Map<string, Dependency>()
+    add.set(addKey(spec), { type: 'prod', spec })
+
+    const result = fixupAddedNames(
+      add,
+      { name: 'c' },
+      {},
+      spec,
+      '/x/d',
+    )
+
+    t.equal(result.name, 'c')
+    t.strictSame([...add.keys()], ['c'])
+  })
+
+  t.test('an invalid directory name asks for a name', async t => {
+    for (const dir of ['/x/My Lib', '/x/.hidden']) {
+      const spec = Spec.parse('(unknown)', 'link:../My Lib')
+      const add = new Map<string, Dependency>()
+      add.set(addKey(spec), { type: 'prod', spec })
+
+      t.throws(() => fixupAddedNames(add, {}, {}, spec, dir), {
+        message: /<name>@link:\.\.\/My Lib$/,
+        cause: { code: 'EUSAGE', found: basename(dir) },
+      })
+      t.strictSame([...add.keys()], [addKey(spec)], 'map untouched')
+    }
+  })
 
   t.test('passes options to spec parsing', async t => {
     const spec = Spec.parse('(unknown)', 'file:../c')

@@ -1943,12 +1943,12 @@ export class PackageInfoClient {
         // a link: target may have no package.json, or not exist yet
         if (
           isLink &&
-          spec.name !== '(unknown)' &&
           !lstatSync(pathResolve(path, 'package.json'), {
             throwIfNoEntry: false,
           })
         ) {
-          return { name: spec.name }
+          // a nameless one is named after the directory by the graph
+          return spec.name === '(unknown)' ? {} : { name: spec.name }
         }
         const st = await this.#statFile(spec, options, path)
         if (st.isDirectory()) {
