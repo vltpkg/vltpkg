@@ -115,6 +115,15 @@ with error code if expectation is not met.
 - `--expect-results="<5"` - Expect fewer than 5 results
 - `--expect-results=">=10"` - Expect 10 or more results
 
+Security selectors such as `:malware` read a live feed that can change
+between runs, so the same lockfile can give a different count at
+another time. Answers are cached per user for 3 hours. With
+`--expect-results`, expired answers are fetched again before the query
+runs, and a query using a security selector fails when some packages
+have no security data, unless the query uses `:scanned`:
+`:scanned:malware` accepts those packages, while
+`:is(:malware, :type(registry):not(:scanned))` fails on them.
+
 <Code
   code={`# Security check that fails if malware is found
 $ vlt query ':malware' --expect-results=0

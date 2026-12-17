@@ -350,6 +350,82 @@ t.test('query', async t => {
     )
   })
 
+  await t.test('expect-results and the security data', async t => {
+    const started: Record<string, unknown>[] = []
+    const mockArchive = (ok: boolean) =>
+      mockQuery(t, {
+        '@vltpkg/security-archive': {
+          SecurityArchive: {
+            async start(opts: Record<string, unknown>) {
+              started.push(opts)
+              return { ok, get: () => undefined, has: () => false }
+            },
+          },
+        },
+      })
+    const run = async (
+      cmd: Awaited<ReturnType<typeof mockQuery>>,
+      values: Record<string, string>,
+      positionals: string[],
+    ) => {
+      const vals: Record<string, string> = { view: 'json', ...values }
+      return cmd.command({
+        positionals,
+        values: vals,
+        options,
+        get: (key: string) => vals[key],
+      } as unknown as LoadedConfig)
+    }
+
+    const incomplete = await mockArchive(false)
+
+    await run(incomplete, {}, [':malware'])
+    t.equal(
+      started.pop()?.revalidate,
+      undefined,
+      'a plain query refreshes expired entries in the background',
+    )
+
+    await t.rejects(
+      run(incomplete, { 'expect-results': '0' }, [':malware']),
+      {
+        message: /Security data is missing for some packages/,
+        cause: { code: 'EREQUEST' },
+      },
+      'a gate on a security selector fails on missing data',
+    )
+    t.equal(
+      started.pop()?.revalidate,
+      'blocking',
+      'a gate refreshes expired entries first',
+    )
+
+    await t.rejects(
+      run(incomplete, { 'expect-results': '0', scope: ':malware' }, [
+        '*',
+      ]),
+      /Security data is missing for some packages/,
+      'the scope query counts too',
+    )
+
+    t.ok(
+      await run(incomplete, { 'expect-results': '0' }, [
+        ':scanned:malware',
+      ]),
+      'a query using :scanned handles missing data itself',
+    )
+    t.ok(
+      await run(incomplete, { 'expect-results': '>0' }, ['*']),
+      'a query without security selectors is not held back',
+    )
+
+    const complete = await mockArchive(true)
+    t.ok(
+      await run(complete, { 'expect-results': '0' }, [':malware']),
+      'complete data is judged on the count',
+    )
+  })
+
   await t.test('workspaces', async t => {
     const mainManifest = {
       name: 'my-project',
