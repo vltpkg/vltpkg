@@ -250,7 +250,7 @@ const stageClient = async (conf: LoadedConfig) => {
   const registry = registryBase(
     localPublishRegistry(conf) ?? (await resolveRegistry(conf)),
   )
-  const rc = new RegistryClient(conf.options)
+  const rc = new RegistryClient({ ...conf.options, registry })
   return async (
     path: string,
     message: string,
