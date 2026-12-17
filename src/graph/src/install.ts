@@ -15,7 +15,7 @@ import type {
   Dependency,
 } from './dependencies.ts'
 import { RollbackRemove } from '@vltpkg/rollback-remove'
-import { joinDepIDTuple } from '@vltpkg/dep-id'
+import { asDepID, joinDepIDTuple, splitDepID } from '@vltpkg/dep-id'
 import type { DepID } from '@vltpkg/dep-id'
 import { existsSync, rmSync } from 'node:fs'
 import { onExit } from 'signal-exit'
@@ -218,6 +218,21 @@ export async function install(
 
     // Check for spec changes by comparing package.json specs with lockfile edges
     const specChanges: string[] = []
+    // the lockfile graph skips the edges of a workspace that is gone
+    const removedWorkspaces = new Set<string>()
+    /* c8 ignore next - always loaded with frozenLockfile */
+    for (const key of Object.keys(lockfileData?.edges ?? {})) {
+      const fromId = key.slice(0, key.indexOf(' '))
+      if (
+        fromId.startsWith('workspace~') &&
+        !lockfileGraph.nodes.has(asDepID(fromId))
+      ) {
+        removedWorkspaces.add(
+          `  ./${splitDepID(fromId)[1]}: workspace removed`,
+        )
+      }
+    }
+    specChanges.push(...removedWorkspaces)
     for (const importer of lockfileGraph.importers) {
       const deps = getDependencies(importer, options)
       for (const [depName, dep] of deps) {

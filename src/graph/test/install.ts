@@ -4689,6 +4689,60 @@ t.test('an edited registry dep relinks to a new workspace', t =>
   newWsRelink(t, '^3.0.0'),
 )
 
+t.test(
+  'a workspace dropped from vlt.json fails the frozen check',
+  async t => {
+    const { projectRoot, opts, write, install } = await stubSetup(
+      t,
+      {
+        'package.json': JSON.stringify({
+          name: 'root',
+          version: '1.0.0',
+        }),
+        'vlt.json': JSON.stringify({
+          workspaces: ['packages/a', 'packages/b'],
+        }),
+        packages: {
+          a: {
+            'package.json': JSON.stringify({
+              name: 'a',
+              version: '1.0.0',
+              dependencies: { foo: '^1.0.0' },
+            }),
+          },
+          b: {
+            'package.json': JSON.stringify({
+              name: 'b',
+              version: '1.0.0',
+              dependencies: { bar: '^2.0.0', baz: '^2.0.0' },
+            }),
+          },
+        },
+      },
+      { '^1.0.0': '1.0.0', '^2.0.0': '2.0.0' },
+    )
+    await install(opts(), emptyAdd())
+    const lockfile = resolve(projectRoot, 'vlt-lock.json')
+    const before = readFileSync(lockfile, 'utf8')
+
+    write('vlt.json', { workspaces: ['packages/a'] })
+    unload('project')
+    await t.rejects(
+      install(opts({ frozenLockfile: true }), emptyAdd()),
+      {
+        message:
+          'Lockfile is out of sync with package.json. Run "vlt install" to update.\n' +
+          '  ./packages/b: workspace removed',
+      },
+    )
+    t.equal(
+      readFileSync(lockfile, 'utf8'),
+      before,
+      'vlt-lock.json is left alone',
+    )
+  },
+)
+
 // a modifier that does not govern the root's own abbrev edge leaves the
 // frozen check owning it, so editing package.json alone must be caught
 const ungovernedFrozenCase = async (
