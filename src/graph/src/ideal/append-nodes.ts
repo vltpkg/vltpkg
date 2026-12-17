@@ -15,7 +15,10 @@ import type { PackageInfoClient } from '@vltpkg/package-info'
 import { Spec } from '@vltpkg/spec'
 import type { SpecOptions } from '@vltpkg/spec'
 import { satisfies } from '@vltpkg/satisfies'
-import { parse as parseVersion } from '@vltpkg/semver'
+import {
+  parse as parseVersion,
+  satisfies as satisfiesRange,
+} from '@vltpkg/semver'
 import {
   isErrorWithCause,
   isObject,
@@ -347,6 +350,24 @@ const lockedVersionFetch = (
   // resolves to right now
   if (exact.final.registry !== spec.final.registry) return
   return { spec: exact, version: node.version }
+}
+
+/**
+ * A build with no vlt-lock.json fetches the version package-lock.json
+ * locked for this very `name@spec`, when the range still allows it.
+ */
+const seededSpec = (
+  graph: Graph,
+  spec: Spec,
+  options: SpecOptions,
+): Spec => {
+  if (spec.type !== 'registry' || !spec.range) return spec
+  const version = graph.seedVersions?.get(
+    `${spec.name}@${spec.bareSpec}`,
+  )
+  return version && satisfiesRange(version, spec.range) ?
+      Spec.parse(spec.name, version, options)
+    : spec
 }
 
 /**
@@ -686,7 +707,7 @@ const fetchManifestsForDeps = async (
       : packageInfo
           // an explicit tag add revalidates before use
           .manifest(
-            spec,
+            seededSpec(graph, spec, options),
             isExplicit ?
               { from: base.resolvedLocation(scurry) }
             : {
