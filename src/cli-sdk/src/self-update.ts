@@ -28,6 +28,7 @@ import {
   resolve,
   sep,
 } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { loadPackageJson } from 'package-json-from-dist'
 import type { LoadedConfig } from './config/index.ts'
 import { findSelf } from './global-bin-dir.ts'
@@ -110,6 +111,8 @@ type Owner =
       kind: 'npm'
       npmCli: string
       prefix: string
+      /** npm's node_modules, holding vlt */
+      nm: string
       receipt?: InstallReceipt
     }
   | {
@@ -143,7 +146,10 @@ const writable = (dir: string) =>
   )
 
 // exit 1 without usage: the usage was fine
-const refuse = (self: Self, message: string): SelfRefused => {
+const refuse = (
+  self: Pick<Self, 'dir'>,
+  message: string,
+): SelfRefused => {
   process.exitCode = 1
   return { status: 'refused', from: running, dir: self.dir, message }
 }
@@ -196,10 +202,25 @@ const findNpm = async (self: Self) => {
     : join(dirname(node), 'lib/node_modules/npm/bin/npm-cli.js'),
   ]
   for (const c of candidates) {
-    if (await isFile(c)) return { npmCli: c, prefix }
+    if (await isFile(c)) return { npmCli: c, prefix, nm }
   }
   const npmCli = await whichNpm()
-  return npmCli && { npmCli, prefix }
+  return npmCli && { npmCli, prefix, nm }
+}
+
+/** a launcher (Volta, asdf) on the PATH that runs npm's vlt */
+const findLauncher = async () => {
+  const script = await realpath(process.argv[1] ?? '').catch(() => '')
+  const i = script.lastIndexOf(`${sep}node_modules${sep}vlt${sep}`)
+  if (i === -1) return
+  const up = script.slice(0, i)
+  if (
+    process.platform === 'win32' ?
+      await isFile(join(up, 'vlt.cmd'))
+    : basename(up) === 'lib'
+  ) {
+    return which('vlt', { nothrow: true })
+  }
 }
 
 const classify = async (self: Self, root: string): Promise<Owner> => {
@@ -357,6 +378,80 @@ const runNpm = (npmCli: string, prefix: string, arg: string) =>
     )
   })
 
+const rmrf = (p: string) =>
+  rm(p, { recursive: true, force: true }).catch(() => {})
+
+type Shape = {
+  bin?: Record<string, string>
+  dependencies?: Record<string, string>
+  optionalDependencies?: Record<string, string>
+  scripts?: Record<string, string>
+}
+
+const readShape = async (dir: string) =>
+  JSON.parse(
+    await readFile(join(dir, 'package.json'), 'utf8'),
+  ) as Shape
+
+/**
+ * Swap npm's `vlt` folder for vlt `to`, keeping npm's bin links.
+ * False when `to` has other bins, dependencies or install scripts:
+ * linking and building are npm's job.
+ */
+const swapNpmCopy = async (
+  conf: LoadedConfig,
+  nm: string,
+  to: string,
+): Promise<boolean> => {
+  const pkg = join(nm, 'vlt')
+  // same dir: renames are atomic
+  const next = join(nm, `.vlt-${to}`)
+  const prev = join(nm, '.vlt-old')
+  await rmrf(next)
+  try {
+    await conf.options.packageInfo.extract(
+      Spec.parse('vlt', to, conf.options),
+      next,
+    )
+    const [had, has] = await Promise.all([
+      readShape(pkg),
+      readShape(next),
+    ])
+    if (
+      !isDeepStrictEqual(had.bin, has.bin) ||
+      Object.keys({
+        ...has.dependencies,
+        ...has.optionalDependencies,
+      }).length ||
+      ['install', 'preinstall', 'postinstall'].some(
+        s => has.scripts?.[s],
+      )
+    ) {
+      return false
+    }
+    for (const bin of Object.values({ ...has.bin })) {
+      const file = join(next, bin)
+      await chmod(file, ((await stat(file)).mode & 0o777) | 0o111)
+    }
+    await rmrf(prev)
+    try {
+      await rename(pkg, prev)
+      await rename(next, pkg)
+    } catch (cause) {
+      await rename(prev, pkg).catch(() => {})
+      throw error(
+        `Could not replace ${pkg}. Close other vlt processes and editors, and check permissions.`,
+        { path: pkg, cause },
+      )
+    }
+  } finally {
+    await rmrf(next)
+  }
+  // the running vlt is loaded already
+  await rmrf(prev)
+  return true
+}
+
 const rewriteReceipt = (
   receipt: InstallReceipt | undefined,
   to: string,
@@ -396,8 +491,19 @@ export const selfUpdate = async (
       found: positionals.join(' '),
     })
   }
+  const raw = String(positionals[0])
+  const implicit = !parseSpecArg(raw, conf.options).bareSpec
   const self = await findSelf()
   if (!self) {
+    const launcher = await findLauncher()
+    if (launcher) {
+      return {
+        done: refuse(
+          { dir: dirname(launcher) },
+          `vlt on your PATH (${prettyPath(launcher)}) is a launcher, so vlt can't update it. Run \`npm install -g ${implicit ? `vlt@${conf.options.tag}` : raw}\`.`,
+        ),
+      }
+    }
     throw error(
       `Can't tell which vlt to update: run the vlt on your PATH, not ${process.argv[1] ?? process.execPath}`,
       { code: 'EUSAGE' },
@@ -428,7 +534,7 @@ export const selfUpdate = async (
   if (owner.kind === 'standalone') {
     return { done: refuse(self, foreign) }
   }
-  // npm's node_modules not writable: npm's EACCES says so
+  // npm's node_modules not writable: EACCES says so
   const bootstrap =
     (owner.kind === 'npm' || owner.kind === 'unknown') &&
     !(await writable(self.dir))
@@ -436,8 +542,6 @@ export const selfUpdate = async (
     return { done: refuse(self, foreign) }
   }
 
-  const raw = String(positionals[0])
-  const implicit = !parseSpecArg(raw, conf.options).bareSpec
   const receipt = 'receipt' in owner ? owner.receipt : undefined
   const channel = receipt?.data.channel
   const tag = channel ?? conf.options.tag
@@ -486,6 +590,15 @@ export const selfUpdate = async (
     return { done: { ...base, status: 'updated' } }
   }
   if (owner.kind === 'npm' && !bootstrap) {
+    // valid: a folder name
+    if (
+      registry &&
+      valid(to) &&
+      (await swapNpmCopy(conf, owner.nm, to))
+    ) {
+      await rewriteReceipt(receipt, to)
+      return { done: { ...base, status: 'updated' } }
+    }
     const { code, output } = await runNpm(
       owner.npmCli,
       owner.prefix,

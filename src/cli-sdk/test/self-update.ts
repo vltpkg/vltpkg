@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events'
 import {
   closeSync,
   existsSync,
+  mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -32,6 +33,7 @@ const sha = (s: string) =>
   `sha512-${createHash('sha512').update(s).digest('base64')}`
 const eacces = () =>
   Object.assign(new Error('denied'), { code: 'EACCES' })
+const hostWin32 = process.platform === 'win32'
 
 type Opts = {
   self?: Self
@@ -100,6 +102,11 @@ const load = async (t: Test, o: Opts = {}) => {
 }
 
 const manifestCalls: string[] = []
+const extractCalls: string[] = []
+// a vlt only npm can install
+const needsNpm = { bin: { vlt: 'vlt.js' }, dependencies: { a: '1' } }
+// the package.json extract() writes, or its error
+let extracted: Record<string, unknown> | Error = needsNpm
 const conf = (
   globalRoot: string | undefined,
   positionals: string[],
@@ -120,6 +127,16 @@ const conf = (
           manifestCalls.push(String(spec))
           return m
         },
+        extract: async (spec: Spec, target: string) => {
+          extractCalls.push(String(spec))
+          mkdirSync(target, { recursive: true })
+          writeFileSync(join(target, 'vlt.js'), 'new')
+          if (extracted instanceof Error) throw extracted
+          writeFileSync(
+            join(target, 'package.json'),
+            JSON.stringify(extracted),
+          )
+        },
       },
     },
   }) as unknown as LoadedConfig
@@ -130,6 +147,12 @@ const receiptOf = (
 ): InstallReceipt => ({
   file: join(binDir, 'install-receipt.json'),
   data: { receiptVersion: 1, method: 'npm', binDir, ...data },
+})
+
+// what npm installed
+const installed = () => ({
+  'package.json': JSON.stringify({ bin: { vlt: 'vlt.js' } }),
+  'vlt.js': 'old',
 })
 
 // npm -g layout, node with its bundled npm, a global root
@@ -143,7 +166,7 @@ const fixture = (
       bin: { vlt: '' },
       lib: {
         node_modules: {
-          vlt: { 'vlt.js': '' },
+          vlt: installed(),
           ...(sibling ? { npm: npm() } : {}),
         },
       },
@@ -193,6 +216,8 @@ const linux = (t: Test) =>
 const { exitCode } = process
 t.beforeEach(() => {
   manifestCalls.length = 0
+  extractCalls.length = 0
+  extracted = needsNpm
 })
 t.afterEach(() => {
   process.exitCode = exitCode
@@ -233,6 +258,66 @@ t.test('not run from the PATH', async t => {
   t.intercept(process, 'argv', { value: ['node'] })
   await t.rejects(mod.selfUpdate(conf('/g', ['vlt'])), {
     message: `Can't tell which vlt to update: run the vlt on your PATH, not ${process.execPath}`,
+  })
+})
+
+t.test('launcher', async t => {
+  const launcher = '/v/bin/vlt'
+  const message = (arg: string) =>
+    `vlt on your PATH (${prettyPath(launcher)}) is a launcher, so vlt can't update it. Run \`npm install -g ${arg}\`.`
+  const argv = (t: Test, script: string) =>
+    t.intercept(process, 'argv', { value: ['node', script] })
+
+  t.test('posix', async t => {
+    linux(t)
+    const { g, prefix, root } = fixture(t)
+    argv(t, join(prefix, 'lib/node_modules/vlt/vlt.js'))
+    const mod = await load(t, { which: () => launcher })
+    for (const [arg, npmArg] of [
+      ['vlt', 'vlt@latest'],
+      ['vlt@1.10.0', 'vlt@1.10.0'],
+    ] as const) {
+      const res = await mod.selfUpdate(conf(g, [arg]))
+      refused(t, res, message(npmArg))
+      t.match(res, { done: { dir: dirname(launcher) } })
+    }
+    t.strictSame(manifestCalls, [], 'nothing fetched')
+    t.equal(mod.spawned.length, 0)
+
+    // not npm's layout, or no vlt on the PATH
+    for (const [script, which] of [
+      [join(root, 'noLib/node_modules/vlt/vlt.js'), launcher],
+      [join(root, 'checkout/vlt.js'), launcher],
+      [join(prefix, 'lib/node_modules/vlt/vlt.js'), null],
+    ] as const) {
+      argv(t, script)
+      const mod = await load(t, { which: () => which })
+      await t.rejects(mod.selfUpdate(conf(g, ['vlt'])), {
+        message: /^Can't tell which vlt to update/,
+        cause: { code: 'EUSAGE' },
+      })
+    }
+  })
+
+  t.test('win32', async t => {
+    const root = t.testdir({
+      npm: { 'vlt.cmd': '', node_modules: { vlt: installed() } },
+      noShim: { node_modules: { vlt: installed() } },
+      g: {},
+    })
+    t.intercept(process, 'platform', { value: 'win32' })
+    const g = join(root, 'g')
+    const mod = await load(t, { which: () => launcher })
+    argv(t, join(root, 'npm/node_modules/vlt/vlt.js'))
+    refused(
+      t,
+      await mod.selfUpdate(conf(g, ['vlt'])),
+      message('vlt@latest'),
+    )
+    argv(t, join(root, 'noShim/node_modules/vlt/vlt.js'))
+    await t.rejects(mod.selfUpdate(conf(g, ['vlt'])), {
+      cause: { code: 'EUSAGE' },
+    })
   })
 })
 
@@ -432,7 +517,7 @@ t.test('classify', async t => {
 
   t.test("node's bundled npm, win32", async t => {
     const root = t.testdir({
-      npm: { 'vlt.cmd': '', node_modules: { vlt: { 'vlt.js': '' } } },
+      npm: { 'vlt.cmd': '', node_modules: { vlt: installed() } },
       nodejs: {
         'node.exe': '',
         node_modules: { npm: { bin: { 'npm-cli.js': '' } } },
@@ -685,6 +770,163 @@ t.test('npm', async t => {
       opts: { stdio: ['ignore', 'pipe', 'pipe'] },
     })
     t.strictSame(c.positionals, [tgz])
+    t.strictSame(extractCalls, [], 'not swapped')
+  })
+
+  t.test('swap in place', async t => {
+    linux(t)
+    const { g, self, prefix } = fixture(t)
+    const nm = join(prefix, 'lib', 'node_modules')
+    // left by an interrupted update
+    for (const d of ['.vlt-1.3.0', '.vlt-old']) {
+      mkdirSync(join(nm, d))
+      writeFileSync(join(nm, d, 'stale'), '')
+    }
+    extracted = {
+      bin: { vlt: 'vlt.js' },
+      dependencies: {},
+      scripts: { test: 'x' },
+    }
+    const receipt = receiptOf(self.dir)
+    const mod = await load(t, { self: { ...self, receipt } })
+    t.strictSame(await mod.selfUpdate(conf(g, ['vlt'])), {
+      done: {
+        case: 'npm',
+        from: '1.2.3',
+        to: '1.3.0',
+        dir: self.dir,
+        status: 'updated',
+      },
+    })
+    t.strictSame(mod.spawned, [], 'npm not run')
+    t.strictSame(extractCalls, ['vlt@1.3.0'])
+    const vlt = join(nm, 'vlt', 'vlt.js')
+    t.equal(readFileSync(vlt, 'utf8'), 'new')
+    if (!hostWin32) {
+      t.equal(statSync(vlt).mode & 0o111, 0o111, 'bin executable')
+    }
+    t.strictSame(
+      readdirSync(join(nm, 'vlt')).sort(),
+      ['package.json', 'vlt.js'],
+      'stale files not kept',
+    )
+    t.strictSame(
+      readdirSync(nm).sort(),
+      ['npm', 'vlt'],
+      'nothing left',
+    )
+    t.strictSame(mod.receipts, [[receipt.file, { version: '1.3.0' }]])
+  })
+
+  t.test('other shapes: npm runs', async t => {
+    linux(t)
+    const { g, self, prefix } = fixture(t)
+    const nm = join(prefix, 'lib', 'node_modules')
+    const bin = { vlt: 'vlt.js' }
+    for (const shape of [
+      { bin: { ...bin, vlx: 'vlt.js' } },
+      { bin: { vlt: 'bin/vlt.js' } },
+      {},
+      { bin, dependencies: { a: '1' } },
+      { bin, optionalDependencies: { a: '1' } },
+      ...['install', 'preinstall', 'postinstall'].map(s => ({
+        bin,
+        scripts: { [s]: 'x' },
+      })),
+    ]) {
+      extracted = shape
+      extractCalls.length = 0
+      const mod = await load(t, { self })
+      t.match(await mod.selfUpdate(conf(g, ['vlt'])), {
+        done: { case: 'npm', status: 'updated' },
+      })
+      t.equal(mod.spawned.length, 1, JSON.stringify(shape))
+      t.strictSame(extractCalls, ['vlt@1.3.0'])
+      t.equal(readFileSync(join(nm, 'vlt', 'vlt.js'), 'utf8'), 'old')
+      t.strictSame(readdirSync(nm).sort(), ['npm', 'vlt'])
+    }
+    // not a version: no folder named after it
+    extractCalls.length = 0
+    const mod = await load(t, { self })
+    await mod.selfUpdate(
+      conf(g, ['vlt@1'], { name: 'vlt', version: '1.3.0/../x' }),
+    )
+    t.equal(mod.spawned[0]?.args.at(-1), 'vlt@1.3.0/../x')
+    t.strictSame(extractCalls, [])
+  })
+
+  t.test('swap fails: old vlt kept', async t => {
+    linux(t)
+    const { g, self, prefix } = fixture(t)
+    const nm = join(prefix, 'lib', 'node_modules')
+    const pkg = join(nm, 'vlt')
+    const receipt = receiptOf(self.dir)
+    const kept = (mod: Awaited<ReturnType<typeof load>>) => {
+      t.equal(readFileSync(join(pkg, 'vlt.js'), 'utf8'), 'old')
+      t.strictSame(
+        readdirSync(nm).sort(),
+        ['npm', 'vlt'],
+        'nothing left',
+      )
+      t.strictSame(mod.spawned, [], 'npm not run')
+      t.strictSame(mod.receipts, [])
+    }
+    extracted = new Error('offline')
+    const mod = await load(t, { self: { ...self, receipt } })
+    await t.rejects(mod.selfUpdate(conf(g, ['vlt'])), {
+      message: 'offline',
+    })
+    kept(mod)
+
+    extracted = { bin: { vlt: 'vlt.js' } }
+    // the first rename, then the second
+    for (const from of [pkg, join(nm, '.vlt-1.3.0')]) {
+      const mod = await load(t, {
+        self: { ...self, receipt },
+        fsp: {
+          rename: async (a: string, b: string) => {
+            if (a === from) {
+              throw Object.assign(new Error('busy'), {
+                code: 'EPERM',
+              })
+            }
+            return fsp.rename(a, b)
+          },
+        },
+      })
+      await t.rejects(mod.selfUpdate(conf(g, ['vlt'])), {
+        message: `Could not replace ${pkg}. Close other vlt processes and editors, and check permissions.`,
+        cause: { path: pkg, cause: { code: 'EPERM' } },
+      })
+      kept(mod)
+    }
+  })
+
+  t.test('old folder busy: still updated', async t => {
+    linux(t)
+    const { g, self, prefix } = fixture(t)
+    const nm = join(prefix, 'lib', 'node_modules')
+    extracted = { bin: { vlt: 'vlt.js' } }
+    const mod = await load(t, {
+      self,
+      fsp: {
+        rm: async (p: string, o?: RmOptions) => {
+          if (p.endsWith('.vlt-old') && existsSync(p)) {
+            throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+          }
+          return fsp.rm(p, o)
+        },
+      },
+    })
+    t.match(await mod.selfUpdate(conf(g, ['vlt'])), {
+      done: { status: 'updated' },
+    })
+    t.equal(readFileSync(join(nm, 'vlt', 'vlt.js'), 'utf8'), 'new')
+    t.equal(
+      readFileSync(join(nm, '.vlt-old', 'vlt.js'), 'utf8'),
+      'old',
+      'removed by the next update',
+    )
   })
 
   t.test('npm fails', async t => {
