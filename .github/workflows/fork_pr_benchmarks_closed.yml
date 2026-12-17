@@ -4,12 +4,13 @@ on:
   pull_request_target:
     types: [closed]
 
+permissions: {}
+
 jobs:
   archive_fork_pr_branch:
     name: Archive closed fork PR branch with Bencher
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - uses: bencherdev/bencher@main
       - name: Archive closed fork PR branch with Bencher
         run: |
