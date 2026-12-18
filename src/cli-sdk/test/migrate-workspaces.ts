@@ -38,6 +38,19 @@ const pnpmRoot = {
   packages: npmRoot.packages,
 }
 
+// modules `migrate-workspaces.ts` imports: handing the already-loaded
+// copies to `t.mockImport` stops tap from reloading (and
+// re-instrumenting) their whole import graphs on every call.
+// `@vltpkg/vlt-json` and `@vltpkg/workspaces` stay out: they cache the
+// project's vlt.json and workspaces, which each test needs fresh.
+const shared = {
+  '@vltpkg/dep-id': await import('@vltpkg/dep-id'),
+  '@vltpkg/graph': await import('@vltpkg/graph'),
+  '@vltpkg/semver': await import('@vltpkg/semver'),
+  '@vltpkg/spec': await import('@vltpkg/spec'),
+  '@vltpkg/types': await import('@vltpkg/types'),
+}
+
 // fresh module tree (incl. vlt.json caches) per test
 const setup = async (
   t: Test,
@@ -60,6 +73,7 @@ const setup = async (
   const mod = await t.mockImport<
     typeof import('../src/migrate-workspaces.ts')
   >('../src/migrate-workspaces.ts', {
+    ...shared,
     '../src/output.ts': { stderr: (m: string) => errs.push(m) },
   })
   const conf = {

@@ -5,6 +5,21 @@ import t from 'tap'
 import type { LoadedConfig } from '../../src/config/index.ts'
 import type { ExecResult } from '../../src/exec-command.ts'
 
+// modules `create.ts` imports: handing the already-loaded copies to
+// `t.mockImport` stops tap from reloading (and re-instrumenting) their
+// whole import graphs on every call. A test's own mocks still win. The
+// `prettyPath` test does not use it: it mocks `node:os`, which `shell.ts` reads.
+const shared = {
+  '@vltpkg/run': await import('@vltpkg/run'),
+  '@vltpkg/vlx': await import('@vltpkg/vlx'),
+  '../../src/config/usage.ts':
+    await import('../../src/config/usage.ts'),
+  '../../src/exec-command.ts':
+    await import('../../src/exec-command.ts'),
+  '../../src/output.ts': await import('../../src/output.ts'),
+  '../../src/shell.ts': await import('../../src/shell.ts'),
+}
+
 t.test('prettyPath', async t => {
   const { prettyPath } = await t.mockImport<
     typeof import('../../src/commands/create.ts')
@@ -23,6 +38,7 @@ t.test('promptFn', async t => {
   const { promptFn } = await t.mockImport<
     typeof import('../../src/commands/create.ts')
   >('../../src/commands/create.ts', {
+    ...shared,
     'node:readline/promises': {
       createInterface: (stdin: unknown, stdout: unknown) => {
         t.equal(stdin, process.stdin)
@@ -55,7 +71,7 @@ t.test('promptFn', async t => {
 t.test('usage', async t => {
   const { usage } = await t.mockImport<
     typeof import('../../src/commands/create.ts')
-  >('../../src/commands/create.ts')
+  >('../../src/commands/create.ts', shared)
   unload()
   const USAGE = usage().usage()
   t.matchSnapshot(USAGE, 'usage')
@@ -72,6 +88,7 @@ t.test('command', async t => {
     const { command } = await t.mockImport<
       typeof import('../../src/commands/create.ts')
     >('../../src/commands/create.ts', {
+      ...shared,
       '../../src/exec-command.ts': {
         views: {},
         ExecCommand: class {
@@ -119,6 +136,7 @@ t.test('command', async t => {
     const { command } = await t.mockImport<
       typeof import('../../src/commands/create.ts')
     >('../../src/commands/create.ts', {
+      ...shared,
       '../../src/exec-command.ts': {
         views: {},
         ExecCommand: class {
@@ -152,7 +170,7 @@ t.test('command', async t => {
   t.test('missing initializer argument', async t => {
     const { command } = await t.mockImport<
       typeof import('../../src/commands/create.ts')
-    >('../../src/commands/create.ts')
+    >('../../src/commands/create.ts', shared)
     unload()
     const conf = {
       positionals: [],
@@ -175,6 +193,7 @@ t.test('command', async t => {
     const { command } = await t.mockImport<
       typeof import('../../src/commands/create.ts')
     >('../../src/commands/create.ts', {
+      ...shared,
       '../../src/exec-command.ts': {
         views: {},
         ExecCommand: class {
@@ -214,6 +233,7 @@ t.test('command', async t => {
     const { command } = await t.mockImport<
       typeof import('../../src/commands/create.ts')
     >('../../src/commands/create.ts', {
+      ...shared,
       '../../src/exec-command.ts': {
         views: {},
         ExecCommand: class {
@@ -254,6 +274,7 @@ t.test('command', async t => {
     const { command } = await t.mockImport<
       typeof import('../../src/commands/create.ts')
     >('../../src/commands/create.ts', {
+      ...shared,
       '../../src/exec-command.ts': {
         views: {},
         ExecCommand: class {
@@ -295,6 +316,7 @@ t.test('command', async t => {
     const { command } = await t.mockImport<
       typeof import('../../src/commands/create.ts')
     >('../../src/commands/create.ts', {
+      ...shared,
       '../../src/exec-command.ts': {
         views: {},
         ExecCommand: class {

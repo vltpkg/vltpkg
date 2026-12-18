@@ -15,6 +15,19 @@ t.cleanSnapshot = (s: string) =>
     .replaceAll(sep, '/')
     .replace(/(^\s+at)([^)]+\))/gm, '$1 {STACK_LINE}')
 
+// modules `print-err.ts` imports: handing the already-loaded copies to
+// `t.mockImport` stops tap from reloading (and re-instrumenting) them on
+// every call. `@vltpkg/xdg` stays out: it reads `XDG_DATA_HOME` when it
+// loads, and the tests set that per test.
+const shared = {
+  '@vltpkg/dep-id': await import('@vltpkg/dep-id'),
+  '@vltpkg/graph-run': await import('@vltpkg/graph-run'),
+  '@vltpkg/output/error': await import('@vltpkg/output/error'),
+  '@vltpkg/types': await import('@vltpkg/types'),
+  '../src/markdown.ts': await import('../src/markdown.ts'),
+  '../src/mirror-limit.ts': await import('../src/mirror-limit.ts'),
+}
+
 const testErr = async (
   t: Test,
   name: string,
@@ -43,7 +56,7 @@ const testErr = async (
     const lines: string[] = []
     const { printErr } = await t.mockImport<
       typeof import('../src/print-err.ts')
-    >('../src/print-err.ts')
+    >('../src/print-err.ts', shared)
     const usage = (() => ({
       usage: () => opts?.usage ?? 'usage',
     })) as CommandUsage
@@ -60,6 +73,7 @@ const testErr = async (
     const { printErr: printErrNoFile } = await t.mockImport<
       typeof import('../src/print-err.ts')
     >('../src/print-err.ts', {
+      ...shared,
       'node:fs': {
         mkdirSync: () => {
           throw new Error('')
@@ -574,7 +588,7 @@ t.test('prints full error log contents to stderr in CI', async t => {
   const lines: string[] = []
   const { printErr } = await t.mockImport<
     typeof import('../src/print-err.ts')
-  >('../src/print-err.ts')
+  >('../src/print-err.ts', shared)
   printErr(
     { marker: 'ci-log-marker' },
     (() => ({ usage: () => 'usage' })) as CommandUsage,
@@ -606,7 +620,7 @@ t.test(
     const lines: string[] = []
     const { printErr } = await t.mockImport<
       typeof import('../src/print-err.ts')
-    >('../src/print-err.ts')
+    >('../src/print-err.ts', shared)
     printErr(
       { marker: 'non-ci-log-marker' },
       (() => ({ usage: () => 'usage' })) as CommandUsage,
@@ -638,6 +652,7 @@ t.test('continues when reading CI error log fails', async t => {
   const { printErr } = await t.mockImport<
     typeof import('../src/print-err.ts')
   >('../src/print-err.ts', {
+    ...shared,
     'node:fs': {
       mkdirSync: () => {},
       writeFileSync: () => {},
@@ -667,7 +682,7 @@ t.test('advice when the public npm mirror rate limits', async t => {
   })
   const { printErr } = await t.mockImport<
     typeof import('../src/print-err.ts')
-  >('../src/print-err.ts')
+  >('../src/print-err.ts', shared)
   // the shape registry-client throws once undici's retries give up
   const requestFailed = (url: string) =>
     error('Request failed', {
@@ -722,7 +737,7 @@ t.test('markdown view', async t => {
   })
   const { printErr, reportedOutput } = await t.mockImport<
     typeof import('../src/print-err.ts')
-  >('../src/print-err.ts')
+  >('../src/print-err.ts', shared)
   const print = (t: Test, e: unknown, command?: string) => {
     const lines: string[] = []
     printErr(
@@ -853,7 +868,7 @@ t.test('markdown view', async t => {
 t.test('EUSAGE heading is styled only with colors', async t => {
   const { printErr } = await t.mockImport<
     typeof import('../src/print-err.ts')
-  >('../src/print-err.ts')
+  >('../src/print-err.ts', shared)
   const print = (colors: boolean) => {
     const lines: string[] = []
     printErr(
@@ -872,7 +887,7 @@ t.test('EUSAGE heading is styled only with colors', async t => {
 t.test('EUSAGE close match is yellow, not its backticks', async t => {
   const { printErr } = await t.mockImport<
     typeof import('../src/print-err.ts')
-  >('../src/print-err.ts')
+  >('../src/print-err.ts', shared)
   const print = (colors: boolean, command: string) => {
     const lines: string[] = []
     printErr(
@@ -896,7 +911,7 @@ t.test('EUSAGE close match is yellow, not its backticks', async t => {
 t.test('didYouMean', async t => {
   const { didYouMean } = await t.mockImport<
     typeof import('../src/print-err.ts')
-  >('../src/print-err.ts')
+  >('../src/print-err.ts', shared)
   t.equal(didYouMean('revok', ['github', 'revoke']), 'revoke')
   t.equal(didYouMean('list', ['list']), undefined, 'exact match')
   t.equal(didYouMean('push', ['publish']), undefined, 'too far')

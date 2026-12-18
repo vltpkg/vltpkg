@@ -30,6 +30,33 @@ const clearEnv = () => {
 
 process.env.XDG_CONFIG_HOME = t.testdir()
 
+// modules `config/index.ts` imports: handing the already-loaded copies
+// to `t.mockImport` stops tap from reloading (and re-instrumenting)
+// their whole import graphs on every call. `definition.ts`,
+// `@vltpkg/vlt-json` and `@vltpkg/workspaces` stay out: they hold the
+// loaded config values, vlt.json and workspaces, which each test needs
+// fresh. Tests that mock `@vltpkg/xdg` or `os` do not use it either.
+const shared = {
+  '@vltpkg/dep-id': await import('@vltpkg/dep-id'),
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/package-info': await import('@vltpkg/package-info'),
+  '@vltpkg/package-json': await import('@vltpkg/package-json'),
+  '@vltpkg/registry-client/store-root':
+    await import('@vltpkg/registry-client/store-root'),
+  '@vltpkg/spec': await import('@vltpkg/spec'),
+  '@vltpkg/tar/clonefile': await import('@vltpkg/tar/clonefile'),
+  '@vltpkg/types': await import('@vltpkg/types'),
+  'path-scurry': await import('path-scurry'),
+  '../../src/config/merge.ts':
+    await import('../../src/config/merge.ts'),
+  '../../src/config/merge-layers.ts':
+    await import('../../src/config/merge-layers.ts'),
+  '../../src/config/spec-aliases.ts':
+    await import('../../src/config/spec-aliases.ts'),
+  '../../src/global-project.ts':
+    await import('../../src/global-project.ts'),
+}
+
 t.beforeEach(() => clearEnv())
 
 t.cleanSnapshot = (str: string) => str.replaceAll(/\\+/g, '/')
@@ -37,7 +64,7 @@ t.cleanSnapshot = (str: string) => str.replaceAll(/\\+/g, '/')
 t.test('read and write a project config', async t => {
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   const dir = t.testdir({
     'vlt.json':
       JSON.stringify(
@@ -89,7 +116,7 @@ t.test('read and write a project config', async t => {
 t.test('add to empty config adds a config file', async t => {
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   const dir = t.testdir({ '.git': {}, node_modules: {} })
   const conf = await Config.load(dir)
   t.equal(conf.projectRoot, dir)
@@ -323,7 +350,7 @@ t.test('invalid config', async t => {
   t.test('invalid json', async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({
       'vlt.json': 'this is not valid json',
       '.git': '',
@@ -341,7 +368,7 @@ t.test('invalid config', async t => {
   t.test('invalid object', async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({
       'vlt.json': JSON.stringify('this is not valid json'),
       '.git': '',
@@ -352,7 +379,7 @@ t.test('invalid config', async t => {
   t.test('invalid config field', async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({
       'vlt.json': JSON.stringify({
         config: 'this is not valid json',
@@ -369,7 +396,7 @@ t.test('invalid config', async t => {
   t.test('invalid registries with ~ character', async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({
       'vlt.json': JSON.stringify({
         config: {
@@ -390,7 +417,7 @@ t.test('invalid config', async t => {
   t.test('invalid registries with ~ at start', async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({
       'vlt.json': JSON.stringify({
         config: {
@@ -411,7 +438,7 @@ t.test('invalid config', async t => {
   t.test('invalid registries with ~ at end', async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({
       'vlt.json': JSON.stringify({
         config: {
@@ -432,7 +459,7 @@ t.test('invalid config', async t => {
   t.test('invalid registries with only ~', async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({
       'vlt.json': JSON.stringify({
         config: {
@@ -453,7 +480,7 @@ t.test('invalid config', async t => {
   t.test('invalid registries with empty string', async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({
       'vlt.json': JSON.stringify({
         config: {
@@ -474,7 +501,7 @@ t.test('invalid config', async t => {
   t.test('invalid registries in command config', async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({
       'vlt.json': JSON.stringify({
         config: {
@@ -501,7 +528,7 @@ t.test('invalid config', async t => {
     async t => {
       const { Config } = await t.mockImport<
         typeof import('../../src/config/index.ts')
-      >('../../src/config/index.ts')
+      >('../../src/config/index.ts', shared)
       const dir = t.testdir({
         'vlt.json': JSON.stringify({
           config: {
@@ -525,7 +552,7 @@ t.test('invalid config', async t => {
   t.test('valid registries', async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({
       'vlt.json': JSON.stringify({
         config: {
@@ -561,7 +588,7 @@ t.test('command-specific configs', async t => {
   })
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   const c = await Config.load(dir, [], true)
   t.equal(c.command, 'help')
   t.equal(c.get('color'), false)
@@ -585,7 +612,7 @@ t.test('kv string[] stored as Record<string, string>', async t => {
   })
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   const c = await Config.load(dir, undefined, true)
   t.strictSame(c.get('registries'), [
     'npm=https://registry.npmjs.org/',
@@ -688,7 +715,7 @@ t.test('.git is treated as a backstop', async t => {
   })
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   const c = await Config.load(dir + '/a', undefined, true)
   t.equal(c.projectRoot, resolve(dir, 'a'))
 })
@@ -703,7 +730,7 @@ t.test('root resolution finds last known good location', async t => {
   })
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   const c = await Config.load(dir + '/a/b', undefined, true)
   t.equal(c.projectRoot, resolve(dir, 'a'))
 })
@@ -758,7 +785,7 @@ t.test('delete config values from file', async t => {
   t.test('empty config file, nothing to do', async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({ 'vlt.json': '{}' })
     const emptyConf = await Config.load(dir, [], true)
     t.equal(
@@ -781,7 +808,7 @@ t.test('delete config values from file', async t => {
     const f = resolve(dir, 'vlt.json')
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const conf = await Config.load(dir, [], true)
     await conf.deleteConfigKeys('project', ['cache', 'registry'])
     t.equal(
@@ -819,7 +846,7 @@ t.test('delete config values from file', async t => {
     const f = resolve(dir, 'vlt.json')
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const conf = await Config.load(dir, [], true)
     await conf.deleteConfigKeys('project', ['registries.foo'])
     t.strictSame(JSON.parse(readFileSync(f, 'utf8')), {
@@ -856,7 +883,7 @@ t.test('delete config values from file', async t => {
     const f = resolve(dir, 'vlt.json')
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const conf = await Config.load(dir, [], true)
     await conf.deleteConfigKeys('project', ['registries.foo'])
     t.strictSame(
@@ -888,7 +915,7 @@ t.test('delete config values from file', async t => {
     const f = resolve(dir, 'vlt.json')
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const conf = await Config.load(dir, [], true)
     await conf.deleteConfigKeys('project', [
       'registries.foo',
@@ -912,7 +939,7 @@ t.test('edit config file', async t => {
 
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
 
   t.chdir(dir)
   const conf = await Config.load(dir, [], true)
@@ -1005,7 +1032,7 @@ t.test('write invalid config with no backup', async t => {
   let editCalled = false
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   const conf = await Config.load(dir, [], true)
   await t.rejects(
     conf.editConfigFile('project', filename => {
@@ -1065,7 +1092,7 @@ t.test(
   async t => {
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     const dir = t.testdir({
       'vlt.json': JSON.stringify({
         config: {
@@ -1111,7 +1138,7 @@ t.test('read catalogs from config file', async t => {
   unload()
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   const { options } = await Config.load(projectRoot)
   const { catalog, catalogs } = options
   t.strictSame(
@@ -1132,7 +1159,7 @@ t.test('VLT_NO_MODIFY_PATH: any value but 0 is set', async t => {
   unload()
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   for (const [env, set] of [
     ['1', true],
     ['true', true],
@@ -1159,7 +1186,7 @@ t.test('store-linker and global store root', async t => {
   }
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts', clonefile)
+  >('../../src/config/index.ts', { ...shared, ...clonefile })
 
   // `auto` only stays `auto` on linux, see below
   t.intercept(process, 'platform', { value: 'linux' })
@@ -1245,7 +1272,7 @@ t.test('store-linker and global store root', async t => {
     unload()
     const { Config: C } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts', clonefile)
+    >('../../src/config/index.ts', { ...shared, ...clonefile })
     clearEnv()
     t.intercept(process, 'platform', { value: 'darwin' })
     const file = await C.load(d, ['install'], true)
@@ -1257,7 +1284,7 @@ t.test('store-linker and global store root', async t => {
     unload()
     const { Config: CC } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts', clonefile)
+    >('../../src/config/index.ts', { ...shared, ...clonefile })
     clearEnv()
     t.intercept(process, 'platform', { value: 'darwin' })
     const cmd = await CC.load(cd, ['install'], true)
@@ -1280,7 +1307,7 @@ t.test('store-linker and global store root', async t => {
       unload()
       const { Config } = await t.mockImport<
         typeof import('../../src/config/index.ts')
-      >('../../src/config/index.ts', clonefile)
+      >('../../src/config/index.ts', { ...shared, ...clonefile })
       const load = async (
         platform: string,
         argv: string[] = [],
@@ -1387,7 +1414,7 @@ t.test('store-linker and global store root', async t => {
     })
     const { Config: C } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     await t.rejects(C.load(d, ['install'], true), {
       cause: { name: 'store-linker', found: 'bogus' },
     })
@@ -1400,7 +1427,7 @@ t.test('--verbose is shorthand for --loglevel=verbose', async t => {
 
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
 
   clearEnv()
   const def = await Config.load(dir, ['install'], true)
@@ -1443,7 +1470,7 @@ t.test('reloadFromDisk method', async t => {
 
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
 
   t.chdir(projectDir)
   const conf = await Config.load(projectDir, ['test'], true)
@@ -1533,7 +1560,7 @@ t.test('config layers', async t => {
         resolveRegistry,
       } = await t.mockImport<
         typeof import('../../src/require-registry.ts')
-      >('../../src/require-registry.ts')
+      >('../../src/require-registry.ts', shared)
       t.equal(hasNpmRegistry(conf), true, 'installs work')
       t.equal(hasReadableRegistry(conf), true, 'reads work')
       t.equal(
@@ -1565,7 +1592,7 @@ t.test('config layers', async t => {
       )
       const { requireRegistry } = await t.mockImport<
         typeof import('../../src/require-registry.ts')
-      >('../../src/require-registry.ts')
+      >('../../src/require-registry.ts', shared)
       t.equal(requireRegistry(conf), 'https://project/')
     },
   )
@@ -1585,7 +1612,7 @@ t.test('config layers', async t => {
       t.equal(conf.options.registry, 'https://project/')
       const { hasNpmRegistry } = await t.mockImport<
         typeof import('../../src/require-registry.ts')
-      >('../../src/require-registry.ts')
+      >('../../src/require-registry.ts', shared)
       t.equal(
         hasNpmRegistry(conf),
         true,
@@ -1802,7 +1829,7 @@ t.test('config layers', async t => {
 t.test('configWriteTarget', async t => {
   const { configWriteTarget } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   const conf = (config: string) =>
     ({ get: () => config }) as unknown as Parameters<
       typeof configWriteTarget
@@ -1815,7 +1842,7 @@ t.test('configWriteTarget', async t => {
 t.test('pairsToRecords/recordsToPairs round-trip', async t => {
   const { pairsToRecords, recordsToPairs } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   const records = {
     tag: 'beta',
     registries: { npm: 'https://npm/' },
@@ -1857,7 +1884,7 @@ t.test('record fields merge file -> env -> cli', async t => {
     })
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     return Config.load(dir, argv, true)
   }
 
@@ -2056,7 +2083,7 @@ t.test('colliding spec prefix aliases', async t => {
     })
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     return Config.load(dir, argv, true)
   }
   const rejected = {
@@ -2598,7 +2625,7 @@ t.test('the agent view is the markdown view', async t => {
     unload()
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     return Config.load(dir, ['ls', ...argv], true)
   }
 

@@ -93,6 +93,28 @@ graph.placePackage(
   },
 )
 
+// modules `query.ts` imports: handing the already-loaded copies to
+// `t.mockImport` stops tap from reloading (and re-instrumenting) their
+// whole import graphs on every call. A test's own mocks still win.
+// `query-host-contexts.ts` and `mermaid-image-view.ts` stay out: they
+// import `@vltpkg/graph`, `@vltpkg/security-archive` or `output.ts`,
+// which tests here mock.
+const shared = {
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/graph': Graph,
+  '@vltpkg/query': await import('@vltpkg/query'),
+  '@vltpkg/security-archive':
+    await import('@vltpkg/security-archive'),
+  '../../src/config/usage.ts':
+    await import('../../src/config/usage.ts'),
+  '../../src/markdown-graph.ts':
+    await import('../../src/markdown-graph.ts'),
+  '../../src/output.ts': await import('../../src/output.ts'),
+  '../../src/query-auth.ts': await import('../../src/query-auth.ts'),
+  '../../src/query-diff-files.ts':
+    await import('../../src/query-diff-files.ts'),
+}
+
 const mockQuery = async (
   t: Test,
   { graph: g = graph, ...mocks }: Record<string, any> = {},
@@ -100,6 +122,7 @@ const mockQuery = async (
   t.mockImport<typeof import('../../src/commands/query.ts')>(
     '../../src/commands/query.ts',
     {
+      ...shared,
       '@vltpkg/graph': t.createMock(Graph, {
         actual: {
           load: () => g,
@@ -594,7 +617,7 @@ t.test('query', async t => {
 
     const Command = await t.mockImport<
       typeof import('../../src/commands/query.ts')
-    >('../../src/commands/query.ts')
+    >('../../src/commands/query.ts', shared)
     const options = {
       ['dashboard-root']: [resolve(dir, 'projects')],
       scurry: new PathScurry(dir),
@@ -965,6 +988,7 @@ t.test('query', async t => {
       t.mockImport<typeof import('../../src/commands/query.ts')>(
         '../../src/commands/query.ts',
         {
+          ...shared,
           '@vltpkg/graph': t.createMock(Graph, {
             actual: {
               load: () => graph,
@@ -1072,6 +1096,7 @@ t.test('query', async t => {
       const Command = await t.mockImport<
         typeof import('../../src/commands/query.ts')
       >('../../src/commands/query.ts', {
+        ...shared,
         '@vltpkg/graph': t.createMock(Graph, {
           actual: {
             load: () => graph,
@@ -1476,7 +1501,7 @@ t.test('install validation', async t => {
     })
     const Command = await t.mockImport<
       typeof import('../../src/commands/query.ts')
-    >('../../src/commands/query.ts')
+    >('../../src/commands/query.ts', shared)
     const hiddenLockfile = (root: string) =>
       join(root, 'node_modules', '.vlt-lock.json')
     const run = (

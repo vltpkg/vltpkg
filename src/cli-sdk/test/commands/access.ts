@@ -15,11 +15,23 @@ const makeRequestLog = () => {
   return { log }
 }
 
+// modules `access.ts` imports besides `@vltpkg/registry-client`:
+// handing the already-loaded copies to `t.mockImport` stops tap from
+// reloading (and re-instrumenting) them on every call
+const shared = {
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '../../src/config/usage.ts':
+    await import('../../src/config/usage.ts'),
+  '../../src/require-registry.ts':
+    await import('../../src/require-registry.ts'),
+}
+
 const makeMockModule = (
   log: RequestLog[],
   responseData: Record<string, unknown> = {},
   statusCode = 200,
 ) => ({
+  ...shared,
   // t.mockImport replaces the module wholesale rather than merging, so
   // every name the command imports has to be present here.
   '@vltpkg/registry-client': {

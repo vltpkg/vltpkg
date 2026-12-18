@@ -85,6 +85,18 @@ const terminal = (
   return { jack: definition } as unknown as LoadedConfig
 }
 
+// modules `viewer.ts` imports that no test here mocks: handing the
+// already-loaded copies to `t.mockImport` stops tap from reloading (and
+// re-instrumenting) their whole import graphs on every call
+const shared = {
+  '../../../src/commands/diff.ts':
+    await import('../../../src/commands/diff.ts'),
+  '../../../src/commands/diff/app.ts':
+    await import('../../../src/commands/diff/app.ts'),
+  '../../../src/commands/diff/text.ts':
+    await import('../../../src/commands/diff/text.ts'),
+}
+
 const load = async (t: Test, { ci = false } = {}) => {
   const renders: RenderOptions[] = []
   const stdin = Object.assign(new PassThrough(), {
@@ -105,6 +117,7 @@ const load = async (t: Test, { ci = false } = {}) => {
   const { viewer } = await t.mockImport<
     typeof import('../../../src/commands/diff/viewer.ts')
   >('../../../src/commands/diff/viewer.ts', {
+    ...shared,
     '../../../src/output.ts': {
       ...(await import('../../../src/output.ts')),
       isCI: () => ci,

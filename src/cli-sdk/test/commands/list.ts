@@ -92,10 +92,30 @@ graph.placePackage(
   },
 )
 
+// modules `list.ts` imports: handing the already-loaded copies to
+// `t.mockImport` stops tap from reloading (and re-instrumenting) their
+// whole import graphs on every call. A test's own mocks still win.
+// `query-host-contexts.ts` and `mermaid-image-view.ts` stay out: they
+// import `@vltpkg/graph` or `@vltpkg/security-archive`, which tests
+// here mock.
+const shared = {
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/graph': Graph,
+  '@vltpkg/query': await import('@vltpkg/query'),
+  '@vltpkg/security-archive':
+    await import('@vltpkg/security-archive'),
+  '../../src/config/usage.ts':
+    await import('../../src/config/usage.ts'),
+  '../../src/markdown-graph.ts':
+    await import('../../src/markdown-graph.ts'),
+  '../../src/query-auth.ts': await import('../../src/query-auth.ts'),
+}
+
 const graphMocks = (
   t: Test,
   { graph: g = graph, ...mocks }: Record<string, any> = {},
 ) => ({
+  ...shared,
   '@vltpkg/graph': t.createMock(Graph, {
     actual: {
       load: () => g,
@@ -486,7 +506,7 @@ t.test('list', async t => {
 
     const Command = await t.mockImport<
       typeof import('../../src/commands/query.ts')
-    >('../../src/commands/query.ts')
+    >('../../src/commands/query.ts', shared)
     const options = {
       ['dashboard-root']: [resolve(dir, 'projects')],
       scurry: new PathScurry(dir),

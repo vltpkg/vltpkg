@@ -10,9 +10,27 @@ const diff = { the: 'diff' }
 let log = ''
 t.afterEach(() => (log = ''))
 
+// modules `update.ts` imports: handing the already-loaded copies to
+// `t.mockImport` stops tap from reloading (and re-instrumenting) their
+// whole import graphs on every call. A test's own mocks still win.
+const shared = {
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '../../src/allow-query.ts':
+    await import('../../src/allow-query.ts'),
+  '../../src/commands/install/summary.ts': summary,
+  '../../src/config/usage.ts':
+    await import('../../src/config/usage.ts'),
+  '../../src/persist-spec-config.ts':
+    await import('../../src/persist-spec-config.ts'),
+  '../../src/require-registry.ts':
+    await import('../../src/require-registry.ts'),
+  '../../src/view.ts': await import('../../src/view.ts'),
+}
+
 const Command = await t.mockImport<
   typeof import('../../src/commands/update.ts')
 >('../../src/commands/update.ts', {
+  ...shared,
   '@vltpkg/graph': {
     assertQuery: async () => {},
     async update() {
@@ -63,6 +81,7 @@ t.test('unknown spec prefix from package.json', async t => {
   const { command } = await t.mockImport<
     typeof import('../../src/commands/update.ts')
   >('../../src/commands/update.ts', {
+    ...shared,
     '@vltpkg/graph': {
       assertQuery: async () => {},
       async update() {
@@ -93,6 +112,7 @@ t.test('package names and --target', async t => {
   const { command } = await t.mockImport<
     typeof import('../../src/commands/update.ts')
   >('../../src/commands/update.ts', {
+    ...shared,
     '@vltpkg/graph': {
       assertQuery: async () => {},
       async update(opts: { target?: string }) {
@@ -200,6 +220,7 @@ t.test('persists spec config after update', async t => {
     const Command = await t.mockImport<
       typeof import('../../src/commands/update.ts')
     >('../../src/commands/update.ts', {
+      ...shared,
       '@vltpkg/graph': {
         assertQuery: async () => {},
         async update() {
@@ -274,6 +295,7 @@ t.test('allow-skills', async t => {
   const Command = await t.mockImport<
     typeof import('../../src/commands/update.ts')
   >('../../src/commands/update.ts', {
+    ...shared,
     '@vltpkg/graph': {
       assertQuery: async () => {},
       async update(opts: {
@@ -326,6 +348,7 @@ t.test('saves --allow-skills after update', async t => {
     const Command = await t.mockImport<
       typeof import('../../src/commands/update.ts')
     >('../../src/commands/update.ts', {
+      ...shared,
       '@vltpkg/graph': {
         assertQuery: async () => {},
         async update() {
@@ -386,6 +409,7 @@ t.test('saves --allow-scripts after update', async t => {
     const Command = await t.mockImport<
       typeof import('../../src/commands/update.ts')
     >('../../src/commands/update.ts', {
+      ...shared,
       '@vltpkg/graph': {
         assertQuery: async (q: string, flag: string) => {
           log.push(`check ${flag} ${q}`)

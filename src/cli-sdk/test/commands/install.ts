@@ -12,9 +12,40 @@ const parsedAdd = new Map()
 let log = ''
 t.afterEach(() => (log = ''))
 
+// modules `install.ts` imports: handing the already-loaded copies to
+// `t.mockImport` stops tap from reloading (and re-instrumenting) their
+// whole import graphs on every call. A test's own mocks still win.
+// `parse-add-remove-args.ts`, `save-types.ts` and
+// `migrate-workspaces.ts` stay out: they import `@vltpkg/graph`, which
+// every test here mocks.
+const shared = {
+  '../../src/allow-query.ts':
+    await import('../../src/allow-query.ts'),
+  '../../src/allow-skills.ts':
+    await import('../../src/allow-skills.ts'),
+  '../../src/commands/install/summary.ts':
+    await import('../../src/commands/install/summary.ts'),
+  '../../src/config/usage.ts':
+    await import('../../src/config/usage.ts'),
+  '../../src/global.ts': await import('../../src/global.ts'),
+  '../../src/global-bin-dir.ts':
+    await import('../../src/global-bin-dir.ts'),
+  '../../src/install-options.ts':
+    await import('../../src/install-options.ts'),
+  '../../src/persist-spec-config.ts':
+    await import('../../src/persist-spec-config.ts'),
+  '../../src/require-registry.ts':
+    await import('../../src/require-registry.ts'),
+  '../../src/self-update.ts':
+    await import('../../src/self-update.ts'),
+  '../../src/telemetry.ts': await import('../../src/telemetry.ts'),
+  '../../src/view.ts': await import('../../src/view.ts'),
+}
+
 const Command = await t.mockImport<
   typeof import('../../src/commands/install.ts')
 >('../../src/commands/install.ts', {
+  ...shared,
   '@vltpkg/graph': {
     GraphModifier,
     assertQuery: async () => {},
@@ -347,6 +378,7 @@ t.test('an up-to-date tree', async t => {
   const Command = await t.mockImport<
     typeof import('../../src/commands/install.ts')
   >('../../src/commands/install.ts', {
+    ...shared,
     '@vltpkg/graph': {
       GraphModifier,
       assertQuery: async () => {},
@@ -416,6 +448,7 @@ t.test('frozen-lockfile flag', async t => {
   const Command = await t.mockImport<
     typeof import('../../src/commands/install.ts')
   >('../../src/commands/install.ts', {
+    ...shared,
     '@vltpkg/graph': {
       GraphModifier,
       assertQuery: async () => {},
@@ -469,6 +502,7 @@ t.test('lockfile-only flag', async t => {
   const Command = await t.mockImport<
     typeof import('../../src/commands/install.ts')
   >('../../src/commands/install.ts', {
+    ...shared,
     '@vltpkg/graph': {
       GraphModifier,
       assertQuery: async () => {},
@@ -516,6 +550,7 @@ t.test('persists spec config after install', async t => {
     const Command = await t.mockImport<
       typeof import('../../src/commands/install.ts')
     >('../../src/commands/install.ts', {
+      ...shared,
       '@vltpkg/graph': {
         GraphModifier,
         assertQuery: async () => {},
@@ -620,6 +655,7 @@ t.test('migrates workspaces after install', async t => {
     const Command = await t.mockImport<
       typeof import('../../src/commands/install.ts')
     >('../../src/commands/install.ts', {
+      ...shared,
       '@vltpkg/graph': {
         GraphModifier,
         assertQuery: async () => {},
@@ -727,6 +763,7 @@ t.test('allow-skills', async t => {
   const Command = await t.mockImport<
     typeof import('../../src/commands/install.ts')
   >('../../src/commands/install.ts', {
+    ...shared,
     '@vltpkg/graph': {
       GraphModifier,
       assertQuery: async () => {},
@@ -808,6 +845,7 @@ t.test('saves --allow-skills after install', async t => {
     const Command = await t.mockImport<
       typeof import('../../src/commands/install.ts')
     >('../../src/commands/install.ts', {
+      ...shared,
       '@vltpkg/graph': {
         GraphModifier,
         assertQuery: async () => {},
@@ -931,6 +969,7 @@ t.test('--global', async t => {
   const Command = await t.mockImport<
     typeof import('../../src/commands/install.ts')
   >('../../src/commands/install.ts', {
+    ...shared,
     '@vltpkg/graph': {
       GraphModifier,
       assertQuery: async () => {},
@@ -1176,6 +1215,7 @@ t.test('saves --allow-scripts after install', async t => {
     const Command = await t.mockImport<
       typeof import('../../src/commands/install.ts')
     >('../../src/commands/install.ts', {
+      ...shared,
       '@vltpkg/graph': {
         GraphModifier,
         assertQuery: async (q: string, flag: string) => {

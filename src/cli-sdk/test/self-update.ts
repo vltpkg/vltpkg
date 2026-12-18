@@ -43,6 +43,20 @@ type Opts = {
   receiptFails?: boolean
 }
 
+// modules `self-update.ts` imports that use neither `node:fs/promises`
+// nor `node:child_process`, which every test here mocks: handing the
+// already-loaded copies to `t.mockImport` stops tap from reloading (and
+// re-instrumenting) them on every call
+const shared = {
+  '@vltpkg/dep-id': await import('@vltpkg/dep-id'),
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/semver': await import('@vltpkg/semver'),
+  '@vltpkg/spec': await import('@vltpkg/spec'),
+  '../src/global-project.ts':
+    await import('../src/global-project.ts'),
+  '../src/shell.ts': await import('../src/shell.ts'),
+}
+
 const load = async (t: Test, o: Opts = {}) => {
   let findSelfCalls = 0
   const whichCalls: string[] = []
@@ -51,6 +65,7 @@ const load = async (t: Test, o: Opts = {}) => {
   const mod = await t.mockImport<
     typeof import('../src/self-update.ts')
   >('../src/self-update.ts', {
+    ...shared,
     '../src/global-bin-dir.ts': {
       findSelf: async () => {
         findSelfCalls++
