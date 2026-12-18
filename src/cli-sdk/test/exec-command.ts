@@ -1,8 +1,5 @@
 import t from 'tap'
 import type { Test } from 'tap'
-import './commands/exec-local.ts'
-import './commands/run-exec.ts'
-import './commands/run.ts'
 
 import { error } from '@vltpkg/error-cause'
 import type { RunResult } from '@vltpkg/run'
@@ -14,9 +11,12 @@ import { ExecCommand, views } from '../src/exec-command.ts'
 import type { RunnerOptions, ScriptSet } from '../src/exec-command.ts'
 import { reportedOutput } from '../src/print-err.ts'
 import { checkMarkdown } from './fixtures/markdown-check.ts'
+import { setupEnv } from './fixtures/util.ts'
 import { basename, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { unload } from '@vltpkg/vlt-json'
+
+setupEnv(t)
 
 t.test('basic', t => {
   const e = new ExecCommand(

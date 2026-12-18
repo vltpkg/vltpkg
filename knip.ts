@@ -22,6 +22,7 @@ const workspaces = {
     // posthog-node is loaded via createRequire (dynamic require)
     // which knip cannot statically detect
     ignoreDependencies: ['posthog-node'],
+    ignore: ['coverage-map.js'],
   },
   'infra/build': { entry },
 }
