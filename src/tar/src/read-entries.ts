@@ -310,8 +310,8 @@ export const entryPath = (
   return parts.join('/')
 }
 
-// `path` as a tarDir suffix: `a/b/`, '' for the root
-const subdir = (path?: string) => {
+/** `path` as a suffix of the tarball's root dir: `a/b/`, '' for the root. */
+export const subdir = (path?: string): string => {
   const p = path && posix.normalize(`${path.replace(/\\/g, '/')}/`)
   return !p || p === './' ? '' : p
 }
