@@ -12,9 +12,9 @@ const nothing = () => {}
 /**
  * Start a server-side resolve for the importers' dependencies the starting
  * graph does not already satisfy, one request to the default registry,
- * without waiting for it: the request overlaps whatever the build does
- * before it asks for its first manifest. A graph loaded whole from a
- * lockfile or node_modules sends nothing.
+ * sent once the build's first lookup misses the manifest cache, so an
+ * install the cache answers whole never sends it. A graph loaded whole
+ * from a lockfile or node_modules sends nothing.
  *
  * Returns the function that releases the request, for the build to call
  * once it has placed its last node.

@@ -6121,9 +6121,13 @@ t.test('prefetchResolve', async t => {
     })
     const pi = freshClient(t)
     const release = pi.prefetchResolve(defaultRegistry, { roots })
-    release()
     const start = Date.now()
-    const mani = (await pi.manifest('abbrev@^2.0.0')) as Manifest
+    const lookup = pi.manifest('abbrev@^2.0.0')
+    // in flight: the server has it and holds the response
+    while (!resolveRequests.length)
+      await new Promise(r => setTimeout(r, 5))
+    release()
+    const mani = (await lookup) as Manifest
     t.equal(mani.version, '2.0.0', 'answered by the packument path')
     t.ok(Date.now() - start < 1000, 'without waiting out the hold')
     t.equal(
@@ -6137,14 +6141,32 @@ t.test('prefetchResolve', async t => {
     resolveHoldMs = 3000
     const pi = freshClient(t)
     pi.prefetchResolve(defaultRegistry, { roots })
+    const lookup = pi.manifest('abbrev@^2.0.0')
     // in flight: the server has it and holds the response
     while (!resolveRequests.length)
       await new Promise(r => setTimeout(r, 5))
     const start = Date.now()
     await pi.drain()
     t.ok(Date.now() - start < 1000, 'without waiting out the hold')
+    await lookup
     t.equal(pi.resolvedManifestCount, 0)
   })
+
+  t.test(
+    'a request released or drained before a cache miss is never sent',
+    async t => {
+      const pi = freshClient(t)
+      pi.prefetchResolve(defaultRegistry, { roots })()
+      pi.prefetchResolve(defaultRegistry, { roots })
+      await pi.drain()
+      t.strictSame(
+        await pi.manifest('abbrev@^2.0.0'),
+        pakuAbbrev.versions['2.0.0'],
+        'the full manifest, so it came from the packument',
+      )
+      t.equal(resolveRequests.length, 0, 'neither request went out')
+    },
+  )
 
   t.test('a released request can be asked again', async t => {
     resolveHoldMs = 1500
@@ -6276,10 +6298,30 @@ t.test('prefetchResolve', async t => {
     t.equal(mani.cached, true, 'read from the cache file')
     t.ok(Date.now() - start < 1000, 'without waiting on the resolve')
     release()
-    // the capabilities fetch the prefetch started is still landing
-    await pi.capabilities(defaultRegistry)
     await pi.drain()
+    t.equal(resolveRequests.length, 0, 'the resolve was never sent')
+    t.equal(capabilitiesServed, 0, 'nor the capabilities asked for')
   })
+
+  t.test(
+    'a lookup with no cache file does not send the request',
+    async t => {
+      const pi = freshClient(t)
+      pi.prefetchResolve(defaultRegistry, { roots })
+      t.strictSame(
+        await pi.manifest('abbrev@latest'),
+        pakuAbbrev.versions['2.0.0'],
+        'a dist-tag takes the packument path at once',
+      )
+      t.equal(resolveRequests.length, 0, 'and sends nothing')
+      t.strictSame(
+        await pi.manifest('abbrev@^2.0.0'),
+        { name: 'abbrev', version: '2.0.0' },
+        'a range that misses the cache sends it, and gets the record',
+      )
+      t.equal(resolveRequests.length, 1)
+    },
+  )
 
   t.test(
     'a resolved manifest is cached like a picked one',
@@ -6732,6 +6774,22 @@ t.test('prefetchResolve', async t => {
       )
     },
   )
+
+  t.test('the grace runs from when the request is sent', async t => {
+    // a grace counted from the prefetch would be over by the lookup
+    resolveHoldMs = 50
+    t.intercept(process, 'env', {
+      value: { ...process.env, VLT_BATCH_RESOLVE_WAIT_MS: '500' },
+    })
+    const pi = freshClient(t)
+    pi.prefetchResolve(defaultRegistry, { roots })
+    await new Promise(r => setTimeout(r, 600))
+    t.strictSame(
+      await pi.manifest('abbrev@^2.0.0'),
+      { name: 'abbrev', version: '2.0.0' },
+      'the resolve record, not the packument',
+    )
+  })
 
   t.test('two lookups can wait for the same key', async t => {
     resolveHoldMs = 20
