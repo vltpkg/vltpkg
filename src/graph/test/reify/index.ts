@@ -77,7 +77,7 @@ t.test('integrity learned while extracting is pinned', async t => {
         name: 'x',
         version: '1.0.0',
         dependencies: {
-          lodash: '4',
+          abbrev: '2.0.0',
         },
       }),
     },
@@ -123,11 +123,11 @@ t.test('integrity learned while extracting is pinned', async t => {
     remover: new RollbackRemove(),
   }
   const graph = await ideal.build(opts)
-  const lodash = graph.mainImporter.edgesOut.get('lodash')?.to
-  t.equal(lodash?.integrity, undefined, 'none known before extract')
+  const abbrev = graph.mainImporter.edgesOut.get('abbrev')?.to
+  t.equal(abbrev?.integrity, undefined, 'none known before extract')
   await reify({ ...opts, graph, allowScripts: ':not(*)' })
   t.equal(
-    lodash?.integrity,
+    abbrev?.integrity,
     integrity,
     'node learned it from extract',
   )
@@ -136,7 +136,7 @@ t.test('integrity learned while extracting is pinned', async t => {
   ) as LockfileData
   t.equal(
     lockfile.nodes[
-      joinDepIDTuple(['registry', '', 'lodash@4.17.21'])
+      joinDepIDTuple(['registry', '', 'abbrev@2.0.0'])
     ]?.[2],
     integrity,
     'vlt-lock.json pins it',
@@ -370,7 +370,7 @@ t.test(
         'package.json': JSON.stringify({
           name: 'x',
           version: '1.0.0',
-          dependencies: { lodash: '4' },
+          dependencies: { abbrev: '2.0.0' },
         }),
       },
     })
@@ -393,7 +393,7 @@ t.test(
     const graph = await ideal.build(opts)
     await reify({ ...opts, graph, allowScripts: ':not(*)' })
     t.ok(
-      existsSync(resolve(projectRoot, 'node_modules/lodash')),
+      existsSync(resolve(projectRoot, 'node_modules/abbrev')),
       'installed anyway',
     )
   },
@@ -1144,7 +1144,7 @@ t.test(
         'package.json': JSON.stringify({
           name: 'x',
           version: '1.0.0',
-          dependencies: { lodash: '4', underscore: '1.13.7' },
+          dependencies: { abbrev: '2.0.0', underscore: '1.13.7' },
         }),
       },
     })
@@ -1216,7 +1216,7 @@ t.test(
     t.strictSame(store, disk, 'same lockfiles')
     const { nodes } = JSON.parse(store[1]!) as LockfileData
     for (const [id, name] of [
-      ['lodash@4.17.21', 'lodash'],
+      ['abbrev@2.0.0', 'abbrev'],
       ['underscore@1.13.7', 'underscore'],
     ] as const) {
       t.match(
@@ -1235,7 +1235,7 @@ t.test('keepNodes reach deleteNodes', async t => {
       'package.json': JSON.stringify({
         name: 'x',
         version: '1.0.0',
-        dependencies: { lodash: '4' },
+        dependencies: { abbrev: '2.0.0' },
       }),
     },
   })
@@ -1285,7 +1285,7 @@ t.test('the install state is written last', async t => {
       'package.json': JSON.stringify({
         name: 'x',
         version: '1.0.0',
-        dependencies: { lodash: '4' },
+        dependencies: { abbrev: '2.0.0' },
       }),
     },
   })
@@ -1383,7 +1383,7 @@ t.test('allowScripts with query selector :scripts', async t => {
             name: 'test-project',
             version: '1.0.0',
             dependencies: {
-              lodash: '4',
+              abbrev: '2.0.0',
             },
           }),
         },
@@ -1429,13 +1429,13 @@ t.test('allowScripts with query selector :scripts', async t => {
       // Verify node_modules structure was created
       t.strictSame(
         new Set(readdirSync(projectRoot + '/node_modules')),
-        new Set(['.vlt', '.vlt-lock.json', 'lodash']),
+        new Set(['.vlt', '.vlt-lock.json', 'abbrev']),
         'node_modules should contain expected directories',
       )
       t.equal(
         result.buildQueue?.length,
         0,
-        'lodash has no scripts so nothing was run',
+        'abbrev has no scripts so nothing was run',
       )
     })
   }
@@ -1454,7 +1454,7 @@ t.test('allowScripts fails closed w/o security data', async t => {
           name: 'test-project',
           version: '1.0.0',
           dependencies: {
-            lodash: '4',
+            abbrev: '2.0.0',
           },
         }),
       },
@@ -1527,8 +1527,8 @@ t.test('allowScripts fails closed w/o security data', async t => {
 
   t.test('keeps scanned registry pkgs', async t => {
     t.strictSame(
-      await run(t, 'lodash'),
-      ['lodash', 'test-project'],
+      await run(t, 'abbrev'),
+      ['abbrev', 'test-project'],
       'should keep scanned pkg',
     )
   })
@@ -1547,7 +1547,7 @@ t.test(
           name: 'test-project',
           version: '1.0.0',
           dependencies: {
-            lodash: '4',
+            abbrev: '2.0.0',
           },
         }),
       },
@@ -1588,15 +1588,11 @@ t.test(
     })
 
     // Find a non-importer node and mark it as needing a build
-    const lodashId = joinDepIDTuple([
-      'registry',
-      '',
-      'lodash@4.17.21',
-    ])
-    const lodashNode = act.nodes.get(lodashId)
-    t.ok(lodashNode, 'lodash node exists in actual graph')
-    if (!lodashNode) throw new Error('missing lodash node')
-    lodashNode.buildState = 'needed'
+    const abbrevId = joinDepIDTuple(['registry', '', 'abbrev@2.0.0'])
+    const abbrevNode = act.nodes.get(abbrevId)
+    t.ok(abbrevNode, 'abbrev node exists in actual graph')
+    if (!abbrevNode) throw new Error('missing abbrev node')
+    abbrevNode.buildState = 'needed'
 
     // Second reify: same ideal graph, no diff changes,
     // but actual has a node with buildState === 'needed'
@@ -1620,7 +1616,7 @@ t.test(
     )
     t.ok(result.buildQueue, 'buildQueue should be present')
     t.ok(
-      result.buildQueue?.includes(lodashId),
+      result.buildQueue?.includes(abbrevId),
       'buildQueue should include the node that needs building',
     )
   },
@@ -1807,7 +1803,7 @@ t.test('reify recreates deleted workspace node_modules', async t => {
       version: '1.0.0',
       dependencies: {
         'my-ws': 'workspace:*',
-        lodash: '4',
+        abbrev: '2.0.0',
       },
     }),
     packages: {
@@ -1816,7 +1812,7 @@ t.test('reify recreates deleted workspace node_modules', async t => {
           name: 'my-ws',
           version: '1.0.0',
           dependencies: {
-            lodash: '4',
+            abbrev: '2.0.0',
           },
         }),
       },
@@ -1859,8 +1855,8 @@ t.test('reify recreates deleted workspace node_modules', async t => {
     'workspace node_modules should exist after first install',
   )
   t.ok(
-    lstatSync(resolve(wsNm, 'lodash')).isSymbolicLink(),
-    'lodash symlink should exist in workspace node_modules',
+    lstatSync(resolve(wsNm, 'abbrev')).isSymbolicLink(),
+    'abbrev symlink should exist in workspace node_modules',
   )
 
   // Delete workspace node_modules to simulate user action
@@ -1899,8 +1895,8 @@ t.test('reify recreates deleted workspace node_modules', async t => {
     'workspace node_modules should be recreated after second install',
   )
   t.ok(
-    lstatSync(resolve(wsNm, 'lodash')).isSymbolicLink(),
-    'lodash symlink should be recreated in workspace node_modules',
+    lstatSync(resolve(wsNm, 'abbrev')).isSymbolicLink(),
+    'abbrev symlink should be recreated in workspace node_modules',
   )
 })
 

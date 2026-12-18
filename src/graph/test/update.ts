@@ -3,7 +3,7 @@ import type { Test } from 'tap'
 import { PackageJson } from '@vltpkg/package-json'
 import type { Spec } from '@vltpkg/spec'
 import { unload } from '@vltpkg/vlt-json'
-import { Monorepo } from '@vltpkg/workspaces'
+import { Monorepo, workspaceCache } from '@vltpkg/workspaces'
 import {
   mkdirSync,
   readFileSync,
@@ -29,6 +29,87 @@ const createMockPackageInfo = (
 
 const mockPackageInfo = createMockPackageInfo()
 
+// update.ts is loaded once: the modules tests mock call the current
+// test's mock (see `mockUpdate`), else the real module
+type Mocks = Record<string, Record<string, any>>
+let mocks: Mocks = {}
+const real: Mocks = {
+  '../src/actual/load.ts': await import('../src/actual/load.ts'),
+  '../src/ideal/build-ideal-from-starting-graph.ts':
+    await import('../src/ideal/build-ideal-from-starting-graph.ts'),
+  '../src/modifiers.ts': await import('../src/modifiers.ts'),
+  '../src/reify/index.ts': await import('../src/reify/index.ts'),
+  '@vltpkg/init': await import('@vltpkg/init'),
+  '@vltpkg/workspaces': await import('@vltpkg/workspaces'),
+}
+const use = (mod: string, name: string) =>
+  mocks[mod]?.[name] ?? real[mod]![name]
+const hook = (mod: string, name: string) => ({
+  ...real[mod],
+  [name]: (...a: unknown[]) => use(mod, name)(...a),
+})
+// a static `maybeLoad` of the current mock
+const hookMaybeLoad = (mod: string, name: string) => ({
+  ...real[mod],
+  [name]: {
+    maybeLoad: (...a: unknown[]) => use(mod, name).maybeLoad(...a),
+  },
+})
+// the other modules update.ts imports, shared with this file
+const shared = {
+  '../src/filter-nodes-by-query.ts':
+    await import('../src/filter-nodes-by-query.ts'),
+  '../src/graph.ts': await import('../src/graph.ts'),
+  '../src/lockfile/load.ts': await import('../src/lockfile/load.ts'),
+  '../src/path-security-error.ts':
+    await import('../src/path-security-error.ts'),
+  '../src/skills/dirs.ts': await import('../src/skills/dirs.ts'),
+  '@vltpkg/dep-id': await import('@vltpkg/dep-id'),
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/output': await import('@vltpkg/output'),
+  '@vltpkg/rollback-remove': await import('@vltpkg/rollback-remove'),
+  '@vltpkg/types': await import('@vltpkg/types'),
+  '@vltpkg/vlt-json': await import('@vltpkg/vlt-json'),
+  '@vltpkg/workspaces': real['@vltpkg/workspaces'],
+}
+const { update: hookedUpdate } = await t.mockImport<
+  typeof import('../src/update.ts')
+>('../src/update.ts', {
+  ...shared,
+  '../src/actual/load.ts': hook('../src/actual/load.ts', 'load'),
+  '../src/ideal/build-ideal-from-starting-graph.ts': hook(
+    '../src/ideal/build-ideal-from-starting-graph.ts',
+    'buildIdealFromStartingGraph',
+  ),
+  '../src/modifiers.ts': hookMaybeLoad(
+    '../src/modifiers.ts',
+    'GraphModifier',
+  ),
+  '../src/reify/index.ts': hook('../src/reify/index.ts', 'reify'),
+  '@vltpkg/init': hook('@vltpkg/init', 'init'),
+  '@vltpkg/workspaces': hookMaybeLoad(
+    '@vltpkg/workspaces',
+    'Monorepo',
+  ),
+})
+
+// update.ts with `m` as this test's mocks, by module; the previous ones
+// are back when the test ends
+const mockUpdate = (t: Test, m: Mocks = {}) => {
+  const prev = mocks
+  mocks = m
+  t.teardown(() => {
+    mocks = prev
+  })
+  return hookedUpdate
+}
+
+// what a fresh import of update.ts would start without
+t.beforeEach(() => {
+  unload('project')
+  workspaceCache.clear()
+})
+
 t.test('update', async t => {
   const options = {
     projectRoot: t.testdirName,
@@ -41,9 +122,7 @@ t.test('update', async t => {
   } as unknown as UpdateOptions
   let log = ''
 
-  const { update } = await t.mockImport<
-    typeof import('../src/update.ts')
-  >('../src/update.ts', {
+  const update = mockUpdate(t, {
     '../src/ideal/build-ideal-from-starting-graph.ts': {
       buildIdealFromStartingGraph: async () => {
         log += 'build-ideal-from-starting-graph\n'
@@ -61,7 +140,6 @@ t.test('update', async t => {
       },
     },
     '../src/modifiers.ts': {
-      assertModifiers: () => {},
       GraphModifier: {
         maybeLoad() {
           log += 'GraphModifier.maybeLoad\n'
@@ -101,9 +179,7 @@ t.test(
     } as unknown as UpdateOptions
 
     let initCalled = false
-    const { update } = await t.mockImport<
-      typeof import('../src/update.ts')
-    >('../src/update.ts', {
+    const update = mockUpdate(t, {
       '@vltpkg/init': {
         init: async () => {
           initCalled = true
@@ -146,9 +222,7 @@ t.test('unknown error reading package.json', async t => {
     },
     packageInfo: mockPackageInfo,
   } as unknown as UpdateOptions
-  const { update } = await t.mockImport<
-    typeof import('../src/update.ts')
-  >('../src/update.ts', {})
+  const update = mockUpdate(t)
 
   await t.rejects(
     update(options),
@@ -177,9 +251,7 @@ t.test(
       frozenLockfile: true,
     } as unknown as UpdateOptions
 
-    const { update } = await t.mockImport<
-      typeof import('../src/update.ts')
-    >('../src/update.ts', {
+    const update = mockUpdate(t, {
       '../src/reify/index.ts': {
         reify: async () => ({ buildQueue: [], diff: {} }),
       },
@@ -228,9 +300,7 @@ t.test(
       packageInfo: mockPackageInfo,
     } as unknown as UpdateOptions
 
-    const { update } = await t.mockImport<
-      typeof import('../src/update.ts')
-    >('../src/update.ts', {
+    const update = mockUpdate(t, {
       // Avoid making any file system changes
       '../src/reify/index.ts': {
         reify: async () => ({ buildQueue: [], diff: {} }),
@@ -308,9 +378,7 @@ t.test(
     }
 
     latest = '1.1.0'
-    const { update } = await t.mockImport<
-      typeof import('../src/update.ts')
-    >('../src/update.ts', {
+    const update = mockUpdate(t, {
       '../src/reify/index.ts': {
         reify: async () => ({ buildQueue: [], diff: {} }),
       },
@@ -447,9 +515,11 @@ t.test('allowSkills', async t => {
       projectRoot: dir,
     }
     const log: string[] = []
+    // its own load: a shared one loads the skills module only once
     const { update } = await t.mockImport<
       typeof import('../src/update.ts')
     >('../src/update.ts', {
+      ...shared,
       '../src/ideal/build-ideal-from-starting-graph.ts': {
         buildIdealFromStartingGraph: async () => {
           log.push('build')
@@ -610,9 +680,7 @@ t.test('update target re-resolves only matching deps', async t => {
 
   for (const n of ['a', 'b', '@s/c']) avail[n]!.push('1.1.0')
   avail.e = ['1.0.0', '1.1.0', '2.0.0', '2.1.0']
-  const { update } = await t.mockImport<
-    typeof import('../src/update.ts')
-  >('../src/update.ts', {
+  const update = mockUpdate(t, {
     '../src/reify/index.ts': {
       reify: async () => ({ buildQueue: [], diff: {} }),
     },
@@ -752,9 +820,7 @@ t.test('update target moves one git pin', async t => {
   // both branches moved
   head.g = 'c'.repeat(40)
   head.h = 'd'.repeat(40)
-  const { update } = await t.mockImport<
-    typeof import('../src/update.ts')
-  >('../src/update.ts', {
+  const update = mockUpdate(t, {
     '../src/reify/index.ts': {
       reify: async () => ({ buildQueue: [], diff: {} }),
     },

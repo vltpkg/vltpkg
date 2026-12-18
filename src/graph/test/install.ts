@@ -24,6 +24,7 @@ import type {
 } from '../src/dependencies.ts'
 import type { Graph } from '../src/graph.ts'
 import type { InstallOptions } from '../src/install.ts'
+import { LOCKFILE_VERSION } from '../src/lockfile/types.ts'
 import type { PackageInfoClient } from '@vltpkg/package-info'
 import { PathScurry } from 'path-scurry'
 import { basename, dirname, resolve } from 'node:path'
@@ -45,6 +46,114 @@ const createMockPackageInfo = (
   }) as unknown as PackageInfoClient
 
 const mockPackageInfo = createMockPackageInfo()
+
+// install.ts is loaded once: the modules tests mock call the current
+// test's mock (see `mockInstall`), else the real module
+type Mocks = Record<string, Record<string, any>>
+let mocks: Mocks = {}
+const real: Mocks = {
+  '../src/actual/load.ts': await import('../src/actual/load.ts'),
+  '../src/ideal/build.ts': await import('../src/ideal/build.ts'),
+  '../src/ideal/get-importer-specs.ts':
+    await import('../src/ideal/get-importer-specs.ts'),
+  '../src/index.ts': await import('../src/index.ts'),
+  '../src/lockfile/load.ts': await import('../src/lockfile/load.ts'),
+  '../src/reify/index.ts': await import('../src/reify/index.ts'),
+  '../src/reify/update-importers-package-json.ts':
+    await import('../src/reify/update-importers-package-json.ts'),
+  '@vltpkg/init': await import('@vltpkg/init'),
+  '@vltpkg/rollback-remove': await import('@vltpkg/rollback-remove'),
+  '@vltpkg/workspaces': await import('@vltpkg/workspaces'),
+  'node:fs': await import('node:fs'),
+  'signal-exit': await import('signal-exit'),
+}
+const use = (mod: string, name: string) =>
+  mocks[mod]?.[name] ?? real[mod]![name]
+const hook = (mod: string, ...names: string[]) => ({
+  ...real[mod],
+  ...Object.fromEntries(
+    names.map(n => [n, (...a: unknown[]) => use(mod, n)(...a)]),
+  ),
+})
+// the other modules install.ts imports, shared with this file
+const shared = {
+  '../src/dependencies.ts': await import('../src/dependencies.ts'),
+  '../src/filter-nodes-by-query.ts':
+    await import('../src/filter-nodes-by-query.ts'),
+  '../src/install-state.ts': await import('../src/install-state.ts'),
+  '../src/lockfile/format-options-change.ts':
+    await import('../src/lockfile/format-options-change.ts'),
+  '../src/modifiers.ts': await import('../src/modifiers.ts'),
+  '../src/skills/dirs.ts': await import('../src/skills/dirs.ts'),
+  '@vltpkg/dep-id': await import('@vltpkg/dep-id'),
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  // the instance the steps are listened to on
+  '@vltpkg/output': output,
+  '@vltpkg/types': await import('@vltpkg/types'),
+  '@vltpkg/vlt-json': await import('@vltpkg/vlt-json'),
+  '@vltpkg/workspaces': real['@vltpkg/workspaces'],
+}
+const { install: hookedInstall } = await t.mockImport<
+  typeof import('../src/install.ts')
+>('../src/install.ts', {
+  ...shared,
+  '../src/actual/load.ts': hook('../src/actual/load.ts', 'load'),
+  '../src/ideal/build.ts': hook('../src/ideal/build.ts', 'build'),
+  '../src/ideal/get-importer-specs.ts': hook(
+    '../src/ideal/get-importer-specs.ts',
+    'getImporterSpecs',
+  ),
+  '../src/index.ts': {
+    ...real['../src/index.ts'],
+    lockfile: {
+      save: (...a: unknown[]) =>
+        use('../src/index.ts', 'lockfile').save(...a),
+    },
+  },
+  '../src/lockfile/load.ts': hook(
+    '../src/lockfile/load.ts',
+    'load',
+    'loadData',
+  ),
+  '../src/reify/index.ts': hook('../src/reify/index.ts', 'reify'),
+  '../src/reify/update-importers-package-json.ts': hook(
+    '../src/reify/update-importers-package-json.ts',
+    'updatePackageJson',
+  ),
+  '@vltpkg/init': hook('@vltpkg/init', 'init'),
+  '@vltpkg/rollback-remove': {
+    ...real['@vltpkg/rollback-remove'],
+    RollbackRemove: function () {
+      return new (use('@vltpkg/rollback-remove', 'RollbackRemove'))()
+    },
+  },
+  '@vltpkg/workspaces': {
+    ...real['@vltpkg/workspaces'],
+    Monorepo: {
+      maybeLoad: (...a: unknown[]) =>
+        use('@vltpkg/workspaces', 'Monorepo').maybeLoad(...a),
+    },
+  },
+  'node:fs': hook('node:fs', 'existsSync', 'rmSync'),
+  'signal-exit': hook('signal-exit', 'onExit'),
+})
+
+// install.ts with `m` as this test's mocks, by module; the previous
+// ones are back when the test ends
+const mockInstall = (t: Test, m: Mocks = {}) => {
+  const prev = mocks
+  mocks = m
+  t.teardown(() => {
+    mocks = prev
+  })
+  return hookedInstall
+}
+
+// what a fresh import of install.ts would start without
+t.beforeEach(() => {
+  unload('project')
+  workspaceCache.clear()
+})
 
 t.test('install', async t => {
   const abbrevManifest = {
@@ -147,9 +256,7 @@ t.test('install with no package.json file in cwd', async t => {
   const { init } = await import('@vltpkg/init')
   let initOptions: unknown
   let got: unknown
-  const { install } = await t.mockImport<
-    typeof import('../src/install.ts')
-  >('../src/install.ts', {
+  const install = mockInstall(t, {
     '@vltpkg/init': {
       init: async (opts: Parameters<typeof init>[0]) => {
         initOptions = opts
@@ -209,9 +316,7 @@ t.test('unknown error reading package.json', async t => {
     packageInfo: mockPackageInfo,
     allowScripts: ':not(*)',
   } as unknown as InstallOptions
-  const { install } = await t.mockImport<
-    typeof import('../src/install.ts')
-  >('../src/install.ts', {
+  const install = mockInstall(t, {
     '@vltpkg/init': {
       init: async () => {
         throw new Error('should not call init')
@@ -270,18 +375,13 @@ const ciSetup = async (
       },
     },
   })
-  const mockInstall = async (mocks: Record<string, unknown> = {}) =>
-    (
-      await t.mockImport<typeof import('../src/install.ts')>(
-        '../src/install.ts',
-        {
-          ...mocks,
-          '@vltpkg/rollback-remove': {
-            RollbackRemove: SpawnMockRemove,
-          },
-        },
-      )
-    ).install
+  const withMocks = (extra: Mocks = {}) =>
+    mockInstall(t, {
+      ...extra,
+      '@vltpkg/rollback-remove': {
+        RollbackRemove: SpawnMockRemove,
+      },
+    })
   // with the monorepo the cli passes, so reify sees the workspaces
   const opts = (extra?: Record<string, unknown>) => {
     const scurry = new PathScurry(projectRoot)
@@ -313,8 +413,8 @@ const ciSetup = async (
     readdirSync(projectRoot).filter(f => f.startsWith('.VLT.DELETE.'))
   return {
     projectRoot,
-    install: await mockInstall(),
-    mockInstall,
+    install: withMocks(),
+    mockInstall: withMocks,
     spawned,
     hiddenAtSpawn,
     opts,
@@ -524,7 +624,7 @@ t.test('a failed ci restores node_modules', async t => {
 
   t.test('before reify', async t => {
     const s = await setup(t)
-    const install = await s.mockInstall({
+    const install = s.mockInstall({
       '../src/ideal/build.ts': {
         build: async () => {
           throw error('idealBuild failed')
@@ -602,7 +702,7 @@ t.test(
     }
     const real = await import('../src/reify/index.ts')
     let interrupted = false
-    const install = await s.mockInstall({
+    const install = s.mockInstall({
       'signal-exit': signalExit,
       '../src/reify/index.ts': {
         ...real,
@@ -626,7 +726,7 @@ t.test(
     t.equal(s.spawned.length, 1, 'nothing is handed twice')
 
     t.test('only when node_modules was parked', async t => {
-      const install = await s.mockInstall({
+      const install = s.mockInstall({
         'signal-exit': signalExit,
       })
       rmSync(resolve(s.projectRoot, 'node_modules'), {
@@ -661,9 +761,7 @@ t.test(
       allowScripts: ':not(*)',
     } as unknown as InstallOptions
 
-    const { install } = await t.mockImport<
-      typeof import('../src/install.ts')
-    >('../src/install.ts', {
+    const install = mockInstall(t, {
       '../src/reify/index.ts': {
         reify: async () => ({ buildQueue: {}, diff: {} }),
       },
@@ -716,9 +814,7 @@ t.test(
       new Map([['new-package', { spec: {}, type: 'prod' }]]),
     )
 
-    const { install } = await t.mockImport<
-      typeof import('../src/install.ts')
-    >('../src/install.ts', {
+    const install = mockInstall(t, {
       '../src/reify/index.ts': {
         reify: async () => ({ buildQueue: {}, diff: {} }),
       },
@@ -800,9 +896,7 @@ t.test(
     const removeMap = new Map()
     removeMap.set('', new Set(['old-package']))
 
-    const { install } = await t.mockImport<
-      typeof import('../src/install.ts')
-    >('../src/install.ts', {
+    const install = mockInstall(t, {
       '../src/reify/index.ts': {
         reify: async () => ({ buildQueue: {}, diff: {} }),
       },
@@ -880,9 +974,7 @@ t.test(
     } as unknown as InstallOptions
 
     const linkedId = joinDepIDTuple(['file', 'linked'])
-    const { install } = await t.mockImport<
-      typeof import('../src/install.ts')
-    >('../src/install.ts', {
+    const install = mockInstall(t, {
       '../src/reify/index.ts': {
         reify: async () => ({ buildQueue: {}, diff: {} }),
       },
@@ -963,9 +1055,7 @@ t.test(
       allowScripts: ':not(*)',
     } as unknown as InstallOptions
 
-    const { install } = await t.mockImport<
-      typeof import('../src/install.ts')
-    >('../src/install.ts', {
+    const install = mockInstall(t, {
       '../src/reify/index.ts': {
         reify: async () => ({ buildQueue: {}, diff: {} }),
       },
@@ -1026,9 +1116,7 @@ t.test(
     const removeMap = new Map()
     removeMap.set('another-missing-id', new Set(['old-dep']))
 
-    const { install } = await t.mockImport<
-      typeof import('../src/install.ts')
-    >('../src/install.ts', {
+    const install = mockInstall(t, {
       '../src/reify/index.ts': {
         reify: async () => ({ buildQueue: {}, diff: {} }),
       },
@@ -1114,9 +1202,7 @@ t.test('install with lockfileOnly option', async t => {
   const removedPaths: string[] = []
   let updatePackageJsonOptions: { remove?: unknown } | undefined
 
-  const { install } = await t.mockImport<
-    typeof import('../src/install.ts')
-  >('../src/install.ts', {
+  const install = mockInstall(t, {
     '../src/ideal/build.ts': {
       build: async (opts: any) => {
         // a failed peer store move is the one thing that can still park
@@ -1204,9 +1290,7 @@ t.test('lockfileOnly rolls back when the save fails', async t => {
   })
   let confirmed = false
   let rolledBack = false
-  const { install } = await t.mockImport<
-    typeof import('../src/install.ts')
-  >('../src/install.ts', {
+  const install = mockInstall(t, {
     '../src/ideal/build.ts': {
       build: async () => ({
         nodes: new Map(),
@@ -1267,9 +1351,7 @@ t.test('lockfileOnly incompatible with cleanInstall', async t => {
     cleanInstall: true, // This should cause an error
   } as unknown as InstallOptions
 
-  const { install } = await t.mockImport<
-    typeof import('../src/install.ts')
-  >('../src/install.ts', {})
+  const install = mockInstall(t)
 
   await t.rejects(
     install(options, new Map() as AddImportersDependenciesMap),
@@ -1303,9 +1385,7 @@ t.test(
       allowScripts: ':not(*)',
     } as unknown as InstallOptions
 
-    const { install } = await t.mockImport<
-      typeof import('../src/install.ts')
-    >('../src/install.ts', {
+    const install = mockInstall(t, {
       '../src/ideal/build.ts': {
         build: async () => {
           throw error('test error without hidden lockfile', {})
@@ -1334,10 +1414,6 @@ t.test(
 t.test(
   'install with frozenLockfile and lockfile version mismatch',
   async t => {
-    const { LOCKFILE_VERSION } = await t.mockImport<
-      typeof import('../src/lockfile/types.ts')
-    >('../src/lockfile/types.ts')
-
     const dir = t.testdir({
       'package.json': JSON.stringify({
         name: 'test',
@@ -1363,9 +1439,7 @@ t.test(
       allowScripts: ':not(*)',
     } as unknown as InstallOptions
 
-    const { install } = await t.mockImport<
-      typeof import('../src/install.ts')
-    >('../src/install.ts', {
+    const install = mockInstall(t, {
       '../src/reify/index.ts': {
         reify: async () => ({ diff: { hasChanges: () => false } }),
       },
@@ -1407,9 +1481,11 @@ t.test(
     const RollbackRemoveMock = class extends RollbackRemove {
       confirm() {}
     }
+    // its own load: the count includes the ideal build's lockfile load
     const { install } = await t.mockImport<
       typeof import('../src/install.ts')
     >('../src/install.ts', {
+      ...shared,
       '@vltpkg/rollback-remove': {
         RollbackRemove: RollbackRemoveMock,
       },
@@ -1423,9 +1499,7 @@ t.test(
       },
     })
     // the ideal build loads the lockfile itself
-    const { install: installReloading } = await t.mockImport<
-      typeof import('../src/install.ts')
-    >('../src/install.ts', {
+    const installReloading = mockInstall(t, {
       '@vltpkg/rollback-remove': {
         RollbackRemove: RollbackRemoveMock,
       },
@@ -1692,9 +1766,7 @@ t.test('a dev flag lost to a removed prod edge heals', async t => {
     }) as unknown as InstallOptions
   // a removed edge hands its link to a detached rm process, which holds
   // the fixture cwd on windows (EBUSY); let tap sweep it instead
-  const { install } = await t.mockImport<
-    typeof import('../src/install.ts')
-  >('../src/install.ts', {
+  const install = mockInstall(t, {
     '@vltpkg/rollback-remove': {
       RollbackRemove: class extends RollbackRemove {
         confirm() {}
@@ -1996,9 +2068,7 @@ const catalogSetup = async (t: Test) => {
   // reify hands each removed store dir to a detached process, which
   // races the fixture teardown on windows (EBUSY); keep the moved-aside
   // dir instead and let tap sweep it with the rest of the testdir
-  const { install } = await t.mockImport<
-    typeof import('../src/install.ts')
-  >('../src/install.ts', {
+  const install = mockInstall(t, {
     '@vltpkg/rollback-remove': {
       RollbackRemove: class extends RollbackRemove {
         confirm() {}
@@ -2189,9 +2259,7 @@ const upToDateSetup = async (t: Test) => {
   const actualLoad = await import('../src/actual/load.ts')
   const idealBuild = await import('../src/ideal/build.ts')
   const reify = await import('../src/reify/index.ts')
-  const { install } = await t.mockImport<
-    typeof import('../src/install.ts')
-  >('../src/install.ts', {
+  const install = mockInstall(t, {
     '../src/actual/load.ts': {
       ...actualLoad,
       load: (o: Parameters<typeof actualLoad.load>[0]) => {
@@ -2212,8 +2280,6 @@ const upToDateSetup = async (t: Test) => {
         return reify.reify(o)
       },
     },
-    // the instance the steps are listened to on
-    '@vltpkg/output': output,
     // removed store dirs go to a detached process, which holds the
     // fixture cwd on windows (EBUSY); let tap sweep them instead
     '@vltpkg/rollback-remove': {
@@ -2982,22 +3048,14 @@ t.test(
         modifiedDependencies: false,
       }) as AddImportersDependenciesMap
     // removed links go to a detached rm process, which holds the fixture
-    // cwd on windows (EBUSY); let tap sweep it instead. each import also
-    // gets a fresh vlt.json cache
-    const mockInstall = async () =>
-      (
-        await t.mockImport<typeof import('../src/install.ts')>(
-          '../src/install.ts',
-          {
-            '@vltpkg/rollback-remove': {
-              RollbackRemove: class extends RollbackRemove {
-                confirm() {}
-              },
-            },
-          },
-        )
-      ).install
-    let install = await mockInstall()
+    // cwd on windows (EBUSY); let tap sweep it instead
+    const install = mockInstall(t, {
+      '@vltpkg/rollback-remove': {
+        RollbackRemove: class extends RollbackRemove {
+          confirm() {}
+        },
+      },
+    })
     const exists = (f: string) => existsSync(resolve(projectRoot, f))
     const store = (id: string) =>
       exists(
@@ -3015,7 +3073,8 @@ t.test(
         modifiers: { ':root > #abbrev': '-', ':root > #isexe': '-' },
       }),
     )
-    install = await mockInstall()
+    // a fresh vlt.json cache
+    unload('project')
     await install(opts(), noAdd())
     t.notOk(exists('node_modules/abbrev'), 'abbrev link removed')
     t.notOk(exists('node_modules/isexe'), 'isexe link removed')
@@ -3061,9 +3120,7 @@ t.test(
         modifiedDependencies: false,
       }) as AddImportersDependenciesMap
     // see 'adding a "-" modifier removes an installed dependency'
-    const { install } = await t.mockImport<
-      typeof import('../src/install.ts')
-    >('../src/install.ts', {
+    const install = mockInstall(t, {
       '@vltpkg/rollback-remove': {
         RollbackRemove: class extends RollbackRemove {
           confirm() {}
@@ -3672,9 +3729,11 @@ t.test('allowSkills', async t => {
       projectRoot: dir,
     }
     let built = 0
+    // its own load: a shared one loads the skills module only once
     const { install } = await t.mockImport<
       typeof import('../src/install.ts')
     >('../src/install.ts', {
+      ...shared,
       '../src/ideal/build.ts': {
         build: async () => {
           built++

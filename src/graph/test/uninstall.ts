@@ -1,6 +1,6 @@
 import { joinDepIDTuple } from '@vltpkg/dep-id'
 import { unload } from '@vltpkg/vlt-json'
-import { Monorepo } from '@vltpkg/workspaces'
+import { Monorepo, workspaceCache } from '@vltpkg/workspaces'
 import type { LoadQuery } from '@vltpkg/workspaces'
 import {
   existsSync,
@@ -46,6 +46,81 @@ class PackageJsonMock {
   }
 }
 
+// uninstall.ts is loaded once: the modules tests mock call the current
+// test's mock (see `mockUninstall`), else the real module
+type Mocks = Record<string, Record<string, any>>
+let mocks: Mocks = {}
+const real: Mocks = {
+  '../src/actual/load.ts': await import('../src/actual/load.ts'),
+  '../src/ideal/build.ts': await import('../src/ideal/build.ts'),
+  '../src/index.ts': await import('../src/index.ts'),
+  '../src/reify/index.ts': await import('../src/reify/index.ts'),
+  '@vltpkg/rollback-remove': await import('@vltpkg/rollback-remove'),
+  '@vltpkg/workspaces': await import('@vltpkg/workspaces'),
+}
+const use = (mod: string, name: string) =>
+  mocks[mod]?.[name] ?? real[mod]![name]
+const hook = (mod: string, name: string) => ({
+  ...real[mod],
+  [name]: (...a: unknown[]) => use(mod, name)(...a),
+})
+// the other modules uninstall.ts imports, shared with this file
+const shared = {
+  '../src/filter-nodes-by-query.ts':
+    await import('../src/filter-nodes-by-query.ts'),
+  '../src/modifiers.ts': await import('../src/modifiers.ts'),
+  '../src/reify/update-importers-package-json.ts':
+    await import('../src/reify/update-importers-package-json.ts'),
+  '../src/skills/dirs.ts': await import('../src/skills/dirs.ts'),
+  '@vltpkg/vlt-json': await import('@vltpkg/vlt-json'),
+  '@vltpkg/workspaces': real['@vltpkg/workspaces'],
+}
+const { uninstall: hookedUninstall } = await t.mockImport<
+  typeof import('../src/uninstall.ts')
+>('../src/uninstall.ts', {
+  ...shared,
+  '../src/actual/load.ts': hook('../src/actual/load.ts', 'load'),
+  '../src/ideal/build.ts': hook('../src/ideal/build.ts', 'build'),
+  '../src/index.ts': {
+    ...real['../src/index.ts'],
+    lockfile: {
+      save: (...a: unknown[]) =>
+        use('../src/index.ts', 'lockfile').save(...a),
+    },
+  },
+  '../src/reify/index.ts': hook('../src/reify/index.ts', 'reify'),
+  '@vltpkg/rollback-remove': {
+    ...real['@vltpkg/rollback-remove'],
+    RollbackRemove: function () {
+      return new (use('@vltpkg/rollback-remove', 'RollbackRemove'))()
+    },
+  },
+  '@vltpkg/workspaces': {
+    ...real['@vltpkg/workspaces'],
+    Monorepo: {
+      maybeLoad: (...a: unknown[]) =>
+        use('@vltpkg/workspaces', 'Monorepo').maybeLoad(...a),
+    },
+  },
+})
+
+// uninstall.ts with `m` as this test's mocks, by module; the previous
+// ones are back when the test ends
+const mockUninstall = (t: Test, m: Mocks = {}) => {
+  const prev = mocks
+  mocks = m
+  t.teardown(() => {
+    mocks = prev
+  })
+  return hookedUninstall
+}
+
+// what a fresh import of uninstall.ts would start without
+t.beforeEach(() => {
+  unload('project')
+  workspaceCache.clear()
+})
+
 t.test('uninstall', async t => {
   const keepNodes = new Set([
     joinDepIDTuple(['registry', '', 'x@1.0.0']),
@@ -62,9 +137,7 @@ t.test('uninstall', async t => {
   const rootDepID = joinDepIDTuple(['file', '.'])
   const actualGraph = { __actual: true }
 
-  const { uninstall } = await t.mockImport<
-    typeof import('../src/uninstall.ts')
-  >('../src/uninstall.ts', {
+  const uninstall = mockUninstall(t, {
     '../src/ideal/build.ts': {
       build: async ({
         remove,
@@ -86,18 +159,8 @@ t.test('uninstall', async t => {
         log += 'reify\n'
       },
     },
-    '@vltpkg/package-json': {
-      PackageJson: PackageJsonMock,
-    },
     '@vltpkg/workspaces': {
       Monorepo: { maybeLoad: () => undefined },
-    },
-    'path-scurry': {
-      PathScurry: {},
-      PathScurryDarwin: {},
-      PathScurryLinux: {},
-      PathScurryPosix: {},
-      PathScurryWin32: {},
     },
   })
 
@@ -126,9 +189,7 @@ t.test('uninstall with a bin shared by two dependencies', async t => {
     'cli.js': `#!/usr/bin/env node\nconsole.log('${name}')\n`,
   })
   const { install } = await import('../src/install.ts')
-  const { uninstall } = await t.mockImport<
-    typeof import('../src/uninstall.ts')
-  >('../src/uninstall.ts', {
+  const uninstall = mockUninstall(t, {
     '@vltpkg/rollback-remove': {
       RollbackRemove: class {
         async rm(path: string) {
@@ -252,9 +313,7 @@ t.test('uninstall with lockfileOnly option', async t => {
   let rolledBack = false
   const removedPaths: string[] = []
 
-  const { uninstall } = await t.mockImport<
-    typeof import('../src/uninstall.ts')
-  >('../src/uninstall.ts', {
+  const uninstall = mockUninstall(t, {
     '../src/ideal/build.ts': {
       build: async (opts: any) => {
         await opts.remover.rm('parked')
@@ -338,9 +397,11 @@ t.test('uninstall links skills after reify', async t => {
       projectRoot: dir,
     }
     const log: string[] = []
+    // its own load: a shared one loads the skills module only once
     const { uninstall } = await t.mockImport<
       typeof import('../src/uninstall.ts')
     >('../src/uninstall.ts', {
+      ...shared,
       '../src/ideal/build.ts': {
         build: async () => {
           log.push('build')
@@ -498,9 +559,7 @@ const wsLockfile = async (
   const { install } = await import('../src/install.ts')
   // the real remover deletes in a detached child that inherits the
   // cwd (dir), so Windows can't remove the testdir in teardown (EBUSY)
-  const { uninstall } = await t.mockImport<
-    typeof import('../src/uninstall.ts')
-  >('../src/uninstall.ts', {
+  const uninstall = mockUninstall(t, {
     '@vltpkg/rollback-remove': {
       RollbackRemove: class {
         async rm(path: string) {
@@ -608,9 +667,7 @@ t.test('uninstall keeps graph modifiers', async t => {
     readdirSync(resolve(dir, 'node_modules/.vlt')).join('\n')
   const { install } = await import('../src/install.ts')
   // see wsLockfile: the real remover holds the cwd on windows
-  const { uninstall } = await t.mockImport<
-    typeof import('../src/uninstall.ts')
-  >('../src/uninstall.ts', {
+  const uninstall = mockUninstall(t, {
     '@vltpkg/rollback-remove': {
       RollbackRemove: class {
         async rm(path: string) {
@@ -700,9 +757,7 @@ const implicitWsUninstall = async (
       ...extra,
     }) as unknown as UninstallOptions
   const { install } = await import('../src/install.ts')
-  const { uninstall } = await t.mockImport<
-    typeof import('../src/uninstall.ts')
-  >('../src/uninstall.ts', {
+  const uninstall = mockUninstall(t, {
     '@vltpkg/rollback-remove': {
       RollbackRemove: class {
         async rm(path: string) {
