@@ -277,3 +277,35 @@ t.strictSame(
   ],
   'already-extracted node should not be in extracted list',
 )
+
+t.test('fresh only without a store dir', async t => {
+  const fresh: unknown[] = []
+  const { addNodes } = await t.mockImport<
+    typeof import('../../src/reify/add-nodes.ts')
+  >('../../src/reify/add-nodes.ts', {
+    '../../src/reify/extract-node.ts': {
+      extractNode: async (...args: unknown[]) => {
+        fresh.push(args.at(-1))
+      },
+    },
+  })
+  const dir = t.testdir({
+    empty: {},
+    store: { node_modules: { '.vlt': {} } },
+  })
+  for (const name of ['empty', 'store']) {
+    const diff = {
+      nodes: { add: new Set([{ inVltStore: inVltStoreTrue }]) },
+    } as unknown as Diff
+    await Promise.all(
+      addNodes(
+        diff,
+        new PathScurry(resolve(dir, name)),
+        mockRemover,
+        specOptions,
+        mockPackageInfo,
+      ).map(x => x()),
+    )
+  }
+  t.strictSame(fresh, [true, false])
+})

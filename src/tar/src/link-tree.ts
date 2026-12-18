@@ -135,7 +135,8 @@ const checkClone = (
   }
 }
 
-// false: the source is gone, i.e. the store entry is damaged
+// false: the source is gone or a file sits on its path, i.e. the
+// store entry is damaged
 const place = (
   src: string,
   dst: string,
@@ -148,6 +149,7 @@ const place = (
       return 'link'
     } catch (er) {
       const { code = '' } = er as NodeJS.ErrnoException
+      if (code === 'ENOTDIR') return false
       if (code === 'ENOENT') {
         if (!lstatSync(src, noThrow)) return false
         // target side vanished (node_modules removed mid-install)
@@ -170,7 +172,8 @@ const place = (
   try {
     body = readFileSync(src)
   } catch (er) {
-    if ((er as NodeJS.ErrnoException).code === 'ENOENT') return false
+    const { code } = er as NodeJS.ErrnoException
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false
     throw er
   }
   // `wx`: only ever a fresh file, never truncate what may be a link
@@ -235,9 +238,9 @@ const fill = (
  * after another file was linked, the whole package is copied, so a
  * private package.json means nothing is shared. Returns how, with the
  * index, or false, leaving `target` untouched, on a store miss (no
- * valid index, entry not a directory, symlinked target parent, a
- * failed clone), a name clash on a case-insensitive target, or a
- * damaged entry, which is removed.
+ * valid index, symlinked target parent, a failed clone), a name clash
+ * on a case-insensitive target, or a damaged entry (a file gone, or
+ * the entry itself gone or not a directory), which is removed.
  */
 export const linkFromStore = (
   storeEntry: string,
@@ -247,9 +250,7 @@ export const linkFromStore = (
   // no clones here: a miss, without reading anything
   if (clone && cloneNone) return false
   const index = readStoreIndex(storeEntry)
-  if (!index || !lstatSync(storeEntry, noThrow)?.isDirectory()) {
-    return false
-  }
+  if (!index) return false
   const parent = lstatSync(dirname(target), noThrow)
   if (parent?.isSymbolicLink()) return false
   if (!parent) mkdirSync(dirname(target), { recursive: true })
@@ -286,10 +287,16 @@ export const linkFromStore = (
       return false
     }
 
-    const targetExists = !!lstatSync(target, noThrow)
-    if (targetExists) renameSync(target, og)
-    renameSync(tmp, target)
-    if (targetExists) rimrafSync(og)
+    try {
+      renameSync(tmp, target)
+    } catch (er) {
+      // something in the way (EEXIST, ENOTEMPTY, ENOTDIR, or EPERM
+      // on Windows): swap it out
+      if (!lstatSync(target, noThrow)) throw er
+      renameSync(target, og)
+      renameSync(tmp, target)
+      rimrafSync(og)
+    }
     // nlink stays 1 (a clone shares blocks, not inodes; reify copies
     // a linked package right before its install scripts run): tell
     // prune-store it was used, and when

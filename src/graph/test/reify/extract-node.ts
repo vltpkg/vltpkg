@@ -179,6 +179,26 @@ t.test('missing target is not removed', async t => {
   t.equal(extracted.length, 1, 'still extracted')
 })
 
+t.test('fresh tree: target not checked', async t => {
+  const node = mockNode({
+    id: joinDepIDTuple(['registry', '', 'foo@1.2.3']),
+    location: './node_modules/foo',
+    name: 'foo',
+    manifest: { name: 'foo', version: '1.2.3' },
+  })
+  await extractNode(
+    node,
+    new PathScurry(t.testdir({ node_modules: { foo: {} } })),
+    mockRemover,
+    getOptions(configData),
+    mockPackageInfo,
+    mockDiff,
+    true,
+  )
+  t.strictSame(removed, [], 'not removed')
+  t.equal(extracted.length, 1, 'extracted')
+})
+
 t.test('dangling link at target is removed', async t => {
   const id = joinDepIDTuple(['registry', '', 'foo@1.2.3'])
   const node = mockNode({
