@@ -108,6 +108,7 @@ t.test('installEntry', async t => {
     ['a vlt env', { e: { ...env, VLT_X: '2' } }],
     ['an internal env', { e: { ...env, __VLT_INTERNAL_X: '1' } }],
     ['an npm config env', { e: { ...env, npm_config_x: '1' } }],
+    ['node options', { e: { ...env, NODE_OPTIONS: '--x' } }],
     ['cwd', { cwd: resolve(dir, 'other') }],
     ['no user config', { u: resolve(dir, 'nope.json') }],
   ] as const) {
@@ -124,6 +125,10 @@ t.test('installEntry', async t => {
     ['a trace', { e: { ...env, VLT_TRACE: 'x' } }],
     ['phases', { e: { ...env, VLT_PHASES: '1' } }],
     ['a store linker', { e: { ...env, VLT_STORE_LINKER: 'x' } }],
+    [
+      'an empty store linker',
+      { e: { ...env, VLT_STORE_LINKER: '' } },
+    ],
     ['unreadable user config', { u: dir }],
   ] as const) {
     t.equal(await entry(o), undefined, name)

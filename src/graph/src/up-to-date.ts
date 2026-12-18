@@ -175,7 +175,7 @@ const takeEntry = () => {
     installView(process.argv.slice(2)) === undefined ||
     env.VLT_TRACE ||
     env.VLT_PHASES ||
-    env.VLT_STORE_LINKER
+    env.VLT_STORE_LINKER !== undefined
   ) {
     return
   }
@@ -189,7 +189,9 @@ const takeEntry = () => {
         process.version,
         stamp(user) && sha(readFileSync(user)),
         Object.entries(env)
-          .filter(([k]) => /^(__)?vlt_|^npm_config_/i.test(k))
+          .filter(([k]) =>
+            /^(__)?vlt_|^npm_config_|^node_options$/i.test(k),
+          )
           .sort(([a], [b]) => (a < b ? -1 : 1)),
       ]),
     )
@@ -201,9 +203,9 @@ let entry: { value?: string } | undefined
 /**
  * A fingerprint of what the config of a bare `vlt install` is made of,
  * besides the files the state checks: cwd, platform, node version, the
- * user vlt.json and the `VLT_*` / `npm_config_*` env. Undefined for any
- * other argv. Taken once, on the first call, before the CLI rewrites
- * the env from the config it loads.
+ * user vlt.json and the `VLT_*` / `npm_config_*` / `NODE_OPTIONS` env.
+ * Undefined for any other argv. Taken once, on the first call, before
+ * the CLI rewrites the env from the config it loads.
  */
 export const installEntry = () =>
   (entry ??= { value: takeEntry() }).value
