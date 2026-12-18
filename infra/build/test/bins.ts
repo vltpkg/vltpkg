@@ -66,3 +66,33 @@ t.test('changes argv', async t => {
   t.strictSame(process.argv, ['a', 'b', 'exec', 'c', 'd'])
   t.strictSame(cliSdk.args(), [[]])
 })
+
+t.test('prints a bare --version without loading the CLI', async t => {
+  for (const [argv, printed] of [
+    [['--version'], true],
+    [['-v'], true],
+    [['-v', 'x'], false],
+    [['install'], false],
+  ] as const) {
+    for (const command of [undefined, 'exec'] as const) {
+      const name = `${command ?? 'vlt'} ${argv.join(' ')}`
+      t.intercept(process, 'argv', {
+        value: ['node', 'vlt', ...argv],
+      })
+      const logs = t.capture(console, 'log').args
+      const cliSdk = t.captureFn(() => {})
+      const { run } = await mockBins(t, {
+        '@vltpkg/cli-sdk': cliSdk,
+        '@vltpkg/cli-sdk/version': { version: '1.2.3' },
+      })
+      await run(command)
+      t.strictSame(logs(), printed ? [['1.2.3']] : [], name)
+      t.strictSame(cliSdk.args(), printed ? [] : [[]], name)
+      t.strictSame(
+        process.argv.slice(2),
+        printed || !command ? argv : [command, ...argv],
+        name,
+      )
+    }
+  }
+})

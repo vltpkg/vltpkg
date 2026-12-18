@@ -116,6 +116,11 @@
       "import": {
         "default": "./src/view.ts"
       }
+    },
+    "./version": {
+      "import": {
+        "default": "./src/version.ts"
+      }
     }
   },
   "files": [
