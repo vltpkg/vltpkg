@@ -4116,9 +4116,8 @@ t.test('cache manifests', async t => {
         'cached manifest matches',
       )
       t.strictSame(mani1, mani2, 'both calls return same manifest')
-      // cache writes are not awaited in the implementation so here
-      // we need to wait a bit to make sure the file was written
-      await new Promise(resolve => setTimeout(resolve, 100))
+      // cache writes run in the background; drain() settles them
+      await pi.drain()
       const filesAfter = await readdir(
         pathResolve(xdgDir, 'package-info'),
       ).catch(() => [])
@@ -4146,7 +4145,7 @@ t.test('cache manifests', async t => {
 
     // Verify cache directory doesn't have too many files
     // (we can't easily verify it's not cached without inspecting internals)
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await pi.drain()
     const files = await readdir(
       pathResolve(xdgDir, 'package-info'),
     ).catch(() => [])
@@ -4185,7 +4184,7 @@ t.test('cache manifests', async t => {
     // Use specific version - should cache after
     const mani2 = await pi.manifest('abbrev@2.0.0')
     t.strictSame(mani2, pakuAbbrev.versions['2.0.0'])
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await pi.drain()
     const filesAfter = await readdir(
       pathResolve(xdgDir, 'package-info'),
     )
@@ -4261,9 +4260,8 @@ t.test('cache manifests', async t => {
       t.strictSame(mani1, mani1Again, 'first cache hit matches')
       t.strictSame(mani2, mani2Again, 'second cache hit matches')
 
-      // cache writes are not awaited in the implementation so here
-      // we need to wait a bit to make sure the files were written
-      await new Promise(resolve => setTimeout(resolve, 100))
+      // cache writes run in the background; drain() settles them
+      await pi.drain()
       const filesAfter = await readdir(
         pathResolve(xdgDir, 'package-info'),
       ).catch(() => [])
@@ -4322,9 +4320,8 @@ t.test('cache manifests', async t => {
     t.strictSame(mani1, mani1Again, 'linux/x64 cache hit')
     t.strictSame(mani2, mani2Again, 'darwin/arm64 cache hit')
 
-    // cache writes are not awaited in the implementation so here
-    // we need to wait a bit to make sure the files were written
-    await new Promise(resolve => setTimeout(resolve, 100))
+    // cache writes run in the background; drain() settles them
+    await pi.drain()
     const filesAfter = await readdir(
       pathResolve(xdgDir, 'package-info'),
     ).catch(() => [])
@@ -4354,9 +4351,8 @@ t.test('cache manifests', async t => {
     )
     t.strictSame(mani2, pakuAbbrev.versions['2.0.0'], 'musl manifest')
 
-    // cache writes are not awaited in the implementation so here
-    // we need to wait a bit to make sure the files were written
-    await new Promise(resolve => setTimeout(resolve, 100))
+    // cache writes run in the background; drain() settles them
+    await pi.drain()
     const filesAfter = await readdir(
       pathResolve(xdgDir, 'package-info'),
     ).catch(() => [])
@@ -4386,7 +4382,7 @@ t.test('cache manifests', async t => {
     const maniRegistry = await pi.manifest('abbrev@2.0.0')
     t.strictSame(maniRegistry, pakuAbbrev.versions['2.0.0'])
 
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await pi.drain()
 
     const filesAfter = await readdir(
       pathResolve(xdgDir, 'package-info'),
@@ -4425,9 +4421,8 @@ t.test('cache manifests', async t => {
         pakuAbbrev.versions['2.0.0'],
         'manifest fetched despite cache write failure',
       )
-      // these promises are not awaited in the implementation so here
-      // we need to wait a bit to make sure the folder was created
-      await new Promise(resolve => setTimeout(resolve, 100))
+      // cache writes run in the background; drain() settles them
+      await pi.drain()
       const filesAfter = await readdir(
         pathResolve(xdgDir, 'package-info'),
       ).catch(() => [])
@@ -4444,9 +4439,8 @@ t.test('cache manifests', async t => {
     const mani = await pi.manifest('abbrev@2.0.0')
     t.strictSame(mani, pakuAbbrev.versions['2.0.0'])
 
-    // these promises are not awaited in the implementation so here
-    // we need to wait a bit to make sure the folder was created
-    await new Promise(resolve => setTimeout(resolve, 100))
+    // cache writes run in the background; drain() settles them
+    await pi.drain()
     const filesAfter = await readdir(
       pathResolve(xdgDir, 'package-info'),
     ).catch(() => [])
@@ -4479,7 +4473,7 @@ t.test('cache manifests', async t => {
     const spec = Spec.parseArgs('abbrev@2.0.0', opts)
     const mani = await pi.manifest(spec)
     t.strictSame(mani, pakuAbbrev.versions['2.0.0'])
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await pi.drain()
 
     const filesAfter = await readdir(
       pathResolve(xdgDir, 'package-info'),
@@ -4504,7 +4498,7 @@ t.test('cache manifests', async t => {
     const maniAgain = await pi.manifest('abbrev@2.0.0')
     t.strictSame(maniAgain, pakuAbbrev.versions['2.0.0'])
 
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await pi.drain()
 
     // still has a single entry at the end
     const filesAfterAgain = await readdir(
@@ -4523,7 +4517,7 @@ t.test('cache manifests', async t => {
     const pi = new PackageInfoClient(opts)
     const spec = Spec.parseArgs('abbrev@2.0.0', opts)
     await pi.manifest(spec)
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await pi.drain()
 
     const cachePath = pathResolve(
       xdgDir,
@@ -4548,7 +4542,7 @@ t.test('cache manifests', async t => {
       pakuAbbrev.versions['2.0.0'],
       'legacy entry is not returned as-is',
     )
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await pi.drain()
 
     t.equal(
       readFileSync(cachePath, 'utf8'),
@@ -4567,7 +4561,7 @@ t.test('cache manifests', async t => {
     const pi = new PackageInfoClient(opts)
     const spec = Spec.parseArgs('abbrev@2.0.0', opts)
     await pi.manifest(spec)
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await pi.drain()
 
     const cacheDir = pathResolve(xdgDir, 'package-info')
     const cachePath = pathResolve(
@@ -4605,9 +4599,8 @@ t.test('cache manifests', async t => {
       pi.manifest('abbrev@2.0.0'),
     ])
     t.strictSame(mani1, mani2, 'both calls return same manifest')
-    // cache writes are not awaited in the implementation so here
-    // we need to wait a bit to make sure the file was written
-    await new Promise(resolve => setTimeout(resolve, 100))
+    // cache writes run in the background; drain() settles them
+    await pi.drain()
 
     const cacheDir = pathResolve(xdgDir, 'package-info')
     const cachePath = pathResolve(
