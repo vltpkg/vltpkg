@@ -375,7 +375,7 @@ const ciSetup = async (
       },
     },
   })
-  const withMocks = (extra: Mocks = {}) =>
+  const withMocks = (t: Test, extra: Mocks = {}) =>
     mockInstall(t, {
       ...extra,
       '@vltpkg/rollback-remove': {
@@ -413,7 +413,7 @@ const ciSetup = async (
     readdirSync(projectRoot).filter(f => f.startsWith('.VLT.DELETE.'))
   return {
     projectRoot,
-    install: withMocks(),
+    install: withMocks(t),
     mockInstall: withMocks,
     spawned,
     hiddenAtSpawn,
@@ -624,7 +624,7 @@ t.test('a failed ci restores node_modules', async t => {
 
   t.test('before reify', async t => {
     const s = await setup(t)
-    const install = s.mockInstall({
+    const install = s.mockInstall(t, {
       '../src/ideal/build.ts': {
         build: async () => {
           throw error('idealBuild failed')
@@ -702,7 +702,7 @@ t.test(
     }
     const real = await import('../src/reify/index.ts')
     let interrupted = false
-    const install = s.mockInstall({
+    const install = s.mockInstall(t, {
       'signal-exit': signalExit,
       '../src/reify/index.ts': {
         ...real,
@@ -726,7 +726,7 @@ t.test(
     t.equal(s.spawned.length, 1, 'nothing is handed twice')
 
     t.test('only when node_modules was parked', async t => {
-      const install = s.mockInstall({
+      const install = s.mockInstall(t, {
         'signal-exit': signalExit,
       })
       rmSync(resolve(s.projectRoot, 'node_modules'), {
