@@ -78,8 +78,8 @@ const makeEntry = (t: Test, symlink = false) => {
 const errno = (code: string) =>
   Object.assign(new Error(code), { code }) as NodeJS.ErrnoException
 
-// link-tree.ts's imports, loaded once: none of them calls linkSync,
-// the only fs function mockFS replaces
+// link-tree.ts's imports, loaded once with the real node:fs, so the
+// fs functions mockFS replaces only reach link-tree.ts itself
 const shared = {
   rimraf: await import('rimraf'),
   '../src/clonefile.ts': await import('../src/clonefile.ts'),
