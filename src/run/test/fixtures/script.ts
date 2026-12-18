@@ -2,14 +2,6 @@
 // event and args only relevant for run/runFG
 
 import { delimiter, isAbsolute, relative } from 'node:path'
-import {
-  exec,
-  execFG,
-  run,
-  runExec,
-  runExecFG,
-  runFG,
-} from '../../src/index.ts'
 
 const node =
   process.execPath.includes(' ') ?
@@ -60,6 +52,7 @@ const getDirs = (args: string[]): [string, string] => {
 }
 
 const runExecParent = async (args: string[]) => {
+  const { runExec } = await import('../../src/index.ts')
   const [cwd, projectRoot] = getDirs(args)
   const arg0 = args[2] ?? node
   const result = await runExec({
@@ -84,6 +77,7 @@ const runExecParent = async (args: string[]) => {
 }
 
 const runExecFGParent = async (args: string[]) => {
+  const { runExecFG } = await import('../../src/index.ts')
   const [cwd, projectRoot] = getDirs(args)
   const arg0 = args[2] ?? node
   // manually make it a JSON array, since the child shares stdout
@@ -105,6 +99,7 @@ const runExecFGParent = async (args: string[]) => {
 }
 
 const execParent = async (args: string[]) => {
+  const { exec } = await import('../../src/index.ts')
   const [cwd, projectRoot] = getDirs(args)
   const result = await exec({
     arg0: node,
@@ -128,6 +123,7 @@ const execParent = async (args: string[]) => {
 }
 
 const execFGParent = async (args: string[]) => {
+  const { execFG } = await import('../../src/index.ts')
   const [cwd, projectRoot] = getDirs(args)
   // manually make it a JSON array, since the child shares stdout
   console.log('[')
@@ -149,6 +145,7 @@ const execFGParent = async (args: string[]) => {
 }
 
 const runParent = async (args: string[]) => {
+  const { run } = await import('../../src/index.ts')
   const [cwd, projectRoot] = getDirs(args)
   const arg0 = args[2]
   if (!arg0) throw new Error('must supply event on argv')
@@ -158,19 +155,16 @@ const runParent = async (args: string[]) => {
     cwd,
     projectRoot,
     acceptFail: arg0.includes('fail'),
-    ignoreMissing: arg0.includes('ignoremissing'),
   })
   console.log(
     JSON.stringify({
       ...result,
-      stdout:
-        arg0.includes('ignoremissing') ? '' : (
-          JSON.parse(result.stdout)
-        ),
+      stdout: JSON.parse(result.stdout),
     }),
   )
 }
 const runFGParent = async (args: string[]) => {
+  const { runFG } = await import('../../src/index.ts')
   const [cwd, projectRoot] = getDirs(args)
   const arg0 = args[2]
   if (!arg0) throw new Error('must supply event on argv')
@@ -182,9 +176,7 @@ const runFGParent = async (args: string[]) => {
     cwd,
     projectRoot,
     acceptFail: arg0.includes('fail'),
-    ignoreMissing: arg0.includes('ignoremissing'),
   })
-  if (arg0.includes('ignoremissing')) console.log('{}')
   console.log(',' + JSON.stringify(result) + ']')
 }
 
