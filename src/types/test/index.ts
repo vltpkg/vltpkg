@@ -83,6 +83,7 @@ import {
   maybePeerDependenciesMetaSet,
   isPeerDependenciesMetaValue,
   expandNormalizedManifestSymbols,
+  restoreNormalizedManifest,
 } from '../src/index.ts'
 
 import t from 'tap'
@@ -2972,6 +2973,58 @@ t.test('expandNormalizedManifestSymbols', t => {
     t.same(result.scripts, manifest.scripts)
     t.same(result.keywords, manifest.keywords)
     t.same(result.license, manifest.license)
+    t.end()
+  })
+
+  t.end()
+})
+
+t.test('restoreNormalizedManifest', t => {
+  // as the hidden lockfile writes it
+  const text = (m: NormalizedManifest) =>
+    JSON.stringify(expandNormalizedManifestSymbols(m))
+  const restore = (m: unknown) =>
+    restoreNormalizedManifest(asManifest(structuredClone(m)))
+
+  t.test('same as a fresh normalize', t => {
+    for (const raw of [
+      { name: 'x', version: 'v1.0.0', author: 'A <a@b> (https://u)' },
+      {
+        name: 'x',
+        contributors: ['C <c@d>', { name: '', email: 'e@f' }],
+        maintainers: [{ name: 'm', email: 'm@n' }],
+      },
+      {
+        name: 'x',
+        contributors: [
+          'C <c@d>',
+          { name: 'raw', writeAccess: true, isPublisher: true },
+        ],
+      },
+      { name: 'x', author: { name: 'half', writeAccess: true } },
+    ]) {
+      const fresh = text(
+        normalizeManifest(asManifest(structuredClone(raw))),
+      )
+      const restored = restore(JSON.parse(fresh))
+      t.equal(text(restored), fresh)
+    }
+    // both flags or none, as normalizeManifest leaves them
+    const half = restore({ author: { name: 'a', writeAccess: true } })
+    t.strictSame(Object.getOwnPropertySymbols(half.author), [])
+    t.end()
+  })
+
+  t.test('same checks', t => {
+    t.throws(() => restore({ name: '../x' }))
+    t.throws(() => restore({ name: 'node_modules' }))
+    t.throws(() => restore({ name: 'x', version: '' }))
+    t.strictSame(
+      restore({ name: 'x', bin: { '../a': '../../b' } }).bin,
+      normalizeManifest(
+        asManifest({ name: 'x', bin: { '../a': '../../b' } }),
+      ).bin,
+    )
     t.end()
   })
 
