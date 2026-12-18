@@ -442,9 +442,9 @@ export class PackageInfoClient {
       send?: () => void
     }
   >()
-  // Requests already sent, so the same ask is not repeated. Keyed on the
-  // request rather than the registry: a later step asking for a different
-  // root set is a different question.
+  // Requests already asked for, so the same ask is not repeated. Keyed
+  // on the request rather than the registry: a later step asking for a
+  // different root set is a different question.
   #resolveSent = new Set<string>()
   // Keys `manifest()` is waiting for, each woken by the record that carries
   // it. Waiting per key rather than on the whole response is what lets a
@@ -1535,7 +1535,7 @@ export class PackageInfoClient {
           inflight = { requests: new Set(), lastRecordAt: 0 }
           this.#resolveInflight.set(registry, inflight)
         }
-        // the stream's grace runs from the moment it is asked for
+        // the stream's grace runs from the moment it is sent
         inflight.lastRecordAt = Date.now()
         const promise = this.#runResolve(
           registry,
