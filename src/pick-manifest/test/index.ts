@@ -1328,6 +1328,70 @@ t.test('parsed versions are shared between picks', t => {
   t.end()
 })
 
+t.test(
+  'versions are ranked once per packument and walked highest first',
+  t => {
+    // keys out of semver order
+    const versions = {
+      '1.10.0': { name: 'x', version: '1.10.0' },
+      '1.2.0': { name: 'x', version: '1.2.0' },
+      '1.9.0': { name: 'x', version: '1.9.0' },
+      '2.0.0': { name: 'x', version: '2.0.0' },
+    }
+    const paku = {
+      name: 'x',
+      'dist-tags': { latest: '2.0.0' },
+      versions,
+    } as unknown as Packument
+    t.equal(pickManifest(paku, '^1')?.version, '1.10.0')
+
+    // the keys of a packument's versions are read once, for its ranking
+    let ownKeys = 0
+    const counted = {
+      name: 'x',
+      'dist-tags': { latest: '2.0.0' },
+      versions: new Proxy(versions, {
+        ownKeys: target => {
+          ownKeys++
+          return Reflect.ownKeys(target)
+        },
+      }),
+    } as unknown as Packument
+    t.equal(pickManifest(counted, '^1')?.version, '1.10.0')
+    t.equal(pickManifest(counted, '~1.2.0')?.version, '1.2.0')
+    t.equal(ownKeys, 1, 'ranked once')
+
+    // versions of equal precedence keep their key order
+    const builds = {
+      name: 'x',
+      'dist-tags': { latest: '2.0.0' },
+      versions: {
+        '1.0.0+b': { name: 'x', version: '1.0.0+b' },
+        '1.0.0+a': { name: 'x', version: '1.0.0+a' },
+        '2.0.0': { name: 'x', version: '2.0.0' },
+      },
+    } as unknown as Packument
+    t.equal(pickManifest(builds, '^1'), builds.versions['1.0.0+b'])
+
+    // the default tag's version still wins over a higher pick when the
+    // dist-tag check passes it over (its time is not a date)
+    const defTag = {
+      name: 'x',
+      'dist-tags': { latest: '1.0.0' },
+      versions: {
+        '1.0.0': { name: 'x', version: '1.0.0' },
+        '1.1.0': { name: 'x', version: '1.1.0' },
+      },
+      time: {
+        '1.0.0': 'not a date',
+        '1.1.0': '2020-01-01T00:00:00.000Z',
+      },
+    } as unknown as Packument
+    t.equal(pickManifest(defTag, '^1')?.version, '1.0.0')
+    t.end()
+  },
+)
+
 t.test('a version the time map does not list is never chosen', t => {
   // without a cutoff the times themselves are not read, but a time map
   // that leaves a version out still rules it out
