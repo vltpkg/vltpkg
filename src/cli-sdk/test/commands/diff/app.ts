@@ -165,16 +165,33 @@ const mount = (
   })
   t.teardown(() => app.unmount())
   const lines = () => frame.split('\n').map(stripVTControlCharacters)
+  /**
+   * waits for the frames after the `was`-th instead of a fixed 60 ms:
+   * up to 60 ms for the first one, then until no frame has come for
+   * 5 ms. When nothing is drawn, it still waits the whole 60 ms.
+   */
+  const settled = async (was = frames) => {
+    const end = performance.now() + 60
+    while (frames === was && performance.now() < end) {
+      await setTimeout(1)
+    }
+    for (let seen = -1; seen !== frames;) {
+      seen = frames
+      await setTimeout(5)
+    }
+  }
   /** one read of the terminal, then the frame it gave */
   const press = async (keys: string) => {
+    const was = frames
     stdin.write(keys)
-    await setTimeout(60)
+    await settled(was)
     return lines()
   }
   const resize = async (columns: number, rows: number) => {
+    const was = frames
     Object.assign(stdout, { columns, rows })
     stdout.emit('resize')
-    await setTimeout(60)
+    await settled(was)
     return lines()
   }
   /** a key, and how long its frame took to come */
@@ -185,7 +202,15 @@ const mount = (
     while (frames === was) await setTimeout(1)
     return performance.now() - start
   }
-  return { app, press, resize, lines, timed, raw: () => frame }
+  return {
+    app,
+    press,
+    resize,
+    lines,
+    settled,
+    timed,
+    raw: () => frame,
+  }
 }
 
 const down = '\u{1b}[B'
@@ -267,8 +292,12 @@ t.test('frames', async t => {
       t.test(
         `${columns}x${rows}${color ? ', colour' : ''}`,
         async t => {
-          const { lines } = mount(t, { color }, { columns, rows })
-          await setTimeout(60)
+          const { lines, settled } = mount(
+            t,
+            { color },
+            { columns, rows },
+          )
+          await settled(0)
           const frame = lines()
           fits(t, frame, columns, rows)
           t.matchSnapshot(frame.join('\n'))
@@ -279,8 +308,8 @@ t.test('frames', async t => {
 })
 
 t.test('the list', async t => {
-  const { press, lines } = mount(t)
-  await setTimeout(60)
+  const { press, lines, settled } = mount(t)
+  await settled(0)
   const first = lines()
   t.strictSame(first.slice(0, 5), [
     ' LOCKFILE DIFF  ./before.json → ./after.json                23 packages changed',
@@ -390,12 +419,12 @@ const INVERSE = 7
 
 t.test('colours', async t => {
   // no detail beside the list
-  const { raw: frame, press } = mount(
-    t,
-    { color: true },
-    { columns: 99, rows: 36 },
-  )
-  await setTimeout(60)
+  const {
+    raw: frame,
+    press,
+    settled,
+  } = mount(t, { color: true }, { columns: 99, rows: 36 })
+  await settled(0)
   const is = (
     text: string,
     styles: number[],
@@ -530,12 +559,12 @@ t.test('colours', async t => {
       ],
     ]
     for (const [more, styles] of glyphs) {
-      const { raw } = mount(
+      const { raw, settled } = mount(
         t,
         { ...more, color: true },
         { columns: 99, rows: 36 },
       )
-      await setTimeout(60)
+      await settled(0)
       for (const [text, on, what = text, line = text] of styles) {
         t.strictSame(styleAt(raw(), text, line), on, what)
       }
@@ -543,16 +572,16 @@ t.test('colours', async t => {
   })
 
   t.test('no colour: no escape sequence', async t => {
-    const { raw } = mount(t)
-    await setTimeout(60)
+    const { raw, settled } = mount(t)
+    await settled(0)
     t.notOk(raw().includes('\u{1b}'))
     t.match(raw(), /^> ▲ ansi-regex /m)
   })
 })
 
 t.test('sections open and fold', async t => {
-  const { press } = mount(t)
-  await setTimeout(60)
+  const { press, settled } = mount(t)
+  await settled(0)
   let frame = await press('jjjjjj\r')
   t.match(
     cursorRows(frame),
@@ -569,8 +598,8 @@ t.test('sections open and fold', async t => {
   t.match(cursorRows(frame), [/^> ▲ wrap-ansi /], '→ opens it too')
 
   t.test('--all', async t => {
-    const { press, lines } = mount(t, { all: true })
-    await setTimeout(60)
+    const { press, lines, settled } = mount(t, { all: true })
+    await settled(0)
     t.match(lines().at(-1), / 1\/31$/, 'every section open')
     const end = await press('G')
     t.match(end.at(-1), / 31\/31$/)
@@ -585,11 +614,11 @@ t.test('sections open and fold', async t => {
   })
 
   t.test('a family lists its members', async t => {
-    const { press } = mount(t, pair('vltpkg-7b624ae1d'), {
+    const { press, settled } = mount(t, pair('vltpkg-7b624ae1d'), {
       columns: 99,
       rows: 30,
     })
-    await setTimeout(60)
+    await settled(0)
     let frame = await press('jjjjjjj')
     t.match(cursorRows(frame), [
       /^> - 25 dev-only packages {24}root$/,
@@ -616,8 +645,8 @@ t.test('sections open and fold', async t => {
   })
 
   t.test('every row hidden: the hidden classes', async t => {
-    const { press, lines } = mount(t, pair('format-drift'))
-    await setTimeout(60)
+    const { press, lines, settled } = mount(t, pair('format-drift'))
+    await settled(0)
     const frame = lines()
     t.strictSame(frame.slice(0, 5), [
       ' LOCKFILE DIFF  ./before.json → ./after.json',
@@ -632,11 +661,11 @@ t.test('sections open and fold', async t => {
   })
 
   t.test('a check row: its sentence', async t => {
-    const { press, lines } = mount(
+    const { press, lines, settled } = mount(
       t,
       pair('catalog', 'after.json', 'unused-entry-added.json'),
     )
-    await setTimeout(60)
+    await settled(0)
     const frame = lines()
     t.match(
       frame[4],
@@ -648,8 +677,8 @@ t.test('sections open and fold', async t => {
 })
 
 t.test('Tab and Shift+Tab', async t => {
-  const { press } = mount(t)
-  await setTimeout(60)
+  const { press, settled } = mount(t)
+  await settled(0)
   let frame = await press('\t')
   t.match(cursorRows(frame), [/^> - color-convert /])
   frame = await press('j\t')
@@ -662,8 +691,8 @@ t.test('Tab and Shift+Tab', async t => {
 })
 
 t.test('a resize keeps the cursor on its row', async t => {
-  const { press, resize } = mount(t)
-  await setTimeout(60)
+  const { press, resize, settled } = mount(t)
+  await settled(0)
   await press('jjjjjjjjj')
   let frame = await resize(80, 12)
   fits(t, frame, 80, 12)
@@ -770,8 +799,11 @@ t.test('no line is wider than the window', async t => {
   for (const [name, more] of cases) {
     for (const columns of [60, 80, 100, 120, 200]) {
       t.test(`${name}, ${columns} columns`, async t => {
-        const { press, lines } = mount(t, more, { columns, rows: 20 })
-        await setTimeout(60)
+        const { press, lines, settled } = mount(t, more, {
+          columns,
+          rows: 20,
+        })
+        await settled(0)
         let frame = lines()
         fits(t, frame, columns, 20)
         // every window of the list
@@ -822,12 +854,12 @@ t.test(
       commit: 'f'.repeat(40),
       absent: false,
     }
-    const { press, raw: frame } = mount(
-      t,
-      { ...result, all: true },
-      { columns: 200, rows: 60 },
-    )
-    await setTimeout(60)
+    const {
+      press,
+      raw: frame,
+      settled,
+    } = mount(t, { ...result, all: true }, { columns: 200, rows: 60 })
+    await settled(0)
     const clean = (what: string) =>
       t.strictSame(
         frame()
@@ -887,8 +919,8 @@ t.test('the detail beside the list', async t => {
     [200, 64, 34],
   ] as const) {
     t.test(`${columns} columns`, async t => {
-      const { lines } = mount(t, {}, { columns, rows: 24 })
-      await setTimeout(60)
+      const { lines, settled } = mount(t, {}, { columns, rows: 24 })
+      await settled(0)
       const frame = lines()
       fits(t, frame, columns, 24)
       t.match(frame.at(-1), pane ? /^ ↑↓ move {3}⏎ read / : /⏎ open /)
@@ -904,11 +936,15 @@ t.test('the detail beside the list', async t => {
       }
       // the name takes up to 36 columns beside it, 30 without, and
       // gives way to where
-      const { lines: wide } = mount(t, longName, {
-        columns,
-        rows: 24,
-      })
-      await setTimeout(60)
+      const { lines: wide, settled: wideSettled } = mount(
+        t,
+        longName,
+        {
+          columns,
+          rows: 24,
+        },
+      )
+      await wideSettled(0)
       t.match(cursorRows(wide()), [
         new RegExp(`^> ▲ p{${name}}… 1\\.0\\.0 → 2\\.0\\.0 `),
       ])
@@ -916,8 +952,12 @@ t.test('the detail beside the list', async t => {
   }
 
   t.test('a long detail says how to read the rest', async t => {
-    const { lines, press } = mount(t, {}, { columns: 120, rows: 12 })
-    await setTimeout(60)
+    const { lines, press, settled } = mount(
+      t,
+      {},
+      { columns: 120, rows: 12 },
+    )
+    await settled(0)
     t.equal(right(lines()[10]), '  … ⏎ reads the rest')
     t.not(
       right((await press('\r'))[10]),
@@ -928,7 +968,7 @@ t.test('the detail beside the list', async t => {
       columns: 120,
       rows: 12,
     })
-    await setTimeout(60)
+    await family.settled(0)
     const frame = await family.press('jjjjjjj')
     t.match(right(frame[3]), /^- 25 dev-only packages/)
     t.equal(right(frame[10]), '  … ⏎ unfolds them in the list')
@@ -942,12 +982,12 @@ t.test('the detail beside the list', async t => {
 
 t.test('the detail has the keys', async t => {
   // 10 lines of it on the screen
-  const { press, raw, lines } = mount(
+  const { press, raw, lines, settled } = mount(
     t,
     { color: true },
     { columns: 120, rows: 14 },
   )
-  await setTimeout(60)
+  await settled(0)
   const border = () => styleAt(raw(), '│', '9 MAJOR')
   t.strictSame(border(), [GRAY], 'gray beside the list')
   t.strictSame(styleAt(raw(), 'WHY IT IS HERE'), [BOLD, GRAY])
@@ -994,8 +1034,8 @@ t.test('the detail has the keys', async t => {
 })
 
 t.test('below 100 columns the detail takes the screen', async t => {
-  const { press, resize, raw } = mount(t)
-  await setTimeout(60)
+  const { press, resize, raw, settled } = mount(t)
+  await settled(0)
   let frame = await press('j\r')
   t.strictSame(frame.slice(3, 5), [
     ' ▲ ansi-styles  4.3.0 → 6.2.3',
@@ -1033,8 +1073,8 @@ t.test('two cells never touch', async t => {
     [80, ['direct', 'direct', 'direct']],
     [99, ['direct', 'direct', 'direct · dev']],
   ] as const) {
-    const { lines } = mount(t, filled, { columns, rows: 16 })
-    await setTimeout(60)
+    const { lines, settled } = mount(t, filled, { columns, rows: 16 })
+    await settled(0)
     const frame = lines().map(l => l.trimEnd())
     const [major, long, where] = tags
     t.match(
@@ -1065,8 +1105,8 @@ t.test('the bar is drawn whole or not at all', async t => {
     [74, '━'.repeat(24)],
     [80, '━'.repeat(24)],
   ] as const) {
-    const { lines } = mount(t, {}, { columns, rows: 12 })
-    await setTimeout(60)
+    const { lines, settled } = mount(t, {}, { columns, rows: 12 })
+    await settled(0)
     const [, second = ''] = lines()
     t.equal(
       second,
@@ -1108,8 +1148,8 @@ t.test('wide characters take two columns', async t => {
   /** the list's part of a line, before the `│` of the detail */
   const left = (line = '') => String(line.split('│')[0]).trimEnd()
   for (const columns of [60, 80, 120]) {
-    const { lines } = mount(t, more, { columns, rows: 24 })
-    await setTimeout(60)
+    const { lines, settled } = mount(t, more, { columns, rows: 24 })
+    await settled(0)
     const frame = lines()
     t.strictSame(
       frame.filter(l => columnsOf(l) > columns),
@@ -1129,8 +1169,11 @@ t.test('wide characters take two columns', async t => {
       /^> ▲ ansi-regex +5\.0\.1 → 6\.3\.0 +www\/文档文档文档… ?$/,
     )
   }
-  const { lines } = mount(t, more, { columns: 200, rows: 36 })
-  await setTimeout(60)
+  const { lines, settled } = mount(t, more, {
+    columns: 200,
+    rows: 36,
+  })
+  await settled(0)
   t.match(
     left(lines().find(l => l.includes('+ yaml '))),
     /www\/文档文档文档… next to 2\.8\.3$/,
@@ -1155,8 +1198,8 @@ t.test('a narrowed diff', async t => {
       totals: { added: 1, removed: 0, changed: 2 },
     },
   }
-  const { lines } = mount(t, { diff })
-  await setTimeout(60)
+  const { lines, settled } = mount(t, { diff })
+  await settled(0)
   t.strictSame(lines().slice(0, 4), [
     ' LOCKFILE DIFF  ./before.json → ./after.json                 3 packages changed',
     ' +1 added   2 changed   32 hidden   ━━━━━━━━━━━━━━━━━━━━━━━━',
@@ -1177,8 +1220,8 @@ t.test('a narrowed diff and its chips', async t => {
       totals: { added: 1, removed: 0, changed: 2 },
     },
   }
-  const { press } = mount(t, { diff })
-  await setTimeout(60)
+  const { press, settled } = mount(t, { diff })
+  await settled(0)
   let frame = await press('d')
   t.equal(
     frame[2],
@@ -1193,7 +1236,7 @@ t.test('a narrowed diff and its chips', async t => {
   t.equal(Array.from(frame[2] ?? '').length, 80)
   fits(t, frame, 80, 24, 4)
   const narrow = mount(t, { diff }, { columns: 60, rows: 24 })
-  await setTimeout(60)
+  await narrow.settled(0)
   frame = await narrow.press('d/astro')
   t.equal(
     frame[2],
@@ -1206,8 +1249,8 @@ const esc = '\u{1b}'
 const backspace = '\u{7f}'
 
 t.test('a query narrows the list as it is typed', async t => {
-  const { press, lines } = mount(t)
-  await setTimeout(60)
+  const { press, lines, settled } = mount(t)
+  await settled(0)
   const before = lines()
   let frame = await press('/')
   t.strictSame(frame.slice(0, 4), [
@@ -1269,8 +1312,8 @@ t.test('a query narrows the list as it is typed', async t => {
   t.match(frame.at(-1), / 8\/27$/, 'its section opened to list it')
 
   t.test('a paste lands whole', async t => {
-    const { press } = mount(t)
-    await setTimeout(60)
+    const { press, settled } = mount(t)
+    await settled(0)
     const frame = await press('/yargs-parser')
     t.equal(frame[2], '  /yargs-parser  esc clears')
     t.match(cursorRows(frame), [/^> ▲ yargs-parser /])
@@ -1278,8 +1321,8 @@ t.test('a query narrows the list as it is typed', async t => {
   })
 
   t.test('Esc clears a query being typed', async t => {
-    const { press, lines } = mount(t)
-    await setTimeout(60)
+    const { press, lines, settled } = mount(t)
+    await settled(0)
     const before = lines()
     t.equal((await press('/ya'))[2], '  /ya  esc clears')
     t.strictSame(await press(esc), before)
@@ -1288,7 +1331,7 @@ t.test('a query narrows the list as it is typed', async t => {
   t.test('no section capped', async t => {
     // nine dependencies added, and one more
     const ids = [...Array.from({ length: 9 }, (_, i) => `p${i}`), 'q']
-    const { press, lines } = mount(
+    const { press, lines, settled } = mount(
       t,
       propsOf(
         lock([], []),
@@ -1302,7 +1345,7 @@ t.test('a query narrows the list as it is typed', async t => {
         ),
       ),
     )
-    await setTimeout(60)
+    await settled(0)
     t.ok(lines().includes('  ▾ 4 more'))
     const frame = await press('/p')
     t.equal(
@@ -1319,8 +1362,8 @@ t.test('a query narrows the list as it is typed', async t => {
 })
 
 t.test('d, i and a', async t => {
-  const { press, lines, raw } = mount(t)
-  await setTimeout(60)
+  const { press, lines, raw, settled } = mount(t)
+  await settled(0)
   const before = lines()
   let frame = await press('d')
   t.notOk(raw().includes('\u{1b}'), 'no colour: the chip')
@@ -1370,8 +1413,8 @@ t.test('d, i and a', async t => {
   t.match(frame.at(-1), / 2\/24$/)
 
   t.test('d with nothing to list', async t => {
-    const { press } = mount(t, pair('format-drift'))
-    await setTimeout(60)
+    const { press, settled } = mount(t, pair('format-drift'))
+    await settled(0)
     const frame = await press('d')
     t.strictSame(frame.slice(2, 5), [
       '  direct only',
@@ -1383,12 +1426,12 @@ t.test('d, i and a', async t => {
 
 t.test('the legend', async t => {
   // a window that holds all of it
-  const { press, lines, raw } = mount(
+  const { press, lines, raw, settled } = mount(
     t,
     {},
     { columns: 120, rows: 37 },
   )
-  await setTimeout(60)
+  await settled(0)
   const before = lines()
   let frame = await press('?')
   t.notOk(raw().includes('\u{1b}'), 'no colour')
@@ -1431,8 +1474,8 @@ t.test('the legend', async t => {
   t.strictSame(await press(esc), before)
 
   t.test('in 60 columns a meaning wraps under itself', async t => {
-    const { press } = mount(t, {}, { columns: 60, rows: 48 })
-    await setTimeout(60)
+    const { press, settled } = mount(t, {}, { columns: 60, rows: 48 })
+    await settled(0)
     const frame = await press('?')
     t.notOk(frame.some(l => Array.from(l).length > 60))
     const legend = frame.slice(3, -1).map(l => l.trimEnd())
@@ -1458,8 +1501,8 @@ t.test('the legend', async t => {
   })
 
   t.test('a legend taller than the window scrolls', async t => {
-    const { press } = mount(t)
-    await setTimeout(60)
+    const { press, settled } = mount(t)
+    await settled(0)
     let frame = await press('?')
     t.match(frame.at(-1), /^ ↑↓ scroll {3}\? close {3}q quit +1\/24$/)
     t.equal(frame[3], ' LEGEND')
@@ -1474,12 +1517,12 @@ t.test('the legend', async t => {
   })
 
   t.test('in colour', async t => {
-    const { press, raw } = mount(
+    const { press, raw, settled } = mount(
       t,
       { color: true },
       { columns: 120, rows: 36 },
     )
-    await setTimeout(60)
+    await settled(0)
     await press('?')
     const is = (text: string, styles: number[], line = text) =>
       t.strictSame(styleAt(raw(), text, line), styles, text)
@@ -1494,8 +1537,12 @@ t.test('the legend', async t => {
 })
 
 t.test('Esc undoes one thing, the latest first', async t => {
-  const { press, lines } = mount(t, {}, { columns: 120, rows: 36 })
-  await setTimeout(60)
+  const { press, lines, settled } = mount(
+    t,
+    {},
+    { columns: 120, rows: 36 },
+  )
+  await settled(0)
   const before = lines()
   // a query kept, the detail of its first row, the legend over it
   const query = await press('/yargs\r')
@@ -1515,8 +1562,8 @@ t.test('Esc undoes one thing, the latest first', async t => {
 t.test('a workspace narrows the list', async t => {
   // 1 CHECK FIRST, 6 REMOVED, 10 WORKSPACES, all removed but one
   const removed = pair('vltpkg-5a05caac1')
-  const { press, lines } = mount(t, removed)
-  await setTimeout(60)
+  const { press, lines, settled } = mount(t, removed)
+  await settled(0)
   const before = await press('\t\t')
   t.match(cursorRows(before), [
     /^> - src\/server {2,}2 direct {2,}2 changes$/,
@@ -1564,8 +1611,11 @@ t.test('a workspace narrows the list', async t => {
   t.match(cursorRows(frame), [/^> - @vltpkg\/gui /])
 
   t.test('in colour', async t => {
-    const { press, raw } = mount(t, { ...removed, color: true })
-    await setTimeout(60)
+    const { press, raw, settled } = mount(t, {
+      ...removed,
+      color: true,
+    })
+    await settled(0)
     await press('\t\t')
     t.strictSame(styleAt(raw(), '- src/server'), [BOLD, RED, ON_BLUE])
     t.strictSame(styleAt(raw(), '- src/vsr'), [RED])
@@ -1587,7 +1637,7 @@ t.test('a workspace narrows the list', async t => {
         `prod 4.5.5 ~npm~zustand@4.5.5~peer.${peer}`
       return data
     }
-    const { press } = mount(
+    const { press, settled } = mount(
       t,
       propsOf(
         withK('before.json', 'c0063485d4681f35'),
@@ -1595,7 +1645,7 @@ t.test('a workspace narrows the list', async t => {
       ),
       { columns: 100, rows: 20 },
     )
-    await setTimeout(60)
+    await settled(0)
     const rows = (frame: string[]) =>
       frame
         .slice(4, -1)
@@ -1624,7 +1674,7 @@ t.test('a workspace narrows the list', async t => {
 
   t.test('www/docs and direct only, at 120x36', async t => {
     const tall = mount(t, {}, { columns: 120, rows: 60 })
-    await setTimeout(60)
+    await tall.settled(0)
     // the re-resolutions that land in it, each saying who it is for
     t.match(
       (await tall.press('\t\t\t\t\t\r'))
@@ -1637,8 +1687,12 @@ t.test('a workspace narrows the list', async t => {
         /^ {2}→ yaml +2\.8\.3 → 2\.9\.0 +for @astrojs\/yam…$/,
       ],
     )
-    const { press } = mount(t, {}, { columns: 120, rows: 36 })
-    await setTimeout(60)
+    const { press, settled } = mount(
+      t,
+      {},
+      { columns: 120, rows: 36 },
+    )
+    await settled(0)
     const frame = await press('\t\t\t\t\t\rd')
     fits(t, frame, 120, 36, 4)
     t.equal(frame[2], '  in www/docs   direct only  esc clears')
@@ -1647,11 +1701,11 @@ t.test('a workspace narrows the list', async t => {
 
   t.test('beside the list: Enter narrows', async t => {
     // a workspace added with 10 dependencies, in a short window
-    const { press } = mount(t, pair('vltpkg-a56616c7b'), {
+    const { press, settled } = mount(t, pair('vltpkg-a56616c7b'), {
       columns: 100,
       rows: 12,
     })
-    await setTimeout(60)
+    await settled(0)
     const frame = await press('\t\t')
     t.match(cursorRows(frame), [/^> \+ src\/project /])
     const pane = frame.slice(3, -1).map(l =>
@@ -1671,8 +1725,12 @@ t.test('a workspace narrows the list', async t => {
 
 t.test('chips on line 3 at every width', async t => {
   for (const columns of [60, 80, 100, 120, 200]) {
-    const { press } = mount(t, { all: true }, { columns, rows: 20 })
-    await setTimeout(60)
+    const { press, settled } = mount(
+      t,
+      { all: true },
+      { columns, rows: 20 },
+    )
+    await settled(0)
     let frame = await press(`d/${'p'.repeat(4)}`)
     fits(t, frame, columns, 20, 4)
     await press(esc)
@@ -1701,8 +1759,11 @@ t.test(
       },
     )
     for (const columns of [60, 80, 100, 120, 200]) {
-      const { press } = mount(t, moved, { columns, rows: 20 })
-      await setTimeout(60)
+      const { press, settled } = mount(t, moved, {
+        columns,
+        rows: 20,
+      })
+      await settled(0)
       const frame = await press('G\r/mri\rd')
       fits(t, frame, columns, 20, 4)
       const chips = frame[2] ?? ''
@@ -1721,8 +1782,8 @@ t.test(
 )
 
 t.test('chips in colour', async t => {
-  const { press, raw } = mount(t, { color: true })
-  await setTimeout(60)
+  const { press, raw, settled } = mount(t, { color: true })
+  await settled(0)
   await press('d/ya')
   t.strictSame(styleAt(raw(), ' direct only '), [INVERSE])
   t.strictSame(styleAt(raw(), ' /ya '), [INVERSE])
@@ -1735,8 +1796,8 @@ t.test('a diff the list has no row for', async t => {
     'lockfile.json',
     'lockfile.json',
   )
-  const { press, lines } = mount(t, same)
-  await setTimeout(60)
+  const { press, lines, settled } = mount(t, same)
+  await settled(0)
   t.equal(lines()[3], ' nothing to list')
   t.match(lines().at(-1), / 0\/0$/)
   t.equal(cursorRows(await press('jG\r\t')).length, 0)
@@ -1747,8 +1808,8 @@ t.test('a diff the list has no row for', async t => {
       'ws-moved.json',
       'ws-renamed.json',
     )
-    const { lines, press } = mount(t, moved)
-    await setTimeout(60)
+    const { lines, press, settled } = mount(t, moved)
+    await settled(0)
     const before = lines()
     t.strictSame(before.slice(0, 6), [
       ' LOCKFILE DIFF  ./ws-moved.json → ./ws-renamed.json',
@@ -1768,8 +1829,11 @@ t.test('a diff the list has no row for', async t => {
     ])
     t.match(frame.at(-1), / 0\/0$/)
     t.strictSame(await press(esc), before, 'Esc: back on its row')
-    const { raw } = mount(t, { ...moved, color: true })
-    await setTimeout(60)
+    const { raw, settled: colourSettled } = mount(t, {
+      ...moved,
+      color: true,
+    })
+    await colourSettled(0)
     t.strictSame(
       styleAt(raw(), '→ libs/c'),
       [BOLD, WHITE, ON_BLUE],
@@ -1899,12 +1963,12 @@ t.test('advisories', async t => {
   ]
   for (const [name, more] of statuses) {
     t.test(name, async t => {
-      const { lines, raw } = mount(
+      const { lines, raw, settled } = mount(
         t,
         { ...more, color: true },
         { columns: 120, rows: 36 },
       )
-      await setTimeout(60)
+      await settled(0)
       const frame = lines()
       fits(t, frame, 120, 36)
       t.matchSnapshot(frame.join('\n'))
@@ -2014,12 +2078,12 @@ t.test('advisories', async t => {
     ]
     for (const [name, lookup, at80, at60] of cases) {
       t.test(name, async t => {
-        const { lines, resize, raw } = mount(
+        const { lines, resize, raw, settled } = mount(
           t,
           { ...withLookup(props, lookup), color: true },
           { columns: 80, rows: 24 },
         )
-        await setTimeout(60)
+        await settled(0)
         const counts = ' +6 added   -4 removed   13 changed'
         t.equal(lines()[1], counts + at80, '80 columns')
         t.equal(
@@ -2039,7 +2103,7 @@ t.test('advisories', async t => {
   t.test('a complete lookup that left some out', async t => {
     // packages from no registry or another one are not asked about:
     // the lookup still completed
-    const { lines, raw } = mount(
+    const { lines, raw, settled } = mount(
       t,
       {
         ...withLookup(props, {
@@ -2062,7 +2126,7 @@ t.test('advisories', async t => {
       },
       { columns: 120, rows: 36 },
     )
-    await setTimeout(60)
+    await settled(0)
     const [, second = ''] = lines()
     t.match(
       second,
@@ -2077,7 +2141,7 @@ t.test('advisories', async t => {
       Array.from({ length: n }, (_, i) =>
         advisory(ref, 'high', `CVE-2026-${1000 + i}`),
       )
-    const { lines, resize } = mount(
+    const { lines, resize, settled } = mount(
       t,
       withLookup(props, {
         introduced: many(23, 'yaml@2.9.0'),
@@ -2085,7 +2149,7 @@ t.test('advisories', async t => {
       }),
       { columns: 80, rows: 24 },
     )
-    await setTimeout(60)
+    await settled(0)
     const counts =
       ' +6 added   -4 removed   13 changed   23 advisories'
     t.equal(
@@ -2099,12 +2163,12 @@ t.test('advisories', async t => {
   })
 
   t.test('the detail of a version that brings some', async t => {
-    const { press, lines, raw } = mount(
+    const { press, lines, raw, settled } = mount(
       t,
       { ...audited, color: true },
       { columns: 120, rows: 36 },
     )
-    await setTimeout(60)
+    await settled(0)
     const detail = () => lines().map(l => right(l))
     t.strictSame(detail().slice(3, 9), [
       '! yaml  2.9.0',
@@ -2146,8 +2210,11 @@ t.test('advisories', async t => {
   })
 
   t.test('d and a workspace keep SECURITY', async t => {
-    const { press } = mount(t, audited, { columns: 80, rows: 24 })
-    await setTimeout(60)
+    const { press, settled } = mount(t, audited, {
+      columns: 80,
+      rows: 24,
+    })
+    await settled(0)
     let frame = await press('d')
     t.match(
       frame.filter(l => /^ \d+ [A-Z]/.test(l)),
@@ -2163,12 +2230,12 @@ t.test('advisories', async t => {
     'the flag on a row of each section that can have one',
     async t => {
       const flags = async (p: AppProps, keys = '') => {
-        const { press, lines } = mount(
+        const { press, lines, settled } = mount(
           t,
           { ...p, all: true },
           { columns: 120, rows: 80 },
         )
-        await setTimeout(60)
+        await settled(0)
         if (keys) await press(keys)
         // its glyph, the first word of its name, its flag
         return lines().flatMap(l => {
@@ -2259,11 +2326,11 @@ t.test('advisories', async t => {
     for (const [name, more] of cases) {
       for (const columns of [60, 80, 100, 120, 200]) {
         t.test(`${name}, ${columns} columns`, async t => {
-          const { press, lines } = mount(t, more, {
+          const { press, lines, settled } = mount(t, more, {
             columns,
             rows: 20,
           })
-          await setTimeout(60)
+          await settled(0)
           let frame = lines()
           fits(t, frame, columns, 20)
           // every flag at the right edge of the list, a blank after it
@@ -2282,8 +2349,11 @@ t.test('advisories', async t => {
   })
 
   t.test('in the legend', async t => {
-    const { press } = mount(t, audited, { columns: 120, rows: 40 })
-    await setTimeout(60)
+    const { press, settled } = mount(t, audited, {
+      columns: 120,
+      rows: 40,
+    })
+    await settled(0)
     const frame = (await press('?')).map(l => l.trimEnd())
     const at = frame.indexOf(
       '   !         check first: the lockfile records something differently',
@@ -2296,8 +2366,11 @@ t.test('advisories', async t => {
   })
 
   t.test('without a lookup, no flag column', async t => {
-    const { lines } = mount(t, props, { columns: 120, rows: 36 })
-    await setTimeout(60)
+    const { lines, settled } = mount(t, props, {
+      columns: 120,
+      rows: 36,
+    })
+    await settled(0)
     t.notOk(lines().some(l => flagOf(l, 120)))
     t.notOk(lines().some(l => l.includes('SECURITY')))
   })
@@ -2305,7 +2378,7 @@ t.test('advisories', async t => {
   t.test('a filter that reads advisories is no lookup', async t => {
     // what a filter's own lookup leaves in the diff: it compares
     // nothing, so nothing is said of it
-    const { lines } = mount(
+    const { lines, settled } = mount(
       t,
       {
         ...props,
@@ -2323,7 +2396,7 @@ t.test('advisories', async t => {
       },
       { columns: 120, rows: 36 },
     )
-    await setTimeout(60)
+    await settled(0)
     const frame = lines()
     t.match(
       frame[1],
@@ -2339,12 +2412,12 @@ t.test('advisories', async t => {
   })
 
   t.test('the name of a direct dependency is bold', async t => {
-    const { raw } = mount(
+    const { raw, settled } = mount(
       t,
       { ...audited, color: true },
       { columns: 120, rows: 36 },
     )
-    await setTimeout(60)
+    await settled(0)
     const is = (text: string, styles: number[], line = text) =>
       t.strictSame(styleAt(raw(), text, line), styles, line)
     is('@astrojs/check', [BOLD], '! @astrojs/check')
@@ -2353,12 +2426,12 @@ t.test('advisories', async t => {
   })
 
   t.test('without colour', async t => {
-    const { lines, raw } = mount(
+    const { lines, raw, settled } = mount(
       t,
       withLookup(props, { status: 'timeout', introduced, fixed }),
       { columns: 80, rows: 24 },
     )
-    await setTimeout(60)
+    await settled(0)
     t.notOk(raw().includes('\u{1b}'), 'no escape sequence')
     const frame = lines()
     t.match(
@@ -2377,7 +2450,11 @@ t.test('advisories', async t => {
     const bad =
       '\u{0}\u{7}\u{1b}[2J\u{1b}]8;;https://x.example\u{7}\r\n'
     const odd = '\u{9b}\u{202e}\u{200b}'
-    const { press, raw: frame } = mount(
+    const {
+      press,
+      raw: frame,
+      settled,
+    } = mount(
       t,
       withLookup(props, {
         introduced: [
@@ -2393,7 +2470,7 @@ t.test('advisories', async t => {
       }),
       { columns: 120, rows: 36 },
     )
-    await setTimeout(60)
+    await settled(0)
     const clean = (what: string) =>
       t.strictSame(
         frame()
@@ -2458,10 +2535,10 @@ const spinningShort = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] looking up {3}\? legend/
 
 t.test('the lookup behind s', async t => {
   t.test('one that completes', async t => {
-    const settled = deferred()
-    const { audit, calls } = lookups(() => settled.promise)
-    const { press, lines } = mount(t, { audit })
-    await setTimeout(60)
+    const pending = deferred()
+    const { audit, calls } = lookups(() => pending.promise)
+    const { press, lines, settled } = mount(t, { audit })
+    await settled(0)
     let frame = lines()
     // `i hidden` and `d direct` give way to it
     t.match(
@@ -2494,8 +2571,8 @@ t.test('the lookup behind s', async t => {
     await press('s')
     t.equal(calls(), 1, 'one at a time')
 
-    settled.settle(answer({ introduced, fixed }))
-    await setTimeout(60)
+    pending.settle(answer({ introduced, fixed }))
+    await settled()
     frame = lines()
     // the section, the flag column and the header's counts
     t.match(
@@ -2522,8 +2599,12 @@ t.test('the lookup behind s', async t => {
 
   t.test('the cursor never moved stays on its row', async t => {
     const { audit } = lookups(async () => answer({ introduced }))
-    const { press } = mount(t, { audit }, { columns: 120, rows: 36 })
-    await setTimeout(60)
+    const { press, settled } = mount(
+      t,
+      { audit },
+      { columns: 120, rows: 36 },
+    )
+    await settled(0)
     const frame = await press('s')
     t.match(frame[3], /^ 4 SECURITY/)
     t.equal(
@@ -2540,12 +2621,12 @@ t.test('the lookup behind s', async t => {
       async () => answer({ status: 'failed', checked: 0 }),
       async () => answer({ introduced, fixed }),
     )
-    const { press, raw } = mount(
+    const { press, raw, settled } = mount(
       t,
       { audit, color: true },
       { columns: 120, rows: 36 },
     )
-    await setTimeout(60)
+    await settled(0)
     let frame = await press('s')
     t.match(
       frame.at(-1),
@@ -2577,8 +2658,12 @@ t.test('the lookup behind s', async t => {
         introduced: introduced.slice(0, 2),
       }),
     )
-    const { press } = mount(t, { audit }, { columns: 120, rows: 36 })
-    await setTimeout(60)
+    const { press, settled } = mount(
+      t,
+      { audit },
+      { columns: 120, rows: 36 },
+    )
+    await settled(0)
     const frame = await press('s')
     t.match(frame.at(-1), / {3}s advisories: lookup timed out {3}/)
     // what it found before it timed out
@@ -2595,8 +2680,12 @@ t.test('the lookup behind s', async t => {
     const { audit } = lookups(async () => {
       throw new Error('offline')
     })
-    const { press } = mount(t, { audit }, { columns: 120, rows: 36 })
-    await setTimeout(60)
+    const { press, settled } = mount(
+      t,
+      { audit },
+      { columns: 120, rows: 36 },
+    )
+    await settled(0)
     const frame = await press('s')
     t.match(frame.at(-1), / {3}s advisories: lookup failed {3}/)
     t.match(frame[1], / {3}13 changed {3}advisory lookup failed {3}/)
@@ -2614,12 +2703,12 @@ t.test('the lookup behind s', async t => {
           `${columns}x${rows}${color ? ', colour' : ''}`,
           async t => {
             const { audit } = lookups()
-            const { press, lines, raw } = mount(
+            const { press, lines, raw, settled } = mount(
               t,
               { audit, color },
               { columns, rows },
             )
-            await setTimeout(60)
+            await settled(0)
             fits(t, lines(), columns, rows)
             t.match(lines().at(-1), / s advisories /)
             const frame = await press('s')
@@ -2651,8 +2740,12 @@ t.test('the lookup behind s', async t => {
         ],
       }),
     )
-    const { press } = mount(t, { audit }, { columns: 120, rows: 36 })
-    await setTimeout(60)
+    const { press, settled } = mount(
+      t,
+      { audit },
+      { columns: 120, rows: 36 },
+    )
+    await settled(0)
     let frame = await press('s')
     t.match(frame[3], /^ 4 SECURITY/)
     t.match(
@@ -2685,8 +2778,12 @@ t.test('the lookup behind s', async t => {
           ],
         }),
     )
-    const { press } = mount(t, { audit }, { columns: 120, rows: 36 })
-    await setTimeout(60)
+    const { press, settled } = mount(
+      t,
+      { audit },
+      { columns: 120, rows: 36 },
+    )
+    await settled(0)
     await press('s')
     let frame = await press('g')
     t.equal(cursorName(frame), '! @astrojs/check')
@@ -2711,8 +2808,12 @@ t.test('the lookup behind s', async t => {
       const { audit } = lookups(async () =>
         answer({ status, checked: 0 }),
       )
-      const { press } = mount(t, { audit }, { columns, rows: 24 })
-      await setTimeout(60)
+      const { press, settled } = mount(
+        t,
+        { audit },
+        { columns, rows: 24 },
+      )
+      await settled(0)
       const frame = await press('s')
       t.match(frame.at(-1), footer, `${status} at ${columns}`)
       fits(t, frame, columns, 24)
@@ -2720,11 +2821,11 @@ t.test('the lookup behind s', async t => {
   })
 
   t.test('with --audit there is none to make', async t => {
-    const { press, lines } = mount(t, audited, {
+    const { press, lines, settled } = mount(t, audited, {
       columns: 120,
       rows: 36,
     })
-    await setTimeout(60)
+    await settled(0)
     t.notOk(lines().at(-1)?.includes('advisories'))
     const frame = await press('s')
     t.notOk(frame.at(-1)?.includes('advisories'))
@@ -2732,17 +2833,17 @@ t.test('the lookup behind s', async t => {
   })
 
   t.test('Ctrl+C while it runs', async t => {
-    const settled = deferred()
-    const { audit } = lookups(() => settled.promise)
-    const { app, press, raw } = mount(t, { audit })
-    await setTimeout(60)
+    const pending = deferred()
+    const { audit } = lookups(() => pending.promise)
+    const { app, press, raw, settled } = mount(t, { audit })
+    await settled(0)
     t.match((await press('s')).at(-1), spinning)
     await press('\u{3}')
     t.equal(await app.waitUntilExit(), 130, 'at once')
     // what it returns once the viewer closed is not drawn
     const last = raw()
-    settled.settle(answer({ introduced }))
-    await setTimeout(60)
+    pending.settle(answer({ introduced }))
+    await settled()
     t.equal(raw(), last)
   })
 })
@@ -2778,20 +2879,20 @@ t.test('speed', async t => {
 
 t.test('exit', async t => {
   t.test('q', async t => {
-    const { app, press } = mount(t)
-    await setTimeout(60)
+    const { app, press, settled } = mount(t)
+    await settled(0)
     await press('jq')
     t.equal(await app.waitUntilExit(), 0)
   })
   t.test('Ctrl+C', async t => {
-    const { app, press } = mount(t)
-    await setTimeout(60)
+    const { app, press, settled } = mount(t)
+    await settled(0)
     await press('\u{3}')
     t.equal(await app.waitUntilExit(), 130)
   })
   t.test('Ctrl+C after other keys in one read', async t => {
-    const { app, press } = mount(t)
-    await setTimeout(60)
+    const { app, press, settled } = mount(t)
+    await settled(0)
     await press('/jj\u{3}')
     t.equal(await app.waitUntilExit(), 130)
   })
