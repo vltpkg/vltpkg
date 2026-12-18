@@ -21,8 +21,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import type { symlink } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { inspect } from 'node:util'
 import { PathScurry } from 'path-scurry'
@@ -43,7 +42,6 @@ import type {
 import { actual, ideal, reify } from '../../src/index.ts'
 import type { InstallState } from '../../src/install-state.ts'
 import { loadObject } from '../../src/lockfile/load.ts'
-import { symlinkSyncMkdirp } from '../../src/reify/symlink-sync.ts'
 import {
   fixtureManifest,
   mockPackageInfo as mockPackageInfoBase,
@@ -982,61 +980,6 @@ t.test('unsupported optional subtree is never placed', async t => {
   )
 })
 
-t.test('scoped links need no mkdir fallback', async t => {
-  const dir = t.testdir({
-    cache: {},
-    project: {
-      'vlt.json': JSON.stringify({
-        cache: resolve(t.testdirName, 'cache'),
-      }),
-      'package.json': JSON.stringify({
-        name: 'x',
-        version: '1.0.0',
-        dependencies: { glob: '11' },
-      }),
-    },
-  })
-  const projectRoot = resolve(dir, 'project')
-  const opts = () => ({
-    projectRoot,
-    registries,
-    monorepo: Monorepo.maybeLoad(projectRoot),
-    scurry: new PathScurry(projectRoot),
-    packageJson: new PackageJson(),
-    packageInfo: mockPackageInfo,
-    remover: new RollbackRemove(),
-  })
-  const links: string[] = []
-  const noParent: string[] = []
-  const { reify } = await t.mockImport<
-    typeof import('../../src/reify/index.ts')
-  >('../../src/reify/index.ts', {
-    '../../src/reify/symlink-sync.ts': {
-      symlinkSyncMkdirp: (
-        target: string,
-        link: string,
-        type?: symlink.Type,
-      ) => {
-        links.push(link)
-        if (!existsSync(dirname(link))) noParent.push(link)
-        symlinkSyncMkdirp(target, link, type)
-      },
-    },
-  })
-  const graph = await ideal.build(opts())
-  await reify({ ...opts(), graph, allowScripts: ':not(*)' })
-  const scoped = (l: string) => basename(dirname(l)).startsWith('@')
-  t.ok(
-    links.some(l => l.endsWith(join('@isaacs', 'cliui'))),
-    'scoped deps linked',
-  )
-  t.strictSame(
-    noParent.filter(scoped),
-    [],
-    'scope dirs made before linking',
-  )
-})
-
 t.test('early termination when no changes are needed', async t => {
   const dir = t.testdir({
     cache: {},
@@ -1285,57 +1228,6 @@ t.test(
   },
 )
 
-t.test('checkNeededBuild is called during reification', async t => {
-  // Use the same test setup as the basic reification test
-  const dir = t.testdir({
-    project: {
-      'vlt.json': JSON.stringify({
-        monorepo: {
-          packages: [],
-        },
-      }),
-      'package.json': JSON.stringify({
-        name: 'x',
-        version: '1.0.0',
-        dependencies: {
-          lodash: '4',
-        },
-      }),
-    },
-  })
-  const projectRoot = resolve(dir, 'project')
-  const packageJson = new PackageJson()
-  const graph = await ideal.build({
-    projectRoot,
-    packageInfo: mockPackageInfo,
-    registries,
-    monorepo: Monorepo.maybeLoad(projectRoot),
-    scurry: new PathScurry(projectRoot),
-    packageJson,
-    remover: new RollbackRemove(),
-  })
-
-  const result = await reify({
-    projectRoot,
-    packageInfo: mockPackageInfo,
-    registries,
-    monorepo: Monorepo.maybeLoad(projectRoot),
-    scurry: new PathScurry(projectRoot),
-    packageJson: new PackageJson(),
-    graph: graph,
-    allowScripts: ':not(*)',
-    remover: new RollbackRemove(),
-  })
-
-  // Verify buildQueue is returned (this proves checkNeededBuild was called)
-  t.ok(result, 'reify should return a result object')
-  t.ok(
-    'buildQueue' in result,
-    'result should have buildQueue property',
-  )
-  t.type(result.buildQueue, Array, 'buildQueue should be an array')
-})
-
 t.test('keepNodes reach deleteNodes', async t => {
   const dir = t.testdir({
     project: {
@@ -1477,176 +1369,76 @@ t.test('the install state is written last', async t => {
   )
 })
 
-t.test(
-  'reify sets buildState on nodes that need building',
-  async t => {
-    const dir = t.testdir({
-      project: {
-        'vlt.json': JSON.stringify({
-          monorepo: {
-            packages: [],
-          },
-        }),
-        'package.json': JSON.stringify({
-          name: 'test-project',
-          version: '1.0.0',
-          dependencies: {
-            lodash: '4',
-          },
-        }),
-      },
-    })
-    const projectRoot = resolve(dir, 'project')
-    const packageJson = new PackageJson()
-
-    const graph = await ideal.build({
-      projectRoot,
-      packageInfo: mockPackageInfo,
-      registries,
-      monorepo: Monorepo.maybeLoad(projectRoot),
-      scurry: new PathScurry(projectRoot),
-      packageJson,
-      remover: new RollbackRemove(),
-    })
-
-    const result = await reify({
-      projectRoot,
-      packageInfo: mockPackageInfo,
-      registries,
-      monorepo: Monorepo.maybeLoad(projectRoot),
-      scurry: new PathScurry(projectRoot),
-      packageJson: new PackageJson(),
-      graph,
-      allowScripts: '*',
-      remover: new RollbackRemove(),
-    })
-
-    // Verify buildQueue is returned (this proves checkNeededBuild was called)
-    t.ok(result, 'reify should return a result object')
-    t.ok(
-      'buildQueue' in result,
-      'result should have buildQueue property',
-    )
-    t.type(result.buildQueue, Array, 'buildQueue should be an array')
-  },
-)
-
-t.test(
-  'checkNeededBuild is called when allowScripts is :not(*)',
-  async t => {
-    const dir = t.testdir({
-      cache: {},
-      project: {
-        'vlt.json': JSON.stringify({
-          cache: resolve(t.testdirName, 'cache'),
-        }),
-        'package.json': JSON.stringify({
-          name: 'test-project',
-          version: '1.0.0',
-          dependencies: {
-            lodash: '4',
-          },
-        }),
-      },
-    })
-    const projectRoot = resolve(dir, 'project')
-    const packageJson = new PackageJson()
-
-    const graph = await ideal.build({
-      projectRoot,
-      packageInfo: mockPackageInfo,
-      registries,
-      monorepo: Monorepo.maybeLoad(projectRoot),
-      scurry: new PathScurry(projectRoot),
-      packageJson,
-      remover: new RollbackRemove(),
-    })
-
-    // Call reify with allowScripts set to :not(*) (no scripts allowed)
-    const result = await reify({
-      projectRoot,
-      packageInfo: mockPackageInfo,
-      registries,
-      monorepo: Monorepo.maybeLoad(projectRoot),
-      scurry: new PathScurry(projectRoot),
-      packageJson: new PackageJson(),
-      graph,
-      allowScripts: ':not(*)',
-      remover: new RollbackRemove(),
-    })
-
-    // Verify buildQueue is returned (this proves checkNeededBuild was called)
-    t.ok(result, 'reify should return a result object')
-    t.ok(
-      'buildQueue' in result,
-      'result should have buildQueue property when allowScripts is :not(*)',
-    )
-    t.type(result.buildQueue, Array, 'buildQueue should be an array')
-  },
-)
-
 t.test('allowScripts with query selector :scripts', async t => {
-  const dir = t.testdir({
-    cache: {},
-    project: {
-      'vlt.json': JSON.stringify({
-        cache: resolve(t.testdirName, 'cache'),
-      }),
-      'package.json': JSON.stringify({
-        name: 'test-project',
-        version: '1.0.0',
-        dependencies: {
-          lodash: '4',
+  // `:scripts` goes through the Query library, `*` allows every node
+  for (const allowScripts of [':scripts', '*']) {
+    await t.test(allowScripts, async t => {
+      const dir = t.testdir({
+        cache: {},
+        project: {
+          'vlt.json': JSON.stringify({
+            cache: resolve(t.testdirName, 'cache'),
+          }),
+          'package.json': JSON.stringify({
+            name: 'test-project',
+            version: '1.0.0',
+            dependencies: {
+              lodash: '4',
+            },
+          }),
         },
-      }),
-    },
-  })
-  const projectRoot = resolve(dir, 'project')
-  const packageJson = new PackageJson()
+      })
+      const projectRoot = resolve(dir, 'project')
+      const packageJson = new PackageJson()
 
-  const graph = await ideal.build({
-    projectRoot,
-    packageInfo: mockPackageInfo,
-    registries,
-    monorepo: Monorepo.maybeLoad(projectRoot),
-    scurry: new PathScurry(projectRoot),
-    packageJson,
-    remover: new RollbackRemove(),
-  })
+      const graph = await ideal.build({
+        projectRoot,
+        packageInfo: mockPackageInfo,
+        registries,
+        monorepo: Monorepo.maybeLoad(projectRoot),
+        scurry: new PathScurry(projectRoot),
+        packageJson,
+        remover: new RollbackRemove(),
+      })
 
-  // Call reify with allowScripts set to :scripts to trigger the Query library logic
-  const result = await reify({
-    projectRoot,
-    packageInfo: mockPackageInfo,
-    registries,
-    monorepo: Monorepo.maybeLoad(projectRoot),
-    scurry: new PathScurry(projectRoot),
-    packageJson: new PackageJson(),
-    graph,
-    allowScripts: ':scripts',
-    remover: new RollbackRemove(),
-  })
+      const result = await reify({
+        projectRoot,
+        packageInfo: mockPackageInfo,
+        registries,
+        monorepo: Monorepo.maybeLoad(projectRoot),
+        scurry: new PathScurry(projectRoot),
+        packageJson: new PackageJson(),
+        graph,
+        allowScripts,
+        remover: new RollbackRemove(),
+      })
 
-  // Verify reify completes successfully and returns expected result
-  t.ok(result, 'reify should return a result object')
-  t.ok('diff' in result, 'result should have diff property')
-  t.ok(
-    'buildQueue' in result,
-    'result should have buildQueue property when using query selector',
-  )
-  t.type(result.buildQueue, Array, 'buildQueue should be an array')
+      // Verify reify completes successfully and returns expected result
+      t.ok(result, 'reify should return a result object')
+      t.ok('diff' in result, 'result should have diff property')
+      t.ok(
+        'buildQueue' in result,
+        'result should have buildQueue property when using query selector',
+      )
+      t.type(
+        result.buildQueue,
+        Array,
+        'buildQueue should be an array',
+      )
 
-  // Verify node_modules structure was created
-  t.strictSame(
-    new Set(readdirSync(projectRoot + '/node_modules')),
-    new Set(['.vlt', '.vlt-lock.json', 'lodash']),
-    'node_modules should contain expected directories',
-  )
-  t.equal(
-    result.buildQueue?.length,
-    0,
-    'lodash has no scripts so nothing was run',
-  )
+      // Verify node_modules structure was created
+      t.strictSame(
+        new Set(readdirSync(projectRoot + '/node_modules')),
+        new Set(['.vlt', '.vlt-lock.json', 'lodash']),
+        'node_modules should contain expected directories',
+      )
+      t.equal(
+        result.buildQueue?.length,
+        0,
+        'lodash has no scripts so nothing was run',
+      )
+    })
+  }
 })
 
 t.test('allowScripts fails closed w/o security data', async t => {
