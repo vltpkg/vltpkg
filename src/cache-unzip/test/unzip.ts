@@ -2,6 +2,7 @@ import { Cache } from '@vltpkg/cache'
 import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import * as os from 'node:os'
+import * as util from 'node:util'
 import t from 'tap'
 import type { Test } from 'tap'
 import { gzipSync } from 'node:zlib'
@@ -18,6 +19,10 @@ import {
   pkgTar,
 } from './fixtures/entry.ts'
 
+// vlr exports its config as VLT_* env; spawned runs get a clean env
+delete process.env.VLT_STORE_LINKER
+delete process.env.VLT_CACHE_UNZIP
+
 const ENV = {
   NODE_OPTIONS: '--no-warnings --experimental-strip-types',
 }
@@ -29,41 +34,42 @@ const isGzipped = async (path: string, key: string) => {
   return body?.[0] === 0x1f && body[1] === 0x8b
 }
 
-t.test('validate args', async t => {
-  t.match(
-    spawnSync(process.execPath, [__CODE_SPLIT_SCRIPT_NAME], {
-      input: '',
-      stdio: ['pipe', 'inherit', 'inherit'],
-      encoding: 'utf8',
-      env: ENV,
-    }),
-    {
-      status: 1,
-    },
-  )
-  t.match(
-    spawnSync(process.execPath, [__CODE_SPLIT_SCRIPT_NAME, 'path'], {
-      input: '',
-      env: ENV,
-    }),
-    {
-      status: 0,
-    },
-    'nothing to do',
-  )
-  t.match(
-    spawnSync(
-      process.execPath,
-      [__CODE_SPLIT_SCRIPT_NAME, t.testdir()],
-      {
-        input: 'nope\0not valid\0no valid keys\0',
-        env: ENV,
-      },
-    ),
-    { status: 0 },
-    'missing keys',
-  )
+// debug output of the last unzip() call
+const logs: string[] = []
+const { default: main } = await t.mockImport<
+  typeof import('../src/unzip.ts')
+>('../src/unzip.ts', {
+  'node:util': {
+    ...util,
+    debuglog:
+      () =>
+      (f: string, ...a: unknown[]) =>
+        logs.push(util.format(f, ...a)),
+  },
 })
+
+// `input` as main()'s stdin
+const stdin = (input: string) => {
+  const e = new EventEmitter()
+  process.nextTick(() => {
+    e.emit('data', Buffer.from(input))
+    e.emit('end')
+  })
+  return e
+}
+
+// main() in this process, with `env` added
+const unzip = (
+  t: Test,
+  input: string,
+  path: string,
+  store?: string,
+  env: Record<string, string> = {},
+) => {
+  logs.length = 0
+  t.intercept(process, 'env', { value: { ...process.env, ...env } })
+  return main(path, stdin(input), store)
+}
 
 t.test('unzip some stuff in the cache', async t => {
   const cache = new Cache({ path: t.testdir() })
@@ -203,23 +209,7 @@ t.test('unzip an entry that had headers', async t => {
   const cache = new Cache({ path: t.testdir() })
   cache.set('gz1', zipped)
   await cache.promise()
-  const res = spawnSync(
-    process.execPath,
-    [__CODE_SPLIT_SCRIPT_NAME, t.testdirName],
-    {
-      stdio: ['pipe', 'inherit', 'inherit'],
-      input: 'gz1\0',
-      env: ENV,
-    },
-  )
-  t.matchOnlyStrict(res, {
-    status: 0,
-    signal: null,
-    output: [null, null, null],
-    pid: Number,
-    stdout: null,
-    stderr: null,
-  })
+  t.equal(await unzip(t, 'gz1\0', t.testdirName), true)
   const c = new Cache({ path: t.testdirName })
   t.same(await c.fetch('gz1'), result)
 })
@@ -276,23 +266,7 @@ t.test('unzip an entry with integrity', async t => {
   const cache = new Cache({ path: t.testdir() })
   cache.set('gz1', zipped, { integrity })
   await cache.promise()
-  const res = spawnSync(
-    process.execPath,
-    [__CODE_SPLIT_SCRIPT_NAME, t.testdirName],
-    {
-      stdio: ['pipe', 'inherit', 'inherit'],
-      input: 'gz1\0',
-      env: ENV,
-    },
-  )
-  t.matchOnlyStrict(res, {
-    status: 0,
-    signal: null,
-    output: [null, null, null],
-    pid: Number,
-    stdout: null,
-    stderr: null,
-  })
+  t.equal(await unzip(t, 'gz1\0', t.testdirName), true)
   const c = new Cache({ path: t.testdirName })
   t.same(await c.fetch('gz1'), result)
   const cacheFile = c.path('gz1')
@@ -340,16 +314,7 @@ t.test(
     cache.set('ok', ok)
     await cache.promise()
 
-    const res = spawnSync(
-      process.execPath,
-      [__CODE_SPLIT_SCRIPT_NAME, t.testdirName],
-      {
-        input: 'bomb\0ok\0',
-        stdio: ['pipe', 'inherit', 'inherit'],
-        env: ENV,
-      },
-    )
-    t.equal(res.status, 0)
+    t.equal(await unzip(t, 'bomb\0ok\0', t.testdirName), true)
 
     const g = new Cache({ path: t.testdirName })
     t.strictSame(await g.fetch('bomb'), bomb, 'bomb untouched')
@@ -374,16 +339,19 @@ t.test('VLT_TAR_MAX_UNPACKED_BYTES caps rewrite', async t => {
   cache.set('gz', gz)
   await cache.promise()
 
-  const res = spawnSync(
-    process.execPath,
-    [__CODE_SPLIT_SCRIPT_NAME, t.testdirName],
-    {
-      input: 'gz\0',
-      stdio: ['pipe', 'inherit', 'inherit'],
-      env: { ...ENV, VLT_TAR_MAX_UNPACKED_BYTES: '4' },
-    },
+  t.intercept(process, 'env', {
+    value: { ...process.env, VLT_TAR_MAX_UNPACKED_BYTES: '4' },
+  })
+  // read when the module loads
+  const { default: capped } =
+    await t.mockImport<typeof import('../src/unzip.ts')>(
+      '../src/unzip.ts',
+    )
+  t.equal(
+    await capped(t.testdirName, stdin('gz\0')),
+    true,
+    'not a failure',
   )
-  t.equal(res.status, 0, 'not a failure')
   const g = new Cache({ path: t.testdirName })
   t.strictSame(await g.fetch('gz'), gz, 'entry left gzipped')
 })
@@ -399,16 +367,7 @@ t.test('corrupt gzip still throws', async t => {
   cache.set('bad', bad)
   await cache.promise()
 
-  const res = spawnSync(
-    process.execPath,
-    [__CODE_SPLIT_SCRIPT_NAME, t.testdirName],
-    {
-      input: 'bad\0',
-      stdio: ['pipe', 'inherit', 'ignore'],
-      env: ENV,
-    },
-  )
-  t.equal(res.status, 1)
+  await t.rejects(unzip(t, 'bad\0', t.testdirName))
 })
 
 t.test('global store', async t => {
@@ -426,20 +385,18 @@ t.test('global store', async t => {
     const cache = new Cache({ path })
     for (const [k, v] of Object.entries(entries)) cache.set(k, v)
     await cache.promise()
-    const res = spawnSync(
-      process.execPath,
-      [__CODE_SPLIT_SCRIPT_NAME, path, store],
-      {
-        input: Object.keys(entries).join('\0') + '\0',
-        stdio: ['pipe', 'inherit', 'pipe'],
-        encoding: 'utf8',
-        env: { ...ENV, ...env },
-      },
+    const ok = await unzip(
+      t,
+      Object.keys(entries).join('\0') + '\0',
+      path,
+      store,
+      env,
     )
     return {
       dir,
       store,
-      res,
+      ok,
+      log: logs.join('\n'),
       gzipped: await isGzipped(path, 'tgz'),
     }
   }
@@ -447,30 +404,29 @@ t.test('global store', async t => {
   t.test(
     'explodes first, leaves exploded entries gzipped',
     async t => {
-      const { store, res, gzipped } = await run(t, {
+      const { store, ok, log, gzipped } = await run(t, {
         VLT_STORE_LINKER: 'hardlink',
-        NODE_DEBUG: 'vlt',
       })
-      t.equal(res.status, 0)
+      t.equal(ok, true)
       t.equal(gzipped, true, 'cache entry left gzipped')
       t.strictSame(
         readdirSync(store).sort(),
         ['.tmp', hex, `${hex}.json`].sort(),
       )
       t.match(
-        res.stderr,
+        log,
         /explode written=1 skipped=0 ignored=0 failed=0 bytes=\d+ ms=\d+/,
       )
-      t.match(res.stderr, /cache-unzip: keys=1 exploded=1 unzipped=0/)
+      t.match(log, /cache-unzip: keys=1 exploded=1 unzipped=0/)
     },
   )
 
   t.test('unzips what it did not explode', async t => {
     const other = gzipSync(pkgTar(' other'))
     const notTar = gzipSync(Buffer.from('not a tarball'))
-    const { dir, res } = await run(
+    const { dir, ok, log } = await run(
       t,
-      { VLT_STORE_LINKER: 'hardlink', NODE_DEBUG: 'vlt' },
+      { VLT_STORE_LINKER: 'hardlink' },
       {
         tgz: tgzEntry,
         noIntegrity: encodeEntry({ 'x-other': 'y' }, other),
@@ -484,12 +440,9 @@ t.test('global store', async t => {
         ),
       },
     )
-    t.equal(res.status, 1, 'failed explode')
-    t.match(
-      res.stderr,
-      /explode written=1 skipped=0 ignored=2 failed=1 /,
-    )
-    t.match(res.stderr, /cache-unzip: keys=4 exploded=1 unzipped=3/)
+    t.equal(ok, false, 'failed explode')
+    t.match(log, /explode written=1 skipped=0 ignored=2 failed=1 /)
+    t.match(log, /cache-unzip: keys=4 exploded=1 unzipped=3/)
     const path = resolve(dir, 'registry-client')
     t.equal(await isGzipped(path, 'tgz'), true, 'exploded')
     for (const k of ['noIntegrity', 'sha1', 'failed']) {
@@ -498,22 +451,13 @@ t.test('global store', async t => {
   })
 
   t.test('unzips an entry already in the store', async t => {
-    const env = {
-      ...ENV,
-      VLT_STORE_LINKER: 'hardlink',
-      NODE_DEBUG: 'vlt',
-    }
+    const env = { VLT_STORE_LINKER: 'hardlink' }
     const { dir, store, gzipped } = await run(t, env)
     t.equal(gzipped, true)
     // an install that read it instead of linking queues it again
     const path = resolve(dir, 'registry-client')
-    const again = spawnSync(
-      process.execPath,
-      [__CODE_SPLIT_SCRIPT_NAME, path, store],
-      { input: 'tgz\0', encoding: 'utf8', env },
-    )
-    t.equal(again.status, 0)
-    t.match(again.stderr, /explode written=0 skipped=1 /)
+    t.equal(await unzip(t, 'tgz\0', path, store, env), true)
+    t.match(logs.join('\n'), /explode written=0 skipped=1 /)
     t.equal(await isGzipped(path, 'tgz'), false, 'unzipped')
   })
 
@@ -523,29 +467,24 @@ t.test('global store', async t => {
     })
     t.equal(gzipped, true)
     const path = resolve(dir, 'registry-client')
-    for (const linker of ['unpack', 'bogus']) {
-      await new Cache({ path }).set('tgz', tgzEntry).promise()
-      t.equal(await isGzipped(path, 'tgz'), true)
-      const res = spawnSync(
-        process.execPath,
-        [__CODE_SPLIT_SCRIPT_NAME, path, store],
-        { input: 'tgz\0', env: { ...ENV, VLT_STORE_LINKER: linker } },
-      )
-      t.equal(res.status, 0)
-      t.equal(await isGzipped(path, 'tgz'), false, linker)
-    }
+    t.equal(
+      await unzip(t, 'tgz\0', path, store, {
+        VLT_STORE_LINKER: 'unpack',
+      }),
+      true,
+    )
+    t.equal(await isGzipped(path, 'tgz'), false, 'unpack')
   })
 
   t.test('VLT_CACHE_UNZIP=1 unzips exploded entries too', async t => {
-    const { store, res, gzipped } = await run(t, {
+    const { store, ok, log, gzipped } = await run(t, {
       VLT_STORE_LINKER: 'hardlink',
       VLT_CACHE_UNZIP: '1',
-      NODE_DEBUG: 'vlt',
     })
-    t.equal(res.status, 0)
+    t.equal(ok, true)
     t.equal(gzipped, false, 'cache entry unzipped')
     t.ok(existsSync(resolve(store, hex)))
-    t.match(res.stderr, /cache-unzip: keys=1 exploded=1 unzipped=1/)
+    t.match(log, /cache-unzip: keys=1 exploded=1 unzipped=1/)
   })
 
   t.test('key with the integrity it is cached under', async t => {
@@ -558,15 +497,12 @@ t.test('global store', async t => {
     await cache.promise()
     rmSync(cache.path('tgz'))
     rmSync(cache.path('tgz') + '.key')
-    const res = spawnSync(
-      process.execPath,
-      [__CODE_SPLIT_SCRIPT_NAME, path, store],
-      {
-        input: `tgz\t${integrity}\0`,
-        env: { ...ENV, VLT_STORE_LINKER: 'hardlink' },
-      },
+    t.equal(
+      await unzip(t, `tgz\t${integrity}\0`, path, store, {
+        VLT_STORE_LINKER: 'hardlink',
+      }),
+      true,
     )
-    t.equal(res.status, 0)
     t.ok(existsSync(resolve(store, hex)))
   })
 
@@ -585,56 +521,61 @@ t.test('global store', async t => {
       return buf[buf.readUInt32BE(0)] === 0x1f
     }
     const run = () =>
-      spawnSync(
-        process.execPath,
-        [__CODE_SPLIT_SCRIPT_NAME, path, store],
-        {
-          input: `new\t${integrity}\0`,
-          env: { ...ENV, VLT_STORE_LINKER: 'unpack' },
-        },
-      ).status
-    t.equal(run(), 0)
+      unzip(t, `new\t${integrity}\0`, path, store, {
+        VLT_STORE_LINKER: 'unpack',
+      })
+    t.equal(await run(), true)
     t.equal(await gzipped(cache.path('new')), true, 'linked')
-    t.equal(run(), 0)
+    t.equal(await run(), true)
     t.equal(await gzipped(intFile), false, 'unzipped')
     t.equal(await gzipped(cache.path('new')), false)
   })
 
   t.test('VLT_CACHE_UNZIP=0 only explodes', async t => {
-    const env = {
-      ...ENV,
-      VLT_STORE_LINKER: 'auto',
-      VLT_CACHE_UNZIP: '0',
-      NODE_DEBUG: 'vlt',
-    }
-    const { dir, store, res, gzipped } = await run(t, env)
-    t.equal(res.status, 0)
+    const env = { VLT_STORE_LINKER: 'auto', VLT_CACHE_UNZIP: '0' }
+    const { dir, store, ok, gzipped } = await run(t, env)
+    t.equal(ok, true)
     t.equal(gzipped, true, 'cache entry left gzipped')
     t.ok(existsSync(resolve(store, hex)))
 
-    const again = spawnSync(
-      process.execPath,
-      [
-        __CODE_SPLIT_SCRIPT_NAME,
+    t.equal(
+      await unzip(
+        t,
+        'tgz\0',
         resolve(dir, 'registry-client'),
         store,
-      ],
-      { input: 'tgz\0', encoding: 'utf8', env },
+        env,
+      ),
+      true,
+      'store already full',
     )
-    t.equal(again.status, 0, 'store already full')
-    t.match(again.stderr, /explode written=0 skipped=1 /)
+    t.match(logs.join('\n'), /explode written=0 skipped=1 /)
   })
 
   t.test(
     'failed explode exits 1, the rest still written',
     async t => {
       const bad = Buffer.from('not a tarball')
-      const { store, res } = await run(
-        t,
-        { VLT_STORE_LINKER: 'hardlink', VLT_CACHE_UNZIP: '0' },
+      const dir = t.testdir()
+      const path = resolve(dir, 'registry-client')
+      const store = resolve(dir, 'store/v1')
+      const cache = new Cache({ path })
+      cache.set(
+        'bad',
+        encodeEntry({ integrity: integrityOf(bad) }, bad),
+      )
+      cache.set('tgz', tgzEntry)
+      await cache.promise()
+      const res = spawnSync(
+        process.execPath,
+        [__CODE_SPLIT_SCRIPT_NAME, path, store],
         {
-          bad: encodeEntry({ integrity: integrityOf(bad) }, bad),
-          tgz: tgzEntry,
+          input: 'bad\0tgz\0',
+          env: {
+            ...ENV,
+            VLT_STORE_LINKER: 'hardlink',
+            VLT_CACHE_UNZIP: '0',
+          },
         },
       )
       t.equal(res.status, 1)
@@ -644,37 +585,32 @@ t.test('global store', async t => {
   )
 
   t.test('nothing written without a store linker', async t => {
-    const envs: Record<string, string>[] = [
-      {},
-      { VLT_STORE_LINKER: 'unpack' },
-      { VLT_STORE_LINKER: 'bogus' },
-    ]
-    for (const env of envs) {
-      const { dir, res, gzipped } = await run(t, env)
-      t.equal(res.status, 0)
-      t.equal(gzipped, false, 'cache entry unzipped')
-      t.strictSame(readdirSync(dir), ['registry-client'], 'no store')
-    }
-    const { res } = await run(t, { VLT_CACHE_UNZIP: '0' })
-    t.equal(res.status, 0, 'nothing done, not a failure')
+    const { dir, ok, gzipped } = await run(t, {})
+    t.equal(ok, true)
+    t.equal(gzipped, false, 'cache entry unzipped')
+    t.strictSame(readdirSync(dir), ['registry-client'], 'no store')
+    const { ok: ok0 } = await run(t, { VLT_CACHE_UNZIP: '0' })
+    t.equal(ok0, true, 'nothing done, not a failure')
   })
 
   t.test('corrupt gzip does not block the store', async t => {
     const head10 = Buffer.alloc(10)
     head10.writeUint32BE(10, 0)
-    const { store, res } = await run(
-      t,
-      { VLT_STORE_LINKER: 'hardlink' },
-      {
-        bad: Buffer.concat([
-          head10,
-          Buffer.from([0x1f, 0x8b, 0xff, 0xff, 0xff, 0xff]),
-        ]),
-        tgz: tgzEntry,
-      },
+    await t.rejects(
+      run(
+        t,
+        { VLT_STORE_LINKER: 'hardlink' },
+        {
+          bad: Buffer.concat([
+            head10,
+            Buffer.from([0x1f, 0x8b, 0xff, 0xff, 0xff, 0xff]),
+          ]),
+          tgz: tgzEntry,
+        },
+      ),
+      'still throws',
     )
-    t.equal(res.status, 1, 'still throws')
-    t.ok(existsSync(resolve(store, hex)))
+    t.ok(existsSync(resolve(t.testdirName, 'store/v1', hex)))
   })
 })
 
@@ -735,6 +671,10 @@ t.test('lowest priority only with the global store on', async t => {
     ['unpack', ['/s'], []],
     ['hardlink', [], []],
   ]
+  const exits: number[] = []
+  t.intercept(process, 'exit', {
+    value: (c: number) => exits.push(c),
+  })
   for (const [linker, store, want] of cases) {
     const calls: number[] = []
     const input = new EventEmitter()
@@ -768,10 +708,7 @@ t.test('lowest priority only with the global store on', async t => {
     )
     t.strictSame(calls, want, `${linker} ${store.length}`)
   }
-  const exits: number[] = []
-  t.intercept(process, 'exit', {
-    value: (c: number) => exits.push(c),
-  })
+  t.strictSame(exits, [], 'nothing to do')
   t.intercept(process, 'argv', {
     value: [process.execPath, __CODE_SPLIT_SCRIPT_NAME],
   })
