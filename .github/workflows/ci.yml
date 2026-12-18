@@ -6,10 +6,6 @@ on:
       - main
   pull_request:
   workflow_dispatch:
-    inputs:
-      full-matrix:
-        description: 'Whether to run the full matrix of environments for testing.'
-        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -36,7 +32,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release-pr: ${{ steps.release-pr.outputs.value }}
-      full-matrix: ${{ steps.full-matrix.outputs.value }}
     steps:
       - name: Release PR
         id: release-pr
@@ -48,30 +43,6 @@ jobs:
           else
             echo "value=false" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Matrix
-        id: full-matrix
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          if [[
-            "${{ github.event_name }}" == "push" ||
-            "${{ steps.release-pr.outputs.value }}" == "true" ||
-            "${{ inputs.full-matrix }}" == "true"
-          ]]; then
-            echo "value=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [[
-            "${{ github.event_name }}" == "pull_request" &&
-            "$PR_TITLE" == *"[ci full-matrix]"*
-          ]]; then
-            echo "value=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "value=false" >> "$GITHUB_OUTPUT"
 
   lint:
     name: Lint
@@ -220,7 +191,7 @@ jobs:
 
   test:
     name: Test - ${{ matrix.platform.name }} - ${{ matrix.node-version }}
-    needs: [pre-check, changes]
+    needs: changes
     if: needs.changes.outputs.src == 'true'
     runs-on: ${{ matrix.platform.os }}
     defaults:
@@ -239,8 +210,6 @@ jobs:
           - name: Windows
             os: windows-latest
             shell: bash
-        exclude:
-          - platform: ${{ fromJSON(needs.pre-check.outputs.full-matrix == 'false' && '{"name":"macOS","os":"macos-latest","shell":"bash"}') }}
       fail-fast: false
 
     steps:
@@ -291,11 +260,11 @@ jobs:
         run: vlr --recursive test
 
   # clonefile(2) through node:ffi needs macOS and a Node with node:ffi,
-  # which the matrix above never runs on PRs: everywhere else the tests
-  # only see a mock of it
+  # which the 22.x matrix above lacks: everywhere else the tests only see
+  # a mock of it
   clonefile:
     name: Test - macOS clonefile - 26.x
-    needs: [pre-check, changes]
+    needs: changes
     if: needs.changes.outputs.src == 'true'
     runs-on: macos-latest
     steps:

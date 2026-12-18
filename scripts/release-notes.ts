@@ -4,10 +4,8 @@
 //
 // GitHub's automatic release notes list each pull request by its
 // title, which is not always what landed: a squash commit can be
-// retitled when merging, and titles carry markers such as
-// `[ci full-matrix]` that only steer CI. This script lists each pull
-// request by the headline of the commit that landed instead, with any
-// such marker removed.
+// retitled when merging. This script lists each pull request by the
+// headline of the commit that landed instead.
 //
 // They also attribute each pull request to the account that opened
 // it. When that account is a GitHub App (a `[bot]` login), the person
@@ -63,12 +61,6 @@ const isBot = (login: string) => login.endsWith('[bot]')
 // but they are not the person behind the change. GitHub's own private
 // addresses (`<id>+<login>@users.noreply.github.com`) are kept.
 const isNoReply = (email: string) => /^no-?reply@/i.test(email)
-
-// Markers such as `[ci full-matrix]` opt a pull request into extra CI
-// runs (see .github/workflows/ci.yml). They mean nothing to readers,
-// and a squash commit can still carry one if its title was not edited.
-const withoutCiMarkers = (title: string) =>
-  title.replace(/\s*\[ci [^\]]*\]/gi, '').trim()
 
 type PullRequest = {
   // The first line of the commit that landed, without the
@@ -211,7 +203,7 @@ for (const [i, line] of lines.entries()) {
     rewrittenBots.add(login)
   }
   lines[i] =
-    `* ${withoutCiMarkers(headline ?? title)} by ${authors.map(a => `@${a}`).join(', ')} ${link}`
+    `* ${headline ?? title} by ${authors.map(a => `@${a}`).join(', ')} ${link}`
 }
 
 // A bot whose changes were attributed to their co-authors is not a
