@@ -56,7 +56,7 @@ const isMain = (path?: string) =>
  * `VLT_CACHE_UNZIP=0` never un-gzips, `=1` un-gzips every entry,
  * before exploding. Keys are `\0`-separated, each optionally followed
  * by `\t` and the integrity it is cached under. False on no `path` or
- * a failed explode; throws on a corrupt gzip.
+ * `input`, or a failed explode; throws on a corrupt gzip.
  */
 const main = async (
   path: undefined | string,
