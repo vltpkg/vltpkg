@@ -361,6 +361,10 @@ export const runMultiple = async (
     ...options
   }: MultipleCommandOptions = {},
 ) => {
+  // tap runs sibling subtests one at a time unless the parent's jobs
+  // is above 1, so raise it while the variants run
+  const { jobs } = t
+  t.jobs = variants.length
   const variantResults: [Variant, CommandResult][] =
     await Promise.all(
       variants.map(async variant => {
@@ -388,6 +392,8 @@ export const runMultiple = async (
         return [variant, result]
       }),
     )
+
+  t.jobs = jobs
 
   t.equal(variantResults.length, variants.length, 'ran all variants')
 
