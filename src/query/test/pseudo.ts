@@ -123,6 +123,7 @@ t.test('pseudo', async t => {
     [':is(:not(:foo, [name=a]))', all, []], // or listed next to a valid one
     [':is([name=a], [name=b], [name=f])', empty, []], // can match multiple nodes if no partial
     [':missing', all, []], // no dangling edges in this graph
+    [':missing', empty, []], // no edges to filter
     [':not(:root)', all, ['a', 'b', 'c', 'd', 'e', 'f', '@x/y']], // can negate single node
     [
       ':not([name=a], [name=b], [name=f])',

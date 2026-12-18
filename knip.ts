@@ -24,6 +24,7 @@ const workspaces = {
     ignoreDependencies: ['posthog-node'],
   },
   'infra/build': { entry },
+  'src/query': { entry, ignore: ['coverage-map.js'] },
 }
 
 export default {

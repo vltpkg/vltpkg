@@ -836,6 +836,13 @@ Object {
 }
 `
 
+exports[`test/pseudo.ts > TAP > pseudo > query > ":missing" 2`] = `
+Object {
+  "edges": Array [],
+  "nodes": Array [],
+}
+`
+
 exports[`test/pseudo.ts > TAP > pseudo > query > ":not(:root)" 1`] = `
 Object {
   "edges": Array [
