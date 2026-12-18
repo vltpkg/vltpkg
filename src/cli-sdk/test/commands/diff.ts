@@ -1,6 +1,6 @@
 import * as graph from '@vltpkg/graph'
 import { XDG } from '@vltpkg/xdg'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import type { AddressInfo, Socket } from 'node:net'
@@ -24,11 +24,39 @@ const after = resolve(fixtures, 'upgrade-patch/after.json')
 // a lockfile compared with itself
 const same = resolve(fixtures, 'reinstall-no-change/lockfile.json')
 
+// what the command and its modules import, loaded once and not again
+// for each test. Loaded fresh: src/output.ts, mocked for each test;
+// diff/sources.ts, which imports it; diff/advisories.ts and
+// @vltpkg/security-archive, which read the @vltpkg/xdg that
+// withArchive mocks.
+const shared = {
+  '@vltpkg/dep-id': await import('@vltpkg/dep-id'),
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/git': await import('@vltpkg/git'),
+  '@vltpkg/graph': graph,
+  '@vltpkg/query': await import('@vltpkg/query'),
+  '@vltpkg/semver': await import('@vltpkg/semver'),
+  '@vltpkg/spec': await import('@vltpkg/spec'),
+  '@vltpkg/types': await import('@vltpkg/types'),
+  '../../src/config/usage.ts':
+    await import('../../src/config/usage.ts'),
+  '../../src/config/index.ts':
+    await import('../../src/config/index.ts'),
+  '../../src/view.ts': await import('../../src/view.ts'),
+  '../../src/commands/diff/escape.ts':
+    await import('../../src/commands/diff/escape.ts'),
+  '../../src/commands/diff/filter.ts':
+    await import('../../src/commands/diff/filter.ts'),
+  '../../src/commands/diff/text.ts':
+    await import('../../src/commands/diff/text.ts'),
+}
+
 const load = async (t: Test, mocks: Record<string, unknown> = {}) => {
   const printed: string[] = []
   const mod = await t.mockImport<
     typeof import('../../src/commands/diff.ts')
   >('../../src/commands/diff.ts', {
+    ...shared,
     '../../src/output.ts': {
       stdout: (s: string) => printed.push(s),
       stderr: () => {},
@@ -782,11 +810,28 @@ const repo = (t: Test) => {
     )
     return { status, stdout }
   }
+  /** the same without blocking, for runs that can wait side by side */
+  const vltAsync = (
+    args: string[],
+    extra: Record<string, string> = {},
+  ) =>
+    new Promise<{ status: number | null; stdout: string }>(res => {
+      const child = spawn(process.execPath, [bin, ...args], {
+        cwd: root,
+        env: { ...env, ...extra },
+        timeout: 60_000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+      let stdout = ''
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk: string) => (stdout += chunk))
+      child.on('close', status => res({ status, stdout }))
+    })
   git('init', '-q', '-b', 'main')
   git('add', '-A')
   git('commit', '-q', '-m', 'one')
   write('vlt-lock.json', readFileSync(after, 'utf8'))
-  return { write, git, vlt }
+  return { write, git, vlt, vltAsync }
 }
 
 t.test('exit status', async t => {
@@ -826,11 +871,32 @@ t.test('--view=tui prints the text off a terminal', async t => {
 })
 
 t.test('filters', async t => {
-  const { vlt } = repo(t)
+  const { vltAsync } = repo(t)
   const run = (...args: string[]) =>
-    vlt(['diff', 'lockfile', ...args])
+    vltAsync(['diff', 'lockfile', ...args])
+  const json = async (...args: string[]) => {
+    const { status, stdout } = await run(
+      '--view=json',
+      '--exit-code',
+      ...args,
+    )
+    return { status, diff: JSON.parse(stdout) as unknown }
+  }
+  const failing = [
+    '--scope=',
+    '--scope=#lodash',
+    '--target=:is(:nope)',
+    '--target=:scripts',
+  ]
+  // the runs read the same files, so they run side by side
+  const [text, head, base, none, ...failed] = await Promise.all([
+    run('--view=human', '--target=#ms'),
+    run('--target=#ms', '--exit-code'),
+    json('--target=#ms:semver(2.1.2)'),
+    json('--target=#lodash'),
+    ...failing.flatMap(arg => [run(arg, '--exit-code'), run(arg)]),
+  ])
 
-  const text = run('--view=human', '--target=#ms')
   t.equal(text.status, 0)
   t.match(
     text.stdout,
@@ -838,21 +904,9 @@ t.test('filters', async t => {
   )
   t.match(text.stdout, '\nIn full\n    ms  2.1.2 → 2.1.3 (patch)\n')
 
-  t.equal(
-    run('--target=#ms', '--exit-code').status,
-    1,
-    'a head match',
-  )
-  const json = (...args: string[]) => {
-    const { status, stdout } = run(
-      '--view=json',
-      '--exit-code',
-      ...args,
-    )
-    return { status, diff: JSON.parse(stdout) as unknown }
-  }
+  t.equal(head.status, 1, 'a head match')
   t.match(
-    json('--target=#ms:semver(2.1.2)'),
+    base,
     {
       status: 0,
       diff: {
@@ -864,26 +918,31 @@ t.test('filters', async t => {
     'what the diff removes does not fail',
   )
   t.match(
-    json('--target=#lodash'),
+    none,
     { status: 0, diff: { differs: true, packages: [] } },
     'no match',
   )
 
-  for (const arg of [
-    '--scope=',
-    '--scope=#lodash',
-    '--target=:is(:nope)',
-    '--target=:scripts',
-  ]) {
-    t.equal(run(arg, '--exit-code').status, 2, arg)
-    t.equal(run(arg).status, 1, arg)
+  for (const [i, arg] of failing.entries()) {
+    t.equal(failed[2 * i]?.status, 2, arg)
+    t.equal(failed[2 * i + 1]?.status, 1, arg)
   }
 })
 
 t.test('options only read from the command line', async t => {
-  const { vlt, write } = repo(t)
+  const { vlt, vltAsync, write } = repo(t)
   const args = ['diff', 'lockfile', '--view=human']
-  const plain = vlt(args)
+  // both read the vlt.json the project has, so they run side by side
+  const [plain, env] = await Promise.all([
+    vltAsync(args),
+    vltAsync(args, {
+      VLT_EXIT_CODE: '1',
+      VLT_ALL: '1',
+      VLT_AUDIT: '1',
+      VLT_SCOPE: '#debug',
+      VLT_TARGET: '#debug',
+    }),
+  ])
   t.equal(plain.status, 0)
   t.match(plain.stdout, '\nchanged 2 packages\n')
 
@@ -901,18 +960,7 @@ t.test('options only read from the command line', async t => {
     JSON.stringify({ config: { command: { diff: keys } } }),
   )
   t.strictSame(vlt(args), plain, 'command.diff')
-  write('vlt.json', '{}')
-  t.strictSame(
-    vlt(args, {
-      VLT_EXIT_CODE: '1',
-      VLT_ALL: '1',
-      VLT_AUDIT: '1',
-      VLT_SCOPE: '#debug',
-      VLT_TARGET: '#debug',
-    }),
-    plain,
-    'VLT_* environment',
-  )
+  t.strictSame(env, plain, 'VLT_* environment')
 })
 
 t.test('a lookup from a host that never answers', async t => {
@@ -926,7 +974,7 @@ t.test('a lookup from a host that never answers', async t => {
   })
   await new Promise<void>(res => server.listen(0, '127.0.0.1', res))
   const { port } = server.address() as AddressInfo
-  const { vlt } = repo(t)
+  const { vltAsync } = repo(t)
   // sends the requests to the advisory service to the server
   const preload = resolve(t.testdirName, 'preload.mjs')
   writeFileSync(
@@ -946,16 +994,24 @@ globalThis.fetch = (url, init) =>
       .filter(Boolean)
       .join(' '),
   }
-  const timed = (args: string[], extra = {}) => {
+  const timed = async (args: string[], extra = {}) => {
     const start = Date.now()
-    const res = vlt(['diff', 'lockfile', ...args], {
+    const res = await vltAsync(['diff', 'lockfile', ...args], {
       ...env,
       ...extra,
     })
     return { ...res, ms: Date.now() - start }
   }
+  // a filter that reads advisories, with the archive's own limit
+  const limit = { VLT_SECURITY_ARCHIVE_TIMEOUT: '200' }
+  // each run waits for its own limit, so they wait side by side
+  const [text, gate, filter, filterGate] = await Promise.all([
+    timed(['--audit', '--view=human']),
+    timed(['--audit', '--view=json', '--exit-code']),
+    timed(['--target=:malware'], limit),
+    timed(['--target=:malware', '--exit-code'], limit),
+  ])
 
-  const text = timed(['--audit', '--view=human'])
   t.equal(text.status, 0)
   t.match(
     text.stdout,
@@ -966,7 +1022,6 @@ globalThis.fetch = (url, init) =>
     `ends soon after the 5 s limit: ${text.ms} ms`,
   )
 
-  const gate = timed(['--audit', '--view=json', '--exit-code'])
   t.equal(gate.status, 2)
   t.match(JSON.parse(gate.stdout), {
     differs: true,
@@ -974,15 +1029,9 @@ globalThis.fetch = (url, init) =>
   })
   t.ok(gate.ms < 12_000, `${gate.ms} ms`)
 
-  // a filter that reads advisories, with the archive's own limit
-  const limit = { VLT_SECURITY_ARCHIVE_TIMEOUT: '200' }
-  const filter = timed(['--target=:malware'], limit)
   t.equal(filter.status, 1)
   t.equal(filter.stdout, '')
-  t.equal(
-    timed(['--target=:malware', '--exit-code'], limit).status,
-    2,
-  )
+  t.equal(filterGate.status, 2)
 })
 
 t.test(
