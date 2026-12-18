@@ -328,12 +328,26 @@ t.test("a lost worker's job is redone inline", async t => {
 t.test('inline errors keep their code', async t => {
   const d = t.testdir({ store: {}, nm: 'a file' })
   const { entry } = makeEntry(resolve(d, 'store'), 'e')
-  const { LinkPool } = await load(t)
+  const { rimraf, rimrafSync } = await import('rimraf')
+  let calls = 0
+  const { LinkPool } = await load(t, {
+    // the first removal, of the worker's tmp, fails too: still the
+    // inline error is the one reported
+    rimraf: {
+      rimraf,
+      rimrafSync: (p: string) => {
+        if (!calls++)
+          throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+        return rimrafSync(p)
+      },
+    },
+  })
   const pool = new LinkPool(1)
   t.teardown(() => pool.close())
   pool.warm(450)
+  // mkdir under a file
   await t.rejects(pool.link(entry, resolve(d, 'nm/x')), {
-    code: 'ENOTDIR',
+    code: isWin ? 'ENOENT' : 'ENOTDIR',
   })
 })
 

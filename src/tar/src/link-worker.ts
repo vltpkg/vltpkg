@@ -17,8 +17,8 @@ import type { StoreIndexFile, StoreLinkInfo } from './store-index.ts'
  * Linking a global store entry into place is one `link` (or, with
  * `copy`, a read and a write) per file. A `LinkPool` runs this script
  * as a worker thread so a large install links several packages at once,
- * and splits a package of more than {@link SPLIT_FILES} files across
- * its workers. It imports only builtins, so it boots in a few ms.
+ * and splits a package of more than `SPLIT_FILES` files across its
+ * workers. It imports only builtins, so it boots in a few ms.
  *
  * It takes only the plain path of `linkFromStore` in `link-tree.ts`:
  * every file linked (or copied), package.json last, then the rename.
