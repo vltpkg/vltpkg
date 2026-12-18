@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
 import { rimraf } from 'rimraf'
@@ -51,16 +52,23 @@ export class RollbackRemove {
         '--unstable-bare-node-builtins',
       )
     }
-    args.push(__CODE_SPLIT_SCRIPT_NAME)
+    // The list goes in a file: writing it to the child's stdin keeps
+    // this process alive until the child has started and read it all.
+    // A folder inside a parked entry is longer than that entry's own
+    // folder, so the shortest one is still on disk.
+    let dir = ''
+    for (const path of this.#paths.keys()) {
+      const d = dirname(path)
+      if (!dir || d.length < dir.length) dir = d
+    }
+    const list = `${dir}/.VLT.DELETE.${String(Math.random()).substring(2)}`
+    writeFileSync(list, [...this.#paths.values()].join('\0'))
+    args.push(__CODE_SPLIT_SCRIPT_NAME, list)
     const child = spawn(process.execPath, args, {
-      stdio: ['pipe', 'ignore', 'ignore'],
+      stdio: 'ignore',
       detached,
       env,
     })
-    for (const path of this.#paths.values()) {
-      child.stdin.write(`${path}\0`)
-    }
-    child.stdin.end()
     if (detached) {
       child.unref()
     }

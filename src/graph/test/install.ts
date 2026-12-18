@@ -357,21 +357,17 @@ const ciSetup = async (
   >('@vltpkg/rollback-remove', {
     ...rollbackMocks,
     'node:child_process': {
-      spawn: () => {
-        const paths: string[] = []
-        spawned.push(paths)
+      spawn: (_cmd: string, args: string[]) => {
+        // the list file the child would read and remove
+        const list = args.at(-1)!
+        spawned.push(readFileSync(list, 'utf8').split('\0'))
+        rmSync(list)
         hiddenAtSpawn.push(
           existsSync(
             resolve(projectRoot, 'node_modules/.vlt-lock.json'),
           ),
         )
-        return {
-          stdin: {
-            write: (s: string) => paths.push(s.replace(/\0$/, '')),
-            end() {},
-          },
-          unref() {},
-        }
+        return { unref() {} }
       },
     },
   })
