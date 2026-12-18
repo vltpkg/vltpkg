@@ -73,7 +73,6 @@ import {
 } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { debuglog } from 'node:util'
-import { create as tarC } from 'tar'
 import type { Capabilities } from './capabilities.ts'
 import { getCapabilities, peekCapabilities } from './capabilities.ts'
 import { rename } from './rename.ts'
@@ -92,8 +91,10 @@ const xdg = new XDG('vlt')
 // a gzipped tarball of `paths`, relative to `cwd`. strict: tar only
 // warns, and leaves the path out, when one is gone or changes as it packs
 const tarGz = async (cwd: string, paths: string[]) => {
+  // loaded on demand: only git and directory deps are packed
+  const { create } = await import('tar')
   const chunks: Uint8Array[] = []
-  for await (const chunk of tarC(
+  for await (const chunk of create(
     { cwd, gzip: true, strict: true },
     paths,
   )) {
