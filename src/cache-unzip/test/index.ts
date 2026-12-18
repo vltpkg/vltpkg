@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import t from 'tap'
 import type { Test } from 'tap'
 
@@ -12,7 +13,8 @@ const mockUnzip = async (
     cmd: '',
     args: [] as string[],
     opts: {} as Record<string, any>,
-    written: [] as string[],
+    // the key file's text, read when the child is spawned
+    written: '',
   }
 
   t.capture(process, 'on', (ev: string, fn: () => void) => {
@@ -34,13 +36,9 @@ const mockUnzip = async (
         state.cmd = cmd
         state.args = args
         state.opts = opts
+        const file = args.find(a => a.includes('.unzip-keys.'))
+        state.written = readFileSync(String(file), 'utf8')
         return {
-          stdin: {
-            write: (arg: string) => {
-              state.written.push(arg)
-            },
-            end: () => {},
-          },
           unref: () => {
             state.unrefCalled = true
           },
@@ -58,25 +56,36 @@ const mockUnzip = async (
 
 t.test('registering the beforeExit event', async t => {
   const { register, beforeExit, state } = await mockUnzip(t)
+  const dir = t.testdir()
 
-  register(t.testdirName, 'key 1')
-  register(t.testdirName, 'key 2')
-  register(t.testdirName, 'key 1')
+  register(dir, 'key 1')
+  register(dir, 'key 2')
+  register(dir, 'key 1')
   beforeExit()
 
   t.equal(state.cmd, process.execPath)
-  t.equal(state.args.length, 2)
+  t.equal(state.args.length, 3)
   t.match(state.args[0], /[\\/]unzip\.ts$/)
-  t.equal(state.args[1], t.testdirName)
+  t.equal(state.args[1], dir)
+  const file = String(state.args[2])
+  t.ok(file.startsWith(dir))
+  t.match(file, /\.unzip-keys\.\d+\.\d+$/)
   t.strictSame(state.opts, {
     detached: true,
-    stdio: ['pipe', 'ignore', 'ignore'],
+    stdio: 'ignore',
     env: { ...process.env },
   })
 
   t.equal(state.unrefCalled, true)
 
-  t.strictSame(state.written, ['key 1\0', 'key 2\0'])
+  t.equal(state.written, 'key 1\0key 2\0')
+
+  // a second exit hook run gets its own file
+  register(dir, 'key 3')
+  beforeExit()
+  t.not(state.args[2], file)
+  t.equal(state.written, 'key 3\0')
+  t.equal(readFileSync(file, 'utf8'), 'key 1\0key 2\0')
 })
 
 t.test('passes the global store root to the child', async t => {
@@ -84,26 +93,35 @@ t.test('passes the global store root to the child', async t => {
     value: { ...process.env, VLT_STORE_LINKER: 'hardlink' },
   })
   const { register, beforeExit, state } = await mockUnzip(t)
+  const dir = t.testdir()
 
-  register(t.testdirName, 'key 1')
-  register(t.testdirName, 'key 2', '/store/v1')
-  register(t.testdirName, 'key 3', '/other')
+  register(dir, 'key 1')
+  register(dir, 'key 2', '/store/v1')
+  register(dir, 'key 3', '/other')
   beforeExit()
 
-  t.equal(state.args.length, 3)
-  t.equal(state.args[1], t.testdirName)
-  t.equal(state.args[2], '/store/v1')
+  t.equal(state.args.length, 4)
+  t.equal(state.args[1], dir)
+  t.equal(state.args[3], '/store/v1')
   t.equal(state.opts.env.VLT_STORE_LINKER, 'hardlink')
-  t.strictSame(state.written, ['key 1\0', 'key 2\0', 'key 3\0'])
+  t.equal(state.written, 'key 1\0key 2\0key 3\0')
 })
 
 t.test('passes an integrity next to its key', async t => {
   const { register, beforeExit, state } = await mockUnzip(t)
-  register(t.testdirName, 'key 1', '/s', 'sha512-a')
-  register(t.testdirName, 'key 1', '/s')
-  register(t.testdirName, 'key 2', '/s')
+  const dir = t.testdir()
+  register(dir, 'key 1', '/s', 'sha512-a')
+  register(dir, 'key 1', '/s')
+  register(dir, 'key 2', '/s')
   beforeExit()
-  t.strictSame(state.written, ['key 1\tsha512-a\0', 'key 2\0'])
+  t.equal(state.written, 'key 1\tsha512-a\0key 2\0')
+})
+
+t.test('no child when the key file cannot be written', async t => {
+  const { register, beforeExit, state } = await mockUnzip(t)
+  register(t.testdir() + '/missing', 'key 1')
+  t.doesNotThrow(beforeExit)
+  t.equal(state.cmd, '', 'not spawned')
 })
 
 t.test('shares the compile cache dir with the worker', async t => {
@@ -113,7 +131,7 @@ t.test('shares the compile cache dir with the worker', async t => {
     },
   })
 
-  register(t.testdirName, 'key 1')
+  register(t.testdir(), 'key 1')
   beforeExit()
 
   t.equal(state.opts.env.NODE_COMPILE_CACHE, '/compile/cache')
@@ -130,7 +148,7 @@ t.test('does not clobber an explicit NODE_COMPILE_CACHE', async t => {
     },
   })
 
-  register(t.testdirName, 'key 1')
+  register(t.testdir(), 'key 1')
   beforeExit()
 
   t.equal(state.opts.env.NODE_COMPILE_CACHE, '/explicit')
@@ -150,10 +168,10 @@ t.test('deno', async t => {
 
   const { register, beforeExit, state } = await mockUnzip(t)
 
-  register(t.testdirName, 'key 1')
+  register(t.testdir(), 'key 1')
   beforeExit()
 
-  t.equal(state.args.length, 4)
+  t.equal(state.args.length, 5)
   t.equal(state.args[0], '--unstable-node-globals')
   t.equal(state.args[1], '--unstable-bare-node-builtins')
 
@@ -174,10 +192,10 @@ t.test('deno + windows', async t => {
 
   const { register, beforeExit, state } = await mockUnzip(t)
 
-  register(t.testdirName, 'key 1')
+  register(t.testdir(), 'key 1')
   beforeExit()
 
   t.equal(state.opts.detached, false, 'detached is false on windows')
   t.equal(state.unrefCalled, false, 'unref is not called on windows')
-  t.strictSame(state.written, ['key 1\0'])
+  t.equal(state.written, 'key 1\0')
 })

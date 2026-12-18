@@ -9,7 +9,12 @@ import { gzipSync } from 'node:zlib'
 import * as zlib from 'node:zlib'
 import { __CODE_SPLIT_SCRIPT_NAME } from '../src/unzip.ts'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, readdirSync, rmSync } from 'node:fs'
+import {
+  existsSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Integrity } from '@vltpkg/types'
@@ -110,12 +115,13 @@ t.test('unzip some stuff in the cache', async t => {
     Buffer.concat([head10, Buffer.from('not gzipped')]),
   )
 
+  const keys = resolve(t.testdirName, '.unzip-keys.1.0')
+  writeFileSync(keys, 'gz1\0gz2\0plain1\0bogus\0')
   const res = spawnSync(
     process.execPath,
-    [__CODE_SPLIT_SCRIPT_NAME, t.testdirName],
+    [__CODE_SPLIT_SCRIPT_NAME, t.testdirName, keys],
     {
-      input: 'gz1\0gz2\0plain1\0bogus\0',
-      stdio: ['pipe', 'inherit', 'inherit'],
+      stdio: ['ignore', 'inherit', 'inherit'],
       env: ENV,
     },
   )
@@ -127,6 +133,16 @@ t.test('unzip some stuff in the cache', async t => {
     stdout: null,
     stderr: null,
   })
+  t.equal(existsSync(keys), false, 'key file removed')
+  t.equal(
+    spawnSync(
+      process.execPath,
+      [__CODE_SPLIT_SCRIPT_NAME, t.testdirName],
+      { env: ENV },
+    ).status,
+    1,
+    'no key file',
+  )
 
   const c = new Cache({ path: t.testdirName })
   const resultHead = Buffer.concat([
@@ -655,11 +671,12 @@ t.test('global store', async t => {
       )
       cache.set('tgz', tgzEntry)
       await cache.promise()
+      const keys = resolve(path, '.unzip-keys.1.0')
+      writeFileSync(keys, 'bad\0tgz\0')
       const res = spawnSync(
         process.execPath,
-        [__CODE_SPLIT_SCRIPT_NAME, path, store],
+        [__CODE_SPLIT_SCRIPT_NAME, path, keys, store],
         {
-          input: 'bad\0tgz\0',
           env: {
             ...ENV,
             VLT_STORE_LINKER: 'hardlink',
@@ -668,6 +685,7 @@ t.test('global store', async t => {
         },
       )
       t.equal(res.status, 1)
+      t.notOk(existsSync(keys), 'key file removed')
       t.ok(existsSync(resolve(store, hex)))
       t.notOk(existsSync(resolve(store, hexOf(bad))))
     },
@@ -768,13 +786,14 @@ t.test('always runs at the lowest priority', async t => {
   const mocks = {
     'node:os': { ...os, setPriority: (n: number) => calls.push(n) },
   }
+  const dir = t.testdir()
   for (const [linker, store] of cases) {
     calls.length = 0
-    const input = new EventEmitter()
-    input.on('newListener', (ev: string) => {
-      if (ev === 'end') process.nextTick(() => input.emit('end'))
-    })
-    t.intercept(process, 'stdin', { value: input })
+    const keys = resolve(
+      dir,
+      `.unzip-keys.1.${linker}${store.length}`,
+    )
+    writeFileSync(keys, '')
     t.intercept(process, 'title', {
       value: process.title,
       writable: true,
@@ -783,7 +802,8 @@ t.test('always runs at the lowest priority', async t => {
       value: [
         process.execPath,
         __CODE_SPLIT_SCRIPT_NAME,
-        t.testdirName,
+        dir,
+        keys,
         ...store,
       ],
     })
@@ -795,16 +815,20 @@ t.test('always runs at the lowest priority', async t => {
       mocks,
     )
     t.strictSame(calls, [19], `${linker} ${store.length}`)
+    t.notOk(existsSync(keys), 'key file removed')
   }
   t.strictSame(exits, [], 'nothing to do')
-  t.intercept(process, 'argv', {
-    value: [process.execPath, __CODE_SPLIT_SCRIPT_NAME],
-  })
-  calls.length = 0
-  await t.mockImport<typeof import('../src/unzip.ts')>(
-    '../src/unzip.ts',
-    mocks,
-  )
-  t.strictSame(exits, [1], 'no path')
-  t.strictSame(calls, [19])
+  for (const args of [[], [dir]]) {
+    t.intercept(process, 'argv', {
+      value: [process.execPath, __CODE_SPLIT_SCRIPT_NAME, ...args],
+    })
+    calls.length = 0
+    exits.length = 0
+    await t.mockImport<typeof import('../src/unzip.ts')>(
+      '../src/unzip.ts',
+      mocks,
+    )
+    t.strictSame(exits, [1], args.length ? 'no keys' : 'no path')
+    t.strictSame(calls, [19])
+  }
 })

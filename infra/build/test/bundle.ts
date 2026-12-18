@@ -1,6 +1,7 @@
 import { bundle } from '../src/bundle.ts'
 import t from 'tap'
 import {
+  existsSync,
   readdirSync,
   readFileSync,
   mkdirSync,
@@ -128,9 +129,10 @@ t.test('default', async t => {
   await t.test('bundled unzip child runs', async t => {
     const script = join(dir, 'cache-unzip-src-unzip.js')
     const run = (...args: string[]) =>
-      spawnSync(process.execPath, [script, ...args], { input: '' })
-        .status
-    t.equal(run(t.testdir(), t.testdirName), 0, 'empty stdin')
+      spawnSync(process.execPath, [script, ...args]).status
+    const d = t.testdir({ keys: '' })
+    t.equal(run(d, join(d, 'keys')), 0, 'empty key file')
+    t.notOk(existsSync(join(d, 'keys')), 'key file removed')
     t.equal(run(), 1, 'no path')
   })
 })

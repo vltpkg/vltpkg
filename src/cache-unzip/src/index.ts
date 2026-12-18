@@ -1,12 +1,15 @@
 import type { Integrity } from '@vltpkg/types'
 import { spawn } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import module from 'node:module'
+import { resolve } from 'node:path'
 import { __CODE_SPLIT_SCRIPT_NAME } from './unzip.ts'
 
 const isDeno =
   (globalThis as typeof globalThis & { Deno?: any }).Deno != undefined
 
 let didProcessBeforeExitHook = false
+let seq = 0
 type Registered = {
   keys: Map<string, Integrity | undefined>
   store?: string
@@ -60,20 +63,26 @@ const handleBeforeExit = () => {
         '--unstable-bare-node-builtins',
       )
     }
-    args.push(__CODE_SPLIT_SCRIPT_NAME, path)
-    if (store) args.push(store)
     registered.delete(path)
+    // the child reads the keys from this file, then removes it: writing
+    // them to its stdin would wait for it to boot and read them
+    let list = ''
+    for (const [key, integrity] of keys) {
+      list += integrity ? `${key}\t${integrity}\0` : `${key}\0`
+    }
+    const file = resolve(path, `.unzip-keys.${process.pid}.${seq++}`)
+    try {
+      writeFileSync(file, list)
+    } catch {
+      continue
+    }
+    args.push(__CODE_SPLIT_SCRIPT_NAME, path, file)
+    if (store) args.push(store)
     const proc = spawn(process.execPath, args, {
       detached,
-      stdio: ['pipe', 'ignore', 'ignore'],
+      stdio: 'ignore',
       env,
     })
-    for (const [key, integrity] of keys) {
-      proc.stdin.write(
-        integrity ? `${key}\t${integrity}\0` : `${key}\0`,
-      )
-    }
-    proc.stdin.end()
     // Another Deno oddity. Calling unref on a spawned process will kill the
     // process unless it is detached. https://github.com/denoland/deno/issues/21446
     // So in this case Deno on Windows will be slower to exit the main process
