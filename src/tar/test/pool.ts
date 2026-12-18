@@ -67,10 +67,16 @@ const versions = [
 
 const reqs: [string, Buffer][] = []
 const flatReqs: [string, Buffer][] = []
+// what each unpack returns
+const results: { manifest: string; bindingGyp: false }[] = []
 for (const name of names) {
   for (const version of versions) {
     reqs.push(makeJob(name, version))
     flatReqs.push(makeJob(name, version, true))
+    results.push({
+      manifest: JSON.stringify({ name, version }),
+      bindingGyp: false,
+    })
   }
 }
 
@@ -78,16 +84,12 @@ t.same(reqs, flatReqs, 'reqs and flatreqs the same', { bail: true })
 
 t.test('unpack all the things!', async t => {
   const d = t.testdir()
-  const results = await Promise.all(
+  const unpacked = await Promise.all(
     reqs.map(async ([target, tarData]) =>
       p.unpack(tarData, resolve(d, target)),
     ),
   )
-  t.strictSame(
-    results,
-    reqs.map(() => undefined),
-    'no return values',
-  )
+  t.strictSame(unpacked, results, 'the root package.json of each')
   for (const [target] of reqs) {
     t.equal(
       lstatSync(resolve(d, target, 'package.json')).isFile(),
@@ -98,16 +100,12 @@ t.test('unpack all the things!', async t => {
 
 t.test('unpack all the things, but flattened', async t => {
   const d = t.testdir()
-  const results = await Promise.all(
+  const unpacked = await Promise.all(
     flatReqs.map(async ([target, tarData]) =>
       p.unpack(tarData, resolve(d, target)),
     ),
   )
-  t.strictSame(
-    results,
-    flatReqs.map(() => undefined),
-    'no return values',
-  )
+  t.strictSame(unpacked, results, 'the root package.json of each')
   for (const [target] of flatReqs) {
     t.equal(
       lstatSync(resolve(d, target, 'package.json')).isFile(),
@@ -184,7 +182,14 @@ for (const sync of ['0', '1', undefined] as const) {
     const brFile = resolve(d, 'pkg.tar.br')
     writeFileSync(brFile, br)
 
-    await p.unpack(tarData, resolve(d, 'buf'))
+    const result = {
+      manifest: JSON.stringify({
+        name: 'async-pkg',
+        version: '1.0.0',
+      }),
+      bindingGyp: false,
+    }
+    t.strictSame(await p.unpack(tarData, resolve(d, 'buf')), result)
     await p.unpackFile(file, resolve(d, 'file'))
     await p.unpack(br, resolve(d, 'buf-br'), 'brotli')
     await p.unpackFile(brFile, resolve(d, 'file-br'), 0, 'brotli')
@@ -193,7 +198,10 @@ for (const sync of ['0', '1', undefined] as const) {
     head.writeUInt32BE(head.length, 0)
     const entry = resolve(d, 'entry')
     writeFileSync(entry, Buffer.concat([head, tarData]))
-    await p.unpackCacheEntry(entry, resolve(d, 'entry-out'))
+    t.strictSame(
+      await p.unpackCacheEntry(entry, resolve(d, 'entry-out')),
+      result,
+    )
     for (const out of [
       'buf',
       'file',

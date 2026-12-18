@@ -8,6 +8,7 @@ import type {
   PlacementReply,
 } from './placement-worker.ts'
 import { unpackCacheEntryParallel, unpackParallel } from './unpack.ts'
+import type { UnpackResult } from './unpack.ts'
 
 /**
  * How many placement worker threads to run.
@@ -52,7 +53,7 @@ export const DEFAULT_HELD_BYTES = 64 * 1024 * 1024
 
 type Pending = {
   bytes: number
-  resolve: () => void
+  resolve: (result: UnpackResult) => void
   reject: (er: unknown) => void
   worker?: Worker
 }
@@ -200,8 +201,9 @@ export class PlacementPool {
    * Unpack `tarData` into `target`: on a worker once the pool is
    * threaded, inline otherwise (inflating on libuv's threadpool and
    * writing on the main thread, as before this pool existed). Resolves
-   * when the files are in place. `path`: only that dir of the
-   * tarball's root dir, see `unpack()` in `unpack.ts`.
+   * with its {@link UnpackResult} when the files are in place. `path`:
+   * only that dir of the tarball's root dir, see `unpack()` in
+   * `unpack.ts`.
    *
    * The bytes are copied before they go to a worker: the caller may
    * still hold them (the registry client caches its response bodies),
@@ -213,7 +215,7 @@ export class PlacementPool {
     target: string,
     format?: TarballFormat,
     path?: string,
-  ): Promise<void> {
+  ): Promise<UnpackResult> {
     this.#maybeAutoWarm()
     if (this.#inlineNow())
       return unpackParallel(tarData, target, format, path)
@@ -227,7 +229,7 @@ export class PlacementPool {
     }
     const copy = new Uint8Array(bytes)
     copy.set(tarData)
-    await this.#submit(
+    return this.#submit(
       {
         kind: 'unpack',
         id: this.#seq++,
@@ -253,12 +255,12 @@ export class PlacementPool {
     target: string,
     format?: TarballFormat,
     path?: string,
-  ): Promise<void> {
+  ): Promise<UnpackResult> {
     this.#maybeAutoWarm()
     if (this.#inlineNow()) {
       return unpackCacheEntryParallel(file, target, format, path)
     }
-    await this.#submit(
+    return this.#submit(
       {
         kind: 'cacheEntry',
         id: this.#seq++,
@@ -295,7 +297,7 @@ export class PlacementPool {
   // workers boot was measured and rejected: on a machine with few cores
   // the main thread's placement contends with the boots, and the install
   // comes out slower than either.
-  #submit(job: PlacementJob, bytes: number): Promise<void> {
+  #submit(job: PlacementJob, bytes: number): Promise<UnpackResult> {
     return new Promise((resolve, reject) => {
       this.#pending.set(job.id, { bytes, resolve, reject })
       const worker = this.#idle.pop()
@@ -390,7 +392,7 @@ export class PlacementPool {
     this.#park(worker)
     /* c8 ignore next */
     if (!pending) return
-    if ('result' in reply) pending.resolve()
+    if ('result' in reply) pending.resolve(reply.result)
     else {
       const er: NodeJS.ErrnoException = new Error(reply.error)
       er.stack = reply.stack ?? er.stack

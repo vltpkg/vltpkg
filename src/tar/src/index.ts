@@ -1,5 +1,5 @@
 export { unpack, unpackToStoreSync } from './unpack.ts'
-export type { TarballFormat } from './unpack.ts'
+export type { TarballFormat, UnpackResult } from './unpack.ts'
 export { readEntries } from './read-entries.ts'
 export type {
   ReadEntriesLimits,

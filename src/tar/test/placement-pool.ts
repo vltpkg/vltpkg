@@ -47,6 +47,12 @@ const makePkg = (name: string, version = '1.0.0'): Buffer => {
   ])
 }
 
+// what unpacking makePkg(name, version) returns
+const unpacked = (name: string, version = '1.0.0') => ({
+  manifest: JSON.stringify({ name, version }),
+  bindingGyp: false,
+})
+
 // a vlt cache entry: a 4-byte head length, the head, then the body
 const cacheEntry = (body: Buffer): Buffer => {
   const head = Buffer.alloc(16)
@@ -94,11 +100,17 @@ t.test('inline when size is below 2', async t => {
   await pool.warm(1000)
   t.equal(pool.workerCount, 0, 'warm starts nothing when inline')
   t.equal(pool.threaded, false)
-  await pool.unpack(makePkg('u', '4.0.0'), resolve(d, 'nm/u'))
+  t.strictSame(
+    await pool.unpack(makePkg('u', '4.0.0'), resolve(d, 'nm/u')),
+    unpacked('u', '4.0.0'),
+  )
   t.equal(version(resolve(d, 'nm/u')), '4.0.0')
   const entry = resolve(d, 'entry')
   writeFileSync(entry, cacheEntry(makePkg('e', '4.1.0')))
-  await pool.unpackCacheEntry(entry, resolve(d, 'nm/e'))
+  t.strictSame(
+    await pool.unpackCacheEntry(entry, resolve(d, 'nm/e')),
+    unpacked('e', '4.1.0'),
+  )
   t.equal(version(resolve(d, 'nm/e')), '4.1.0', 'cache entry inline')
   t.equal(pool.heldBytes, 0, 'inline unpacks hold nothing')
   await pool.close() // a no-op with no workers
@@ -148,10 +160,14 @@ t.test('warm starts the workers; unpacking uses them', async t => {
   // a cache entry is read by the worker itself
   const entry = resolve(d, 'entry')
   writeFileSync(entry, cacheEntry(makePkg('entry', '6.0.0')))
-  await Promise.all([
-    pool.unpack(kept, resolve(d, 'nm/kept')),
-    pool.unpackCacheEntry(entry, resolve(d, 'nm/entry')),
-  ])
+  t.strictSame(
+    await Promise.all([
+      pool.unpack(kept, resolve(d, 'nm/kept')),
+      pool.unpackCacheEntry(entry, resolve(d, 'nm/entry')),
+    ]),
+    [unpacked('kept', '5.0.0'), unpacked('entry', '6.0.0')],
+    'a worker returns the unpack result',
+  )
   t.equal(version(resolve(d, 'nm/kept')), '5.0.0')
   t.equal(kept.byteLength, keptLength, 'the caller keeps its bytes')
   t.equal(version(resolve(d, 'nm/entry')), '6.0.0')

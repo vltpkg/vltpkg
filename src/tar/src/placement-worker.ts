@@ -1,6 +1,7 @@
 import { isMainThread, parentPort } from 'node:worker_threads'
 import type { TarballFormat } from '@vltpkg/types'
 import { unpackCacheEntrySync, unpackSync } from './unpack.ts'
+import type { UnpackResult } from './unpack.ts'
 
 /**
  * Unpacking a tarball is synchronous work the main thread cannot
@@ -58,12 +59,12 @@ export type CacheEntryJob = {
 export type PlacementJob = UnpackJob | CacheEntryJob
 
 /**
- * A worker's reply for job `id`: `true` once unpacked, or the message,
+ * A worker's reply for job `id`: the unpack's result, or the message,
  * stack and errno code of the error thrown, which the pool rebuilds
  * into an Error so a worker failure looks like the inline call failing.
  */
 export type PlacementReply =
-  | { id: number; result: true }
+  | { id: number; result: UnpackResult }
   | { id: number; error: string; stack?: string; code?: string }
   /** posted once, when the worker has booted and can take jobs */
   | { ready: true }
@@ -79,17 +80,21 @@ export const handleJob = (
   job: PlacementJob,
 ): void => {
   try {
-    if (job.kind === 'cacheEntry') {
-      unpackCacheEntrySync(job.file, job.target, job.format, job.path)
-    } else {
-      unpackSync(
-        Buffer.from(job.buffer, job.byteOffset, job.byteLength),
-        job.target,
-        job.format,
-        job.path,
-      )
-    }
-    port.postMessage({ id: job.id, result: true })
+    const result =
+      job.kind === 'cacheEntry' ?
+        unpackCacheEntrySync(
+          job.file,
+          job.target,
+          job.format,
+          job.path,
+        )
+      : unpackSync(
+          Buffer.from(job.buffer, job.byteOffset, job.byteLength),
+          job.target,
+          job.format,
+          job.path,
+        )
+    port.postMessage({ id: job.id, result })
   } catch (er) {
     // a non-Error can be thrown, so narrow before reading its fields
     const e: NodeJS.ErrnoException | undefined =

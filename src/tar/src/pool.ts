@@ -7,6 +7,7 @@ import type {
 import { PlacementPool } from './placement-pool.ts'
 import type { StoreIndex } from './store-index.ts'
 import type { TarballFormat } from '@vltpkg/types'
+import type { UnpackResult } from './unpack.ts'
 import {
   cacheEntryBody,
   unpack,
@@ -63,8 +64,9 @@ export class Pool {
 
   /**
    * Provide the tardata to be unpacked, and the location where it's to be
-   * placed. Resolves when the tarball has been extracted. `path`: only
-   * that dir of the tarball's root dir, see {@link unpack}. See
+   * placed. Resolves with its root package.json text and binding.gyp
+   * flag when the tarball has been extracted. `path`: only that dir of
+   * the tarball's root dir, see {@link unpack}. See
    * {@link PlacementPool.unpack}.
    */
   async unpack(
@@ -72,7 +74,7 @@ export class Pool {
     target: string,
     format?: TarballFormat,
     path?: string,
-  ): Promise<void> {
+  ): Promise<UnpackResult> {
     if (mode === '0') return unpack(tarData, target, format, path)
     if (mode === '1') return unpackSync(tarData, target, format, path)
     return this.#pool.unpack(tarData, target, format, path)
@@ -90,7 +92,7 @@ export class Pool {
     target: string,
     format?: TarballFormat,
     path?: string,
-  ): Promise<void> {
+  ): Promise<UnpackResult> {
     if (mode === '0') {
       return unpack(
         cacheEntryBody(await readFile(file)),
@@ -114,7 +116,7 @@ export class Pool {
     target: string,
     offset = 0,
     format?: TarballFormat,
-  ): Promise<void> {
+  ): Promise<UnpackResult> {
     if (mode === '0') {
       return unpack(
         (await readFile(file)).subarray(offset),

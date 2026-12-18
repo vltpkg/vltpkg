@@ -28,7 +28,7 @@ import {
   storeLayout,
   unpackToStoreSync,
 } from '../src/unpack.ts'
-import type { TarballFormat } from '../src/unpack.ts'
+import type { TarballFormat, UnpackResult } from '../src/unpack.ts'
 import { makeTar } from './fixtures/make-tar.ts'
 
 const pj = JSON.stringify({
@@ -117,7 +117,7 @@ type Unpacker = (
   target: string,
   format?: TarballFormat,
   path?: string,
-) => Promise<void>
+) => Promise<UnpackResult>
 type UnpackModule = typeof import('../src/unpack.ts')
 const writers: [string, (m: UnpackModule) => Unpacker][] = [
   ['async', m => m.unpack],
@@ -320,6 +320,53 @@ for (const [writer, get] of writers) {
         'no garbage',
       )
     })
+
+    t.test(
+      'returns the root package.json and binding.gyp',
+      async t => {
+        const dir = t.testdir()
+        // a repeated path: the last one is the file on disk
+        const tar = makeTar([
+          { path: 'package/package.json', size: 1 },
+          'x',
+          { path: 'package/binding.gyp', size: 2 },
+          '{}',
+          { path: 'package/lib/binding.gyp', size: 2 },
+          '{}',
+          ...pjEntry,
+        ])
+        t.strictSame(await unpack(tar, `${dir}/a`), {
+          manifest: pj,
+          bindingGyp: true,
+        })
+        // only nested, or a dir: no root binding.gyp file
+        const nested = makeTar([
+          { path: 'package/lib/binding.gyp', size: 2 },
+          '{}',
+          { path: 'package/binding.gyp/', type: 'Directory' },
+        ])
+        t.strictSame(await unpack(nested, `${dir}/b`), {
+          manifest: undefined,
+          bindingGyp: false,
+        })
+        // a dir of the root dir is the root
+        const mono = makeTar([
+          { path: 'o-r-abc/package.json', size: 1 },
+          'r',
+          { path: 'o-r-abc/binding.gyp', size: 2 },
+          '{}',
+          { path: 'o-r-abc/pkgs/a/package.json', size: pj.length },
+          pj,
+        ])
+        t.strictSame(
+          await unpack(mono, `${dir}/c`, undefined, 'pkgs/a'),
+          {
+            manifest: pj,
+            bindingGyp: false,
+          },
+        )
+      },
+    )
 
     t.test('ignores mode, mtime and uid', async t => {
       const tar = makeTar([
@@ -1074,8 +1121,15 @@ t.test(
     head.writeUInt32BE(head.length, 0)
     const d = t.testdir({ entry: Buffer.concat([head, tarball]) })
     const file = resolve(d, 'entry')
-    unpackCacheEntrySync(file, resolve(d, 'sync'))
-    await unpackCacheEntryParallel(file, resolve(d, 'parallel'))
+    const result = { manifest: pj, bindingGyp: false }
+    t.strictSame(
+      unpackCacheEntrySync(file, resolve(d, 'sync')),
+      result,
+    )
+    t.strictSame(
+      await unpackCacheEntryParallel(file, resolve(d, 'parallel')),
+      result,
+    )
     for (const out of ['sync', 'parallel']) {
       t.equal(
         readFileSync(resolve(d, out, 'package.json'), 'utf8'),
