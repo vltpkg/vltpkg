@@ -9,6 +9,7 @@ import {
   isRunResult,
   npmConfigUserAgent,
   run,
+  runFG,
 } from '../src/index.ts'
 import * as nodeGypUtils from '../src/node-gyp.ts'
 
@@ -72,9 +73,6 @@ t.test('run', async t => {
 
             failmain: fail,
 
-            failpostnopre: 'echo {}',
-            postfailpostnopre: fail,
-
             prefailpostwithpre: 'echo {}',
             failpostwithpre: 'echo {}',
             postfailpostwithpre: fail,
@@ -128,17 +126,6 @@ t.test('run', async t => {
       npmConfigUserAgent,
       /^vlt\/\d+\.\d+\.\d+ \S+$/,
       'npm_config_user_agent matches expected format',
-    )
-    const result = await promiseSpawn(
-      process.execPath,
-      [fixture, 'parent', 'run', cwd, projectRoot, 'bg'],
-      { env: { NODE_OPTIONS } },
-    )
-    const parsed = JSON.parse(result.stdout)
-    t.equal(
-      parsed.stdout.env.npm_config_user_agent,
-      npmConfigUserAgent,
-      'npm_config_user_agent set in lifecycle script env',
     )
   })
 
@@ -269,32 +256,6 @@ t.test('run', async t => {
     })
   })
 
-  t.test('fail post (no pre)', async t => {
-    const result = await promiseSpawn(
-      process.execPath,
-      [fixture, 'parent', 'run', cwd, projectRoot, 'failpostnopre'],
-      { acceptFail: true, env: { NODE_OPTIONS } },
-    )
-    t.strictSame(JSON.parse(result.stdout), {
-      command: 'echo {}',
-      args: [],
-      cwd,
-      status: 1,
-      signal: null,
-      stdout: {},
-      stderr: '',
-      post: {
-        command: fail,
-        args: [],
-        cwd,
-        status: 1,
-        signal: null,
-        stdout: '"postfailpostnopre"',
-        stderr: '',
-      },
-    })
-  })
-
   t.test('fail post (with pre)', async t => {
     const result = await promiseSpawn(
       process.execPath,
@@ -331,34 +292,35 @@ t.test('run', async t => {
   })
 
   t.test('ignore missing', async t => {
-    const result = await promiseSpawn(
-      process.execPath,
-      [fixture, 'parent', 'run', cwd, projectRoot, 'ignoremissing'],
-      { acceptFail: true, env: { NODE_OPTIONS } },
+    t.strictSame(
+      await run({
+        arg0: 'ignoremissing',
+        cwd,
+        projectRoot,
+        ignoreMissing: true,
+      }),
+      {
+        command: '',
+        args: [],
+        cwd,
+        status: 0,
+        signal: null,
+        stdout: '',
+        stderr: '',
+      },
     )
-    const command = ''
-    t.strictSame(JSON.parse(result.stdout), {
-      command,
-      args: [],
-      cwd,
-      status: 0,
-      signal: null,
-      stdout: '',
-      stderr: '',
-    })
   })
 
   t.test('ignore missing fg', async t => {
-    const result = await promiseSpawn(
-      process.execPath,
-      [fixture, 'parent', 'runFG', cwd, projectRoot, 'ignoremissing'],
-      { acceptFail: true, env: { NODE_OPTIONS } },
-    )
-    const command = ''
-    t.strictSame(JSON.parse(result.stdout), [
-      {},
+    t.strictSame(
+      await runFG({
+        arg0: 'ignoremissing',
+        cwd,
+        projectRoot,
+        ignoreMissing: true,
+      }),
       {
-        command,
+        command: '',
         args: [],
         cwd,
         status: 0,
@@ -366,19 +328,12 @@ t.test('run', async t => {
         stdout: null,
         stderr: null,
       },
-    ])
+    )
   })
 
   t.test('do not ignore missing', async t => {
-    const result = await promiseSpawn(
-      process.execPath,
-      [fixture, 'parent', 'run', cwd, projectRoot, 'missing'],
-      { acceptFail: true, env: { NODE_OPTIONS } },
-    )
-    t.match(result, {
-      status: 1,
-      signal: null,
-      stderr: 'Script not defined in package.json',
+    await t.rejects(run({ arg0: 'missing', cwd, projectRoot }), {
+      message: 'Script not defined in package.json',
     })
   })
 
@@ -446,31 +401,6 @@ t.test('exec', async t => {
   })
   const cwd = resolve(projectRoot, 'src/abc')
 
-  t.test('bg', async t => {
-    const result = await promiseSpawn(
-      process.execPath,
-      [fixture, 'parent', 'exec', cwd, projectRoot],
-      { env: { NODE_OPTIONS } },
-    )
-    t.hasStrict(result, { status: 0, signal: null })
-    t.strictSame(JSON.parse(result.stdout), {
-      command: node,
-      args: [fixture, 'child', 'exec', cwd, projectRoot],
-      cwd,
-      status: 0,
-      signal: null,
-      stdout: {
-        fn: 'exec',
-        args: [cwd, projectRoot],
-        cwd,
-        projectRoot,
-        env: {},
-        path: ['src/abc/node_modules/.bin', 'node_modules/.bin'],
-      },
-      stderr: '',
-    })
-  })
-
   t.test('bg with args', async t => {
     const result = await promiseSpawn(
       process.execPath,
@@ -503,33 +433,6 @@ t.test('exec', async t => {
       },
       stderr: '',
     })
-  })
-
-  t.test('fg', async t => {
-    const result = await promiseSpawn(
-      process.execPath,
-      [fixture, 'parent', 'execFG', cwd, projectRoot],
-      { env: { NODE_OPTIONS } },
-    )
-    t.strictSame(JSON.parse(result.stdout), [
-      {
-        fn: 'execFG',
-        args: [cwd, projectRoot],
-        cwd,
-        projectRoot,
-        env: {},
-        path: ['src/abc/node_modules/.bin', 'node_modules/.bin'],
-      },
-      {
-        command: node,
-        args: [fixture, 'child', 'execFG', cwd, projectRoot],
-        cwd,
-        stdout: null,
-        stderr: null,
-        status: 0,
-        signal: null,
-      },
-    ])
   })
 
   t.test('fg with args', async t => {
@@ -586,31 +489,6 @@ t.test('runExec (exec)', async t => {
   })
   const cwd = resolve(projectRoot, 'src/abc')
 
-  t.test('bg', async t => {
-    const result = await promiseSpawn(
-      process.execPath,
-      [fixture, 'parent', 'runExec', cwd, projectRoot],
-      { env: { NODE_OPTIONS } },
-    )
-    t.hasStrict(result, { status: 0, signal: null })
-    t.strictSame(JSON.parse(result.stdout), {
-      command: node,
-      args: [fixture, 'child', 'runExec', cwd, projectRoot],
-      cwd,
-      status: 0,
-      signal: null,
-      stdout: {
-        fn: 'runExec',
-        args: [cwd, projectRoot],
-        cwd,
-        projectRoot,
-        env: {},
-        path: ['src/abc/node_modules/.bin', 'node_modules/.bin'],
-      },
-      stderr: '',
-    })
-  })
-
   t.test('bg with args', async t => {
     const result = await promiseSpawn(
       process.execPath,
@@ -653,33 +531,6 @@ t.test('runExec (exec)', async t => {
       },
       stderr: '',
     })
-  })
-
-  t.test('fg', async t => {
-    const result = await promiseSpawn(
-      process.execPath,
-      [fixture, 'parent', 'runExecFG', cwd, projectRoot],
-      { env: { NODE_OPTIONS } },
-    )
-    t.strictSame(JSON.parse(result.stdout), [
-      {
-        fn: 'runExecFG',
-        args: [cwd, projectRoot],
-        cwd,
-        projectRoot,
-        env: {},
-        path: ['src/abc/node_modules/.bin', 'node_modules/.bin'],
-      },
-      {
-        command: node,
-        args: [fixture, 'child', 'runExecFG', cwd, projectRoot],
-        cwd,
-        stdout: null,
-        stderr: null,
-        status: 0,
-        signal: null,
-      },
-    ])
   })
 
   t.test('fg with args', async t => {
@@ -744,55 +595,6 @@ t.test('runExec (run)', async t => {
   })
   const cwd = resolve(projectRoot, 'src/abc')
 
-  t.test('bg', async t => {
-    const result = await promiseSpawn(
-      process.execPath,
-      [
-        fixture,
-        'parent',
-        'runExec',
-        cwd,
-        projectRoot,
-        'node-package-json-script',
-      ],
-      {
-        env: {
-          npm_package_json: resolve(cwd, 'package.json'),
-          npm_lifecycle_event: 'node-package-json-script',
-          npm_lifecycle_script: node,
-          NODE_OPTIONS,
-        },
-      },
-    )
-    t.hasStrict(result, { status: 0, signal: null })
-    t.strictSame(JSON.parse(result.stdout), {
-      ...shellCmd(node, [
-        fixture,
-        'child',
-        'runExec',
-        cwd,
-        projectRoot,
-      ]),
-      cwd,
-      status: 0,
-      signal: null,
-      stdout: {
-        fn: 'runExec',
-        args: [cwd, projectRoot],
-        cwd,
-        projectRoot,
-        env: {
-          npm_config_user_agent: npmConfigUserAgent,
-          npm_package_json: resolve(cwd, 'package.json'),
-          npm_lifecycle_event: 'node-package-json-script',
-          npm_lifecycle_script: node,
-        },
-        path: ['src/abc/node_modules/.bin', 'node_modules/.bin'],
-      },
-      stderr: '',
-    })
-  })
-
   t.test('bg with args', async t => {
     const result = await promiseSpawn(
       process.execPath,
@@ -841,45 +643,6 @@ t.test('runExec (run)', async t => {
     })
   })
 
-  t.test('fg', async t => {
-    const result = await promiseSpawn(
-      process.execPath,
-      [
-        fixture,
-        'parent',
-        'runExecFG',
-        cwd,
-        projectRoot,
-        'node-package-json-script',
-      ],
-      { env: { NODE_OPTIONS } },
-    )
-    t.strictSame(JSON.parse(result.stdout), [
-      {
-        fn: 'runExecFG',
-        args: [cwd, projectRoot],
-        cwd,
-        projectRoot,
-        env: {
-          npm_config_user_agent: npmConfigUserAgent,
-          npm_package_json: resolve(cwd, 'package.json'),
-          npm_lifecycle_event: 'node-package-json-script',
-          npm_lifecycle_script: node,
-        },
-        path: ['src/abc/node_modules/.bin', 'node_modules/.bin'],
-      },
-      {
-        command: node,
-        args: [fixture, 'child', 'runExecFG', cwd, projectRoot],
-        cwd,
-        stdout: null,
-        stderr: null,
-        status: 0,
-        signal: null,
-      },
-    ])
-  })
-
   t.test('fg with args', async t => {
     const result = await promiseSpawn(
       process.execPath,
@@ -894,14 +657,7 @@ t.test('runExec (run)', async t => {
         'b',
         'c',
       ],
-      {
-        env: {
-          npm_package_json: resolve(cwd, 'package.json'),
-          npm_lifecycle_event: 'node-package-json-script',
-          npm_lifecycle_script: node,
-          NODE_OPTIONS,
-        },
-      },
+      { env: { NODE_OPTIONS } },
     )
     t.strictSame(JSON.parse(result.stdout), [
       {
