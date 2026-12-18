@@ -12,6 +12,7 @@ import { Query } from '@vltpkg/query'
 import { stdout } from '../output.ts'
 import { error } from '@vltpkg/error-cause'
 import { createDiffFilesProvider } from '../query-diff-files.ts'
+import { createDiffLockfileProvider } from '../query-diff-lockfile.ts'
 import { SecurityArchive } from '@vltpkg/security-archive'
 import { commandUsage } from '../config/usage.ts'
 import { createHostContextsMap } from '../query-host-contexts.ts'
@@ -229,6 +230,9 @@ export const command: CommandFn<QueryResult> = async conf => {
   }
   const hostContexts = await createHostContextsMap(conf)
   const diffFiles = createDiffFilesProvider(conf.options.projectRoot)
+  const diffLockfile = createDiffLockfileProvider(
+    conf.options.projectRoot,
+  )
   const getAuthHeader = createGetAuthHeader(conf)
   const importers = new Set<Node>()
   const scopeIDs: DepID[] = []
@@ -252,6 +256,7 @@ export const command: CommandFn<QueryResult> = async conf => {
       securityArchive,
       hostContexts,
       diffFiles,
+      diffLockfile,
       getAuthHeader,
       hasSkills,
     })
@@ -327,6 +332,7 @@ export const command: CommandFn<QueryResult> = async conf => {
     securityArchive,
     hostContexts,
     diffFiles,
+    diffLockfile,
     getAuthHeader,
     hasSkills,
   })

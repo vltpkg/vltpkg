@@ -108,10 +108,17 @@ Find packages that depend on changed packages:
   lang="bash"
 />
 
+`:diff()` only reads file changes, and `:has()` only looks one
+dependency deep. To also count dependency changes in the lockfile and
+dependents at any depth, use
+[`:affected()`](/client/selectors/pseudo-classes/affected).
+
 ## See also
 
 - [Affected Dependencies](/client/affected) — testing only what a
   change could have broken
+- [`:affected()`](/client/selectors/pseudo-classes/affected) — changed
+  packages and everything that depends on them
 - [`:path()`](/client/selectors/pseudo-classes/path) — match by file
   path
 - [`:has()`](/client/selectors/pseudo-classes/has) — find packages

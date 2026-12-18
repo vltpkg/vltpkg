@@ -79,6 +79,11 @@ but operate on dependency graph nodes.
     href="/client/selectors/pseudo-classes/diff"
   />
   <LinkCard
+    title=":affected()"
+    description="Match changed packages and everything that depends on them"
+    href="/client/selectors/pseudo-classes/affected"
+  />
+  <LinkCard
     title=":hostname()"
     description="Match packages by upstream hostname"
     href="/client/selectors/pseudo-classes/hostname"
@@ -112,6 +117,7 @@ but operate on dependency graph nodes.
 | [`:path()`](/client/selectors/pseudo-classes/path)           | By file path          | `:path("packages/**")`    |
 | [`:type()`](/client/selectors/pseudo-classes/type)           | By package type       | `:type(git)`              |
 | [`:diff()`](/client/selectors/pseudo-classes/diff)           | Changed files         | `:diff(main)`             |
+| [`:affected()`](/client/selectors/pseudo-classes/affected)   | Changed or dependent  | `:affected(main...HEAD)`  |
 | [`:hostname()`](/client/selectors/pseudo-classes/hostname)   | By upstream hostname  | `:hostname(github.com)`   |
 | [`:registry()`](/client/selectors/pseudo-classes/registry)   | By registry name      | `:registry(npm)`          |
 | [`:skill()`](/client/selectors/pseudo-classes/skill)         | Pick agent skills     | `#pkg:skill(find-skills)` |

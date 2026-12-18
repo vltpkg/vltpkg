@@ -37,6 +37,17 @@ export type GraphSelectionState = {
 export type DiffFilesProvider = (commitish: string) => Set<string>
 
 /**
+ * Callback that compares the project's lockfile with the lockfile at
+ * a given commitish reference. It returns the ids of the packages that
+ * are new, or that have a dependency that resolves differently. It
+ * returns `undefined` when there is no lockfile to compare with.
+ * Used by the :affected() pseudo selector.
+ */
+export type DiffLockfileProvider = (
+  commitish: string,
+) => Promise<ReadonlySet<DepID> | undefined>
+
+/**
  * Callback that returns the `authorization` header value to use when
  * fetching data from a registry URL, e.g. by the :outdated() pseudo
  * selector. Keeps the browser-safe query package free of any direct
@@ -70,6 +81,7 @@ export type ParserState = {
   comment: string
   current: PostcssNode
   diffFiles?: DiffFilesProvider
+  diffLockfile?: DiffLockfileProvider
   getAuthHeader?: GetAuthHeader
   hasSkills?: HasSkills
   hostContexts?: HostContextsMap

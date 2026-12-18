@@ -81,6 +81,7 @@ Package properties:
 | `:path(glob)`       | workspace/file packages by path         | `:path("packages/**")`                         |
 | `:type(kind)`       | package type                            | `:type(git)`, `:type(registry)`, `:type(file)` |
 | `:diff(ref)`        | files changed vs git ref                | `:diff(main)`                                  |
+| `:affected(ref)`    | changed vs git ref, plus all dependents | `:workspace:affected(main...HEAD)`             |
 | `:hostname(host)`   | upstream hostname                       | `:hostname(github.com)`                        |
 | `:registry(name)`   | configured registry name                | `:registry(npm)`                               |
 | `:skill(names)`     | agent skills; --allow-skills/vlt skills | `#pkg:skill(a, "b c", x*)`                     |

@@ -21,6 +21,7 @@ import type {
 } from '@vltpkg/run'
 import { Query } from '@vltpkg/query'
 import { createDiffFilesProvider } from './query-diff-files.ts'
+import { createDiffLockfileProvider } from './query-diff-lockfile.ts'
 import { actual } from '@vltpkg/graph'
 import { isRunResult } from '@vltpkg/run'
 import { Monorepo } from '@vltpkg/workspaces'
@@ -207,6 +208,7 @@ export class ExecCommand<B extends RunnerBG, F extends RunnerFG> {
         securityArchive: undefined,
         hostContexts,
         diffFiles: createDiffFilesProvider(this.projectRoot),
+        diffLockfile: createDiffLockfileProvider(this.projectRoot),
       })
       const { nodes } = await query.search(queryString, {
         signal: new AbortController().signal,

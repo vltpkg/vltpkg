@@ -38,6 +38,7 @@ import type {
 } from '@vltpkg/dss-parser'
 import type {
   DiffFilesProvider,
+  DiffLockfileProvider,
   GetAuthHeader,
   HasSkills,
   HostContextsMap,
@@ -244,6 +245,8 @@ export type QueryOptions = {
   securityArchive: SecurityArchiveLike | undefined
   hostContexts?: HostContextsMap
   diffFiles?: DiffFilesProvider
+  /** for `:affected()`; unset: `:affected()` throws */
+  diffLockfile?: DiffLockfileProvider
   getAuthHeader?: GetAuthHeader
   /** for `:skills`; unset: `:skills` throws */
   hasSkills?: HasSkills
@@ -306,6 +309,7 @@ const setMethodToJSON = (node: QueryResponseNode) => {
 export class Query {
   #cache: Map<string, QueryResponse>
   #diffFiles: DiffFilesProvider | undefined
+  #diffLockfile: DiffLockfileProvider | undefined
   #getAuthHeader: GetAuthHeader | undefined
   #hasSkills: HasSkills | undefined
   #edges: Set<EdgeLike>
@@ -374,6 +378,7 @@ export class Query {
     securityArchive,
     hostContexts,
     diffFiles,
+    diffLockfile,
     getAuthHeader,
     hasSkills,
     partSelectors,
@@ -381,6 +386,7 @@ export class Query {
     this.#partSelectors = new Set(partSelectors)
     this.#cache = new Map()
     this.#diffFiles = diffFiles
+    this.#diffLockfile = diffLockfile
     this.#getAuthHeader = getAuthHeader
     this.#hasSkills = hasSkills
     this.#edges = edges
@@ -617,6 +623,7 @@ export class Query {
       },
       comment: '',
       diffFiles: this.#diffFiles,
+      diffLockfile: this.#diffLockfile,
       getAuthHeader: this.#getAuthHeader,
       hasSkills: this.#hasSkills,
       loose,
