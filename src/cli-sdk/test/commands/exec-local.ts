@@ -14,9 +14,7 @@ setupEnv(t)
 
 const pass = 'node -e "process.exit(0)"'
 
-if (process.argv[1] === import.meta.filename) {
-  t.matchSnapshot(usage().usage(), 'usage')
-}
+t.matchSnapshot(usage().usage(), 'usage')
 
 t.test('views are mostly silent', async t => {
   const ok = {

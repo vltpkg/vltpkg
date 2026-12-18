@@ -37,9 +37,7 @@ const shared = {
 const pass = 'node -e "process.exit(0)"'
 const fail = 'node -e "process.exit(1)"'
 
-if (process.argv[1] === import.meta.filename) {
-  t.matchSnapshot(usage().usage(), 'usage')
-}
+t.matchSnapshot(usage().usage(), 'usage')
 
 t.test('run script in a project', async t => {
   const dir = t.testdir({
