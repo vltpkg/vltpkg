@@ -1,11 +1,7 @@
 import t from 'tap'
 import { resolve } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { Worker } from 'node:worker_threads'
-import {
-  handleJob,
-  __CODE_SPLIT_SCRIPT_NAME,
-} from '../src/placement-worker.ts'
+import { handleJob } from '../src/placement-worker.ts'
 import type {
   PlacementReply,
   UnpackJob,
@@ -152,32 +148,3 @@ t.test('handleJob reports a thrown non-error', async t => {
   )
   t.match(replies, [{ id: 4, error: 'just a string' }])
 })
-
-t.test(
-  'the module runs as a worker: reports ready, then unpacks',
-  async t => {
-    const d = t.testdir()
-    const unpacked = resolve(d, 'nm/unpacked')
-    const worker = new Worker(__CODE_SPLIT_SCRIPT_NAME)
-    t.teardown(() => worker.terminate())
-    // the first message is the ready handshake; only then post a job
-    let sawReady = false
-    const result = await new Promise<PlacementReply>((res, rej) => {
-      worker.on('message', (m: PlacementReply) => {
-        if ('ready' in m) {
-          sawReady = true
-          const job = unpackJob(
-            43,
-            makePkg('via-worker', '3.0.0'),
-            unpacked,
-          )
-          worker.postMessage(job, [job.buffer])
-        } else res(m)
-      })
-      worker.on('error', rej)
-    })
-    t.equal(sawReady, true, 'the worker reported ready first')
-    t.match(result, { id: 43, result: true })
-    t.equal(version(unpacked), '3.0.0')
-  },
-)

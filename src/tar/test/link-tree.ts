@@ -78,8 +78,19 @@ const makeEntry = (t: Test, symlink = false) => {
 const errno = (code: string) =>
   Object.assign(new Error(code), { code }) as NodeJS.ErrnoException
 
+// link-tree.ts's imports, loaded once: none of them calls linkSync,
+// the only fs function mockFS replaces
+const shared = {
+  rimraf: await import('rimraf'),
+  '../src/clonefile.ts': await import('../src/clonefile.ts'),
+  '../src/store-entry.ts': await import('../src/store-entry.ts'),
+  '../src/store-index.ts': await import('../src/store-index.ts'),
+  '../src/unpack.ts': await import('../src/unpack.ts'),
+}
+
 const mockFS = (t: Test, mocks: Partial<typeof FS>) =>
   t.mockImport<LinkTree>('../src/link-tree.ts', {
+    ...shared,
     'node:fs': t.createMock(FS, mocks),
   })
 
@@ -91,6 +102,7 @@ const mockClone = async (
 ) => {
   const clones: string[] = []
   const mod = await t.mockImport<LinkTree>('../src/link-tree.ts', {
+    ...shared,
     '../src/clonefile.ts': {
       cloneDir: (src: string, dst: string) => {
         const code = fail(src, dst)

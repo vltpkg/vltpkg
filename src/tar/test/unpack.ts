@@ -160,11 +160,32 @@ const noise = (n: number) => {
   return b
 }
 
+// built once rather than once per writer: compressing these is slow
+const gzipBomb = gzipSync(Buffer.alloc(2 * 1024 * 1024))
+const brotliBomb = brotliCompressSync(Buffer.alloc(8 * 1024 * 1024))
+const brBody = noise(32 * 1024)
+const brBig = brotliCompressSync(
+  makeTar([{ path: 'package/big', size: brBody.length }, brBody]),
+)
+const brSmall = brotliCompressSync(makeTar([...pjEntry]))
+// ratio above 8: the guess is too small, so it takes more chunks
+const brSparse = Buffer.alloc(256 * 1024)
+const brNoise = noise(64 * 256)
+for (let i = 0; i < 64; i++) {
+  brNoise.copy(brSparse, i * 4096, i * 256, (i + 1) * 256)
+}
+const brSparseTar = makeTar([
+  { path: 'package/sparse', size: brSparse.length },
+  brSparse,
+])
+const brHigh = brotliCompressSync(brSparseTar)
+
 // the unpack module, recording the chunkSize of each inflate
-const withChunkSizes = async (t: Test) => {
-  const zlib = await import('node:zlib')
-  const chunks: (number | undefined)[] = []
-  const mod = await t.mockImport<UnpackModule>('../src/unpack.ts', {
+const zlib = await import('node:zlib')
+const chunks: (number | undefined)[] = []
+const chunkMod = await t.mockImport<UnpackModule>(
+  '../src/unpack.ts',
+  {
     'node:zlib': t.createMock(zlib, {
       unzip: (
         buf: InputType,
@@ -191,8 +212,11 @@ const withChunkSizes = async (t: Test) => {
         return zlib.brotliDecompressSync(buf, opts)
       },
     }),
-  })
-  return { mod, chunks }
+  },
+)
+const withChunkSizes = () => {
+  chunks.length = 0
+  return { mod: chunkMod, chunks }
 }
 
 // a gzip member followed by zero-led padding, which zlib skips: the
@@ -649,17 +673,18 @@ for (const [writer, get] of writers) {
     })
 
     t.test('gzip decompression ratio cap', async t => {
-      const bomb = gzipSync(Buffer.alloc(2 * 1024 * 1024))
-      await t.rejects(() => unpack(bomb, t.testdir()), {
+      await t.rejects(() => unpack(gzipBomb, t.testdir()), {
         message: 'tarball exceeds maximum unpacked size',
       })
     })
 
     t.test('brotli decompression ratio cap', async t => {
-      const bomb = brotliCompressSync(Buffer.alloc(8 * 1024 * 1024))
-      await t.rejects(() => unpack(bomb, t.testdir(), 'brotli'), {
-        message: 'tarball exceeds maximum unpacked size',
-      })
+      await t.rejects(
+        () => unpack(brotliBomb, t.testdir(), 'brotli'),
+        {
+          message: 'tarball exceeds maximum unpacked size',
+        },
+      )
     })
 
     t.test('non-bomb brotli errors pass through', async t => {
@@ -688,30 +713,6 @@ for (const [writer, get] of writers) {
       })
     })
 
-    t.test(
-      'invalid VLT_TAR_MAX_UNPACKED_BYTES falls back',
-      async t => {
-        const gzippedFiles = gzipSync(makeFilesTar({ z: 'z' }))
-        for (const raw of ['nope', '0', '-1']) {
-          const prev = process.env.VLT_TAR_MAX_UNPACKED_BYTES
-          process.env.VLT_TAR_MAX_UNPACKED_BYTES = raw
-          t.teardown(() => {
-            if (prev === undefined) {
-              delete process.env.VLT_TAR_MAX_UNPACKED_BYTES
-            } else {
-              process.env.VLT_TAR_MAX_UNPACKED_BYTES = prev
-            }
-          })
-          const unpack = get(
-            await t.mockImport<UnpackModule>('../src/unpack.ts'),
-          )
-          const dir = t.testdirName
-          await unpack(gzippedFiles, dir)
-          t.equal(readFileSync(dir + '/z', 'utf8'), 'z', raw)
-        }
-      },
-    )
-
     t.test('non-bomb zlib errors pass through', async t => {
       const garbage = Buffer.from([
         0x1f, 0x8b, 0xff, 0xff, 0xff, 0xff,
@@ -722,7 +723,7 @@ for (const [writer, get] of writers) {
     })
 
     t.test('gzip chunk sized from the trailer', async t => {
-      const { mod, chunks } = await withChunkSizes(t)
+      const { mod, chunks } = withChunkSizes()
       const unpack = get(mod)
       const body = noise(100 * 1024)
       const big = makeTar([
@@ -739,47 +740,34 @@ for (const [writer, get] of writers) {
     })
 
     t.test('brotli chunk sized from the input', async t => {
-      const { mod, chunks } = await withChunkSizes(t)
+      const { mod, chunks } = withChunkSizes()
       const unpack = get(mod)
-      const body = noise(32 * 1024)
-      const big = brotliCompressSync(
-        makeTar([{ path: 'package/big', size: body.length }, body]),
-      )
-      const small = brotliCompressSync(makeTar([...pjEntry]))
-      // ratio above 8: the guess is too small, so it takes more chunks
-      const sparse = Buffer.alloc(256 * 1024)
-      const n = noise(64 * 256)
-      for (let i = 0; i < 64; i++) {
-        n.copy(sparse, i * 4096, i * 256, (i + 1) * 256)
-      }
-      const sparseTar = makeTar([
-        { path: 'package/sparse', size: sparse.length },
-        sparse,
-      ])
-      const high = brotliCompressSync(sparseTar)
-      t.ok(high.length * 8 < sparseTar.length, 'guess too small')
-      t.ok(high.length * 8 > 64 * 1024, 'above the floor')
+      t.ok(brHigh.length * 8 < brSparseTar.length, 'guess too small')
+      t.ok(brHigh.length * 8 > 64 * 1024, 'above the floor')
       const dir = t.testdir()
-      await unpack(big, dir + '/big', 'brotli')
-      t.ok(readFileSync(dir + '/big/big').equals(body), 'same bytes')
-      await unpack(small, dir + '/small', 'brotli')
-      t.equal(readFileSync(dir + '/small/package.json', 'utf8'), pj)
-      await unpack(high, dir + '/high', 'brotli')
+      await unpack(brBig, dir + '/big', 'brotli')
       t.ok(
-        readFileSync(dir + '/high/sparse').equals(sparse),
+        readFileSync(dir + '/big/big').equals(brBody),
+        'same bytes',
+      )
+      await unpack(brSmall, dir + '/small', 'brotli')
+      t.equal(readFileSync(dir + '/small/package.json', 'utf8'), pj)
+      await unpack(brHigh, dir + '/high', 'brotli')
+      t.ok(
+        readFileSync(dir + '/high/sparse').equals(brSparse),
         'same bytes',
       )
       t.strictSame(chunks, [
-        big.length * 8,
+        brBig.length * 8,
         64 * 1024,
-        high.length * 8,
+        brHigh.length * 8,
       ])
     })
 
     t.test(
       '0xffffffff trailer: chunk within the ratio cap',
       async t => {
-        const { mod, chunks } = await withChunkSizes(t)
+        const { mod, chunks } = withChunkSizes()
         const unpack = get(mod)
         const input = padTrailer(
           gzipSync(makeTar([...pjEntry])),
@@ -794,7 +782,7 @@ for (const [writer, get] of writers) {
     )
 
     t.test('0 trailer still inflates', async t => {
-      const { mod, chunks } = await withChunkSizes(t)
+      const { mod, chunks } = withChunkSizes()
       const unpack = get(mod)
       const body = noise(100 * 1024)
       const tar = makeTar([
@@ -810,7 +798,7 @@ for (const [writer, get] of writers) {
     t.test(
       'multi-member gzip sizes from the last member',
       async t => {
-        const { mod, chunks } = await withChunkSizes(t)
+        const { mod, chunks } = withChunkSizes()
         const unpack = get(mod)
         const body = noise(200 * 1024)
         const tar = makeTar([
@@ -840,7 +828,7 @@ for (const [writer, get] of writers) {
 }
 
 t.test('the chunk is capped at 256 MiB', async t => {
-  const { mod, chunks } = await withChunkSizes(t)
+  const { mod, chunks } = withChunkSizes()
   const body = noise(300 * 1024)
   const input = padTrailer(
     gzipSync(
@@ -956,6 +944,27 @@ t.test('lane pool saturation', async t => {
   await unpack(makeFilesTar(files), dir)
   for (let i = 0; i < 5; i++) {
     t.equal(readFileSync(dir + `/f${i}.txt`, 'utf8'), `body-${i}`)
+  }
+})
+
+t.test('invalid VLT_TAR_MAX_UNPACKED_BYTES falls back', async t => {
+  const gzippedFiles = gzipSync(makeFilesTar({ z: 'z' }))
+  for (const raw of ['nope', '0', '-1']) {
+    const prev = process.env.VLT_TAR_MAX_UNPACKED_BYTES
+    process.env.VLT_TAR_MAX_UNPACKED_BYTES = raw
+    t.teardown(() => {
+      if (prev === undefined) {
+        delete process.env.VLT_TAR_MAX_UNPACKED_BYTES
+      } else {
+        process.env.VLT_TAR_MAX_UNPACKED_BYTES = prev
+      }
+    })
+    const { unpack } = await t.mockImport<UnpackModule>(
+      '../src/unpack.ts',
+    )
+    const dir = t.testdirName
+    await unpack(gzippedFiles, dir)
+    t.equal(readFileSync(dir + '/z', 'utf8'), 'z', raw)
   }
 })
 
