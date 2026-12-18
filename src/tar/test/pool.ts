@@ -286,7 +286,7 @@ t.test('warmLinks is a no-op under VLT_TAR_SYNC', async t => {
       },
     },
   })
-  t.doesNotThrow(() => new Pool().warmLinks())
+  t.doesNotThrow(() => new Pool().warmLinks(450))
 })
 
 t.test('linkFromStore uses the link workers once warmed', async t => {
@@ -296,8 +296,8 @@ t.test('linkFromStore uses the link workers once warmed', async t => {
   >('../src/pool.ts', {
     '../src/link-pool.ts': {
       LinkPool: class {
-        warm() {
-          calls.push(['warm'])
+        warm(hits: number) {
+          calls.push(['warm', hits])
         }
         async link(...args: unknown[]) {
           calls.push(['link', ...args])
@@ -313,8 +313,8 @@ t.test('linkFromStore uses the link workers once warmed', async t => {
   const d = t.testdir()
   // not warmed: inline, a miss
   t.equal(await p.linkFromStore(d + '/a', d + '/nm/a'), false)
-  p.warmLinks()
-  p.warmLinks()
+  p.warmLinks(150)
+  p.warmLinks(450)
   t.equal(
     await p.linkFromStore(d + '/b', d + '/nm/b', { copy: true }),
     false,
@@ -323,8 +323,8 @@ t.test('linkFromStore uses the link workers once warmed', async t => {
   await p.linkFromStore(d + '/c', d + '/nm/c', { clone: true })
   await p.close()
   t.strictSame(calls, [
-    ['warm'],
-    ['warm'],
+    ['warm', 150],
+    ['warm', 450],
     ['link', d + '/b', d + '/nm/b', true],
     ['close'],
   ])

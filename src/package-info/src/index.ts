@@ -321,9 +321,10 @@ const isStableSelector = (f: Spec) => {
   return !range.isAny && !range.raw.includes('-')
 }
 
-// fewest store links that start the link workers: below this, their
-// boot costs more than linking on the main thread
+// store links that start the link workers: 150 with three of them, up
+// to 450 with one (see @vltpkg/tar's LinkPool.warm)
 const LINK_MIN_HITS = 150
+const LINK_MAX_HITS = 450
 
 // anything else, eg an unvalidated env value, means `unpack`
 const storeLinkers = new Set<string>([
@@ -600,11 +601,11 @@ export class PackageInfoClient {
   }
 
   /**
-   * Start the tar pool's link workers for an install that links at
-   * least 150 of `nodes` from the global store, so they boot during
-   * the lockfile work. Clones stay inline, being one call per package.
-   * Below the minimum, linking stays on the main thread and the tar
-   * pool is not even loaded. Best effort and never rejects.
+   * Start the tar pool's link workers for an install that links enough
+   * of `nodes` from the global store, so they boot during the lockfile
+   * work. Clones stay inline, being one call per package. Below 150
+   * links, linking stays on the main thread and the tar pool is not
+   * even loaded. Best effort and never rejects.
    */
   async warmLinkPool(
     nodes: Iterable<{ integrity?: Integrity }>,
@@ -624,11 +625,13 @@ export class PackageInfoClient {
             storeIndexPath(pathResolve(this.#storeRoot, hex)),
             { throwIfNoEntry: false },
           ) &&
-          ++hits >= LINK_MIN_HITS
+          ++hits >= LINK_MAX_HITS
         ) {
-          ;(await this.getTarPool()).warmLinks()
-          return
+          break
         }
+      }
+      if (hits >= LINK_MIN_HITS) {
+        ;(await this.getTarPool()).warmLinks(hits)
       }
     } catch {
       // linking stays inline

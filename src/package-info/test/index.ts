@@ -979,15 +979,15 @@ t.test(
     mkdirSync(entry, { recursive: true })
     writeFileSync(storeIndexPath(entry), '{}')
     let loaded = 0
-    let warmed = 0
+    const warmed: number[] = []
     const probe = async (
       linker: StoreLinker,
       hits: number,
       getTarPool = async () => {
         loaded++
         return {
-          warmLinks: () => {
-            warmed++
+          warmLinks: (n: number) => {
+            warmed.push(n)
           },
         } as unknown as Pool
       },
@@ -1010,7 +1010,11 @@ t.test(
     )
     await probe('hardlink', 150)
     await probe('copy', 1000)
-    t.equal(warmed, 2)
+    t.strictSame(
+      warmed,
+      [150, 450],
+      'counted up to 450, the most needed',
+    )
     await probe('clone', 1000)
     await probe('unpack', 1000)
     t.equal(loaded, 2, 'clones and unpacks stay inline')

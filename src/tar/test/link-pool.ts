@@ -167,7 +167,7 @@ t.test('linkThreads is min(3, cores - 1)', async t => {
     t.equal(linkThreads(), threads, `${n} cores`)
   }
   const pool = new LinkPool()
-  pool.warm()
+  pool.warm(1e6)
   t.equal(pool.workerCount, 0, 'one core: inline')
 })
 
@@ -175,13 +175,15 @@ t.test('warm starts the workers once; none when closed', async t => {
   const { LinkPool, workers } = await load(t)
   const pool = new LinkPool(2)
   t.teardown(() => pool.close())
-  pool.warm()
-  pool.warm()
+  pool.warm(224)
+  t.equal(pool.workerCount, 0, 'two workers need 225 links')
+  pool.warm(225)
+  pool.warm(225)
   t.equal(pool.workerCount, 2)
   t.equal(workers.length, 2)
   const closed = new LinkPool(2)
   await closed.close()
-  closed.warm()
+  closed.warm(450)
   t.equal(closed.workerCount, 0)
   t.equal(workers.length, 2, 'none started once closed')
 })
@@ -192,7 +194,7 @@ t.test('warmed: trees and replies match inline', async t => {
   const { LinkPool } = await load(t)
   const pool = new LinkPool(2)
   t.teardown(() => pool.close())
-  pool.warm()
+  pool.warm(450)
   const cases = [
     { name: 'small', ...makeEntry(store, 'small'), copy: false },
     { name: 'big', ...makeEntry(store, 'big', big), copy: false },
@@ -237,7 +239,7 @@ t.test('a bail is redone inline', async t => {
   const { LinkPool } = await load(t, {}, stub)
   const pool = new LinkPool(2)
   t.teardown(() => pool.close())
-  pool.warm()
+  pool.warm(450)
   const { entry, index } = makeEntry(store, 'e')
   for (const how of ['bail', 'bail-part', 'bail-finish']) {
     const target = resolve(d, 'nm', how)
@@ -260,7 +262,7 @@ t.test("a lost worker's job is redone inline", async t => {
     const { LinkPool } = await load(t, {}, stub)
     const pool = new LinkPool(2)
     t.teardown(() => pool.close())
-    pool.warm()
+    pool.warm(450)
     t.strictSame(
       await Promise.all([
         pool.link(entry, resolve(d, 'nm1/crash')),
@@ -280,7 +282,7 @@ t.test("a lost worker's job is redone inline", async t => {
     const { LinkPool } = await load(t, {}, stub)
     const pool = new LinkPool(1)
     t.teardown(() => pool.close())
-    pool.warm()
+    pool.warm(450)
     t.strictSame(
       await Promise.all([
         pool.link(entry, resolve(d, 'nm2/crash')),
@@ -294,7 +296,7 @@ t.test("a lost worker's job is redone inline", async t => {
     const { LinkPool, workers } = await load(t, {}, stub)
     const pool = new LinkPool(1)
     t.teardown(() => pool.close())
-    pool.warm()
+    pool.warm(450)
     const [w] = workers
     if (!w) throw new Error('no worker')
     t.teardown(() => w.terminate())
@@ -312,7 +314,7 @@ t.test("a lost worker's job is redone inline", async t => {
     const { LinkPool, workers } = await load(t, {}, stub)
     const pool = new LinkPool(1)
     t.teardown(() => pool.close())
-    pool.warm()
+    pool.warm(450)
     const [w] = workers
     if (!w) throw new Error('no worker')
     // an idle worker is unref'd: keep the test alive until it exits
@@ -329,7 +331,7 @@ t.test('inline errors keep their code', async t => {
   const { LinkPool } = await load(t)
   const pool = new LinkPool(1)
   t.teardown(() => pool.close())
-  pool.warm()
+  pool.warm(450)
   await t.rejects(pool.link(entry, resolve(d, 'nm/x')), {
     code: 'ENOTDIR',
   })
@@ -346,7 +348,7 @@ t.test('after a downgrade, jobs are copies', async t => {
   })
   const pool = new LinkPool(1)
   t.teardown(() => pool.close())
-  pool.warm()
+  pool.warm(450)
   const target = resolve(d, 'nm/x')
   t.strictSame(
     await pool.link(entry, target),
@@ -360,7 +362,7 @@ t.test('close rejects held jobs', async t => {
   const { entry, index } = makeEntry(resolve(d, 'store'), 'e')
   const { LinkPool, workers } = await load(t, {}, stub)
   const pool = new LinkPool(2)
-  pool.warm()
+  pool.warm(450)
   // two hold a worker each, the third queues
   const settled = Promise.all(
     ['a', 'b', 'c'].map(n =>
@@ -401,7 +403,7 @@ t.test('a worker that fails to start', async t => {
   })
   const pool = new LinkPool(3)
   t.teardown(() => pool.close())
-  pool.warm()
+  pool.warm(450)
   t.equal(pool.workerCount, 1, 'keeps the one that started')
   mkdirSync(resolve(d, 'nm'))
   t.strictSame(

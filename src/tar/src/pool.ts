@@ -151,14 +151,14 @@ export class Pool {
   }
 
   /**
-   * Start the link workers, for an install that links enough packages
-   * from the global store to pay for their boot. See
+   * Start the link workers, for an install that links `hits` packages
+   * from the global store, if that pays for their boot. See
    * {@link LinkPool.warm}.
    */
-  warmLinks(): void {
+  warmLinks(hits: number): void {
     if (mode !== undefined) return
     this.#links ??= new LinkPool()
-    this.#links.warm()
+    this.#links.warm(hits)
   }
 
   /**

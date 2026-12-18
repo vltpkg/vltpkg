@@ -57,9 +57,16 @@ export class LinkPool {
     return this.#workers.length
   }
 
-  /** Start the workers, once. Nothing when inline or closed. */
-  warm(): void {
-    if (this.#started || this.#closed) return
+  /**
+   * Start the workers, once, for an install that links `hits` packages
+   * from the store. Their boot pays for itself from 150 links with
+   * three workers and needs more with fewer: 450 with one, as on two
+   * cores 405 links measured slower than inline. Nothing when inline or
+   * closed.
+   */
+  warm(hits: number): void {
+    if (this.#started || this.#closed || hits * this.#size < 450)
+      return
     this.#started = true
     try {
       while (this.#workers.length < this.#size) this.#spawn()
