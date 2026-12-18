@@ -211,6 +211,10 @@ const reify_ = async (
   // the tree is about to change
   removeInstallState(options.projectRoot)
 
+  // start the link workers of an install that links many packages from
+  // the global store, so they boot during the lockfile work below
+  await packageInfo.warmLinkPool(diff.nodes.add)
+
   // before anything else happens, grab the ideal tree as it was resolved
   // so that we can store it in the lockfile. We do this here so that
   // any failed/removed optional deps are not reflected in the lockfile
@@ -239,6 +243,9 @@ const reify_ = async (
   // need to wait, so that the nodes exist to link to
   mark('reify:extract', { jobs: actions.length, limit })
   if (actions.length) await callLimit(actions, { limit })
+  // no tarball work follows: free the placement threads now. reify()
+  // closes them again on the way out, for the failure paths.
+  void packageInfo.closeTarPool().catch(() => {})
 
   // create all node_modules symlinks, and link bins to nm/.bin
   const edgeActions = addEdges(diff, scurry, remover)

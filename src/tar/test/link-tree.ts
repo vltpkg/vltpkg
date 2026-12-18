@@ -457,13 +457,15 @@ t.test('process-wide downgrade to copy', async t => {
     t.test(code, async t => {
       const { entry, index, target } = makeEntry(t)
       let calls = 0
-      const { linkFromStore } = await mockFS(t, {
+      const { linkFromStore, linksDowngraded } = await mockFS(t, {
         linkSync: () => {
           calls++
           throw errno(code)
         },
       })
+      t.equal(linksDowngraded(), false)
       t.equal(how(linkFromStore(entry, target)), 'copy')
+      t.equal(linksDowngraded(), true)
       checkTree(t, entry, index, target, () => 1)
       t.equal(calls, 1, 'stops linking after the first failure')
       const other = resolve(dirname(target), 'other')
