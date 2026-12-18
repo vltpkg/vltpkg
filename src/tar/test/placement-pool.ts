@@ -3,13 +3,41 @@ import type { Test } from 'tap'
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
-import {
+import * as workerThreads from 'node:worker_threads'
+import { makeTar } from './fixtures/make-tar.ts'
+
+// A worker inherits the test process's `execArgv` and `NODE_OPTIONS`,
+// which under tap carry three `--import` loaders (typescript, mock,
+// processinfo): every thread then boots in about a second. The worker
+// body is c8-ignored and the stub worker needs none of them, so the
+// pool under test starts its threads without the loaders.
+class LeanWorker extends workerThreads.Worker {
+  constructor(
+    ...[file, options]: ConstructorParameters<
+      typeof workerThreads.Worker
+    >
+  ) {
+    super(file, {
+      ...options,
+      execArgv: [],
+      env: {
+        ...process.env,
+        NODE_OPTIONS: '--no-warnings --experimental-strip-types',
+      },
+    })
+  }
+}
+const leanThreads = { ...workerThreads, Worker: LeanWorker }
+
+const {
   DEFAULT_HELD_BYTES,
   DEFAULT_PLACEMENT_MIN_JOBS,
   PlacementPool,
   placementThreads,
-} from '../src/placement-pool.ts'
-import { makeTar } from './fixtures/make-tar.ts'
+} = await t.mockImport<typeof import('../src/placement-pool.ts')>(
+  '../src/placement-pool.ts',
+  { 'node:worker_threads': leanThreads },
+)
 
 const makePkg = (name: string, version = '1.0.0'): Buffer => {
   const json = JSON.stringify({ name, version })
@@ -234,10 +262,11 @@ t.test('unpacking runs inline once closed', async t => {
 // of one job; `ready` false hands back before the boot is done.
 // `workers` are the threads it started.
 const stubPool = async (t: Test, size: number, ready = true) => {
-  const real = await import('node:worker_threads')
-  const workers: InstanceType<typeof real.Worker>[] = []
-  class RecordedWorker extends real.Worker {
-    constructor(...args: ConstructorParameters<typeof real.Worker>) {
+  const workers: InstanceType<typeof leanThreads.Worker>[] = []
+  class RecordedWorker extends leanThreads.Worker {
+    constructor(
+      ...args: ConstructorParameters<typeof leanThreads.Worker>
+    ) {
       super(...args)
       workers.push(this)
     }
@@ -245,7 +274,7 @@ const stubPool = async (t: Test, size: number, ready = true) => {
   const { PlacementPool } = await t.mockImport<
     typeof import('../src/placement-pool.ts')
   >('../src/placement-pool.ts', {
-    'node:worker_threads': { ...real, Worker: RecordedWorker },
+    'node:worker_threads': { ...leanThreads, Worker: RecordedWorker },
     '../src/placement-worker.ts': {
       __CODE_SPLIT_SCRIPT_NAME: resolve(
         import.meta.dirname,
@@ -447,6 +476,7 @@ t.test(
     const { PlacementPool } = await t.mockImport<
       typeof import('../src/placement-pool.ts')
     >('../src/placement-pool.ts', {
+      'node:worker_threads': leanThreads,
       '../src/placement-worker.ts': {
         __CODE_SPLIT_SCRIPT_NAME: resolve(
           import.meta.dirname,
@@ -479,10 +509,11 @@ t.test(
 )
 
 t.test('a worker that fails to start', async t => {
-  const real = await import('node:worker_threads')
   let allowed = 0
-  class FlakyWorker extends real.Worker {
-    constructor(...args: ConstructorParameters<typeof real.Worker>) {
+  class FlakyWorker extends leanThreads.Worker {
+    constructor(
+      ...args: ConstructorParameters<typeof leanThreads.Worker>
+    ) {
       if (allowed-- <= 0) throw new Error('out of threads')
       super(...args)
     }
@@ -490,7 +521,7 @@ t.test('a worker that fails to start', async t => {
   const { PlacementPool: Pool } = await t.mockImport<
     typeof import('../src/placement-pool.ts')
   >('../src/placement-pool.ts', {
-    'node:worker_threads': { ...real, Worker: FlakyWorker },
+    'node:worker_threads': { ...leanThreads, Worker: FlakyWorker },
   })
 
   t.test('with none started, placement stays inline', async t => {
