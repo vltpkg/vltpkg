@@ -262,10 +262,11 @@ t.test('unpacking runs inline once closed', async t => {
 // of one job; `ready` false hands back before the boot is done.
 // `workers` are the threads it started.
 const stubPool = async (t: Test, size: number, ready = true) => {
-  const real = leanThreads
-  const workers: InstanceType<typeof real.Worker>[] = []
-  class RecordedWorker extends real.Worker {
-    constructor(...args: ConstructorParameters<typeof real.Worker>) {
+  const workers: InstanceType<typeof leanThreads.Worker>[] = []
+  class RecordedWorker extends leanThreads.Worker {
+    constructor(
+      ...args: ConstructorParameters<typeof leanThreads.Worker>
+    ) {
       super(...args)
       workers.push(this)
     }
@@ -273,7 +274,7 @@ const stubPool = async (t: Test, size: number, ready = true) => {
   const { PlacementPool } = await t.mockImport<
     typeof import('../src/placement-pool.ts')
   >('../src/placement-pool.ts', {
-    'node:worker_threads': { ...real, Worker: RecordedWorker },
+    'node:worker_threads': { ...leanThreads, Worker: RecordedWorker },
     '../src/placement-worker.ts': {
       __CODE_SPLIT_SCRIPT_NAME: resolve(
         import.meta.dirname,
@@ -508,10 +509,11 @@ t.test(
 )
 
 t.test('a worker that fails to start', async t => {
-  const real = leanThreads
   let allowed = 0
-  class FlakyWorker extends real.Worker {
-    constructor(...args: ConstructorParameters<typeof real.Worker>) {
+  class FlakyWorker extends leanThreads.Worker {
+    constructor(
+      ...args: ConstructorParameters<typeof leanThreads.Worker>
+    ) {
       if (allowed-- <= 0) throw new Error('out of threads')
       super(...args)
     }
@@ -519,7 +521,7 @@ t.test('a worker that fails to start', async t => {
   const { PlacementPool: Pool } = await t.mockImport<
     typeof import('../src/placement-pool.ts')
   >('../src/placement-pool.ts', {
-    'node:worker_threads': { ...real, Worker: FlakyWorker },
+    'node:worker_threads': { ...leanThreads, Worker: FlakyWorker },
   })
 
   t.test('with none started, placement stays inline', async t => {
