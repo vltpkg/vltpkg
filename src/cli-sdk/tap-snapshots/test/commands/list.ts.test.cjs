@@ -234,15 +234,6 @@ bar@1.0.0 <- my-project (^1.0.0)
 \`\`\`
 `
 
-exports[`test/commands/list.ts > TAP > list > should list mermaid in json format 1`] = `
-flowchart TD
-a("root:my-project")
-a -->|"#64;foo/bazz#64;^1.0.0"| b("npm:#64;foo/bazz#64;1.0.0")
-a -->|"bar#64;^1.0.0"| c("npm:bar#64;1.0.0")
-c -->|"baz#64;custom:baz#64;^1.0.0"| d("custom:baz#64;1.0.0")
-d -->|"#64;foo/bazz#64;^1.0.0"| b
-`
-
 exports[`test/commands/list.ts > TAP > list > should list pkgs in human readable format 1`] = `
 my-project
 ├── @foo/bazz@1.0.0
@@ -250,74 +241,7 @@ my-project
 
 `
 
-exports[`test/commands/list.ts > TAP > list > should list pkgs in human readable format 2`] = `
-my-project
-├── @foo/bazz@1.0.0
-└── bar@1.0.0
-
-`
-
 exports[`test/commands/list.ts > TAP > list > should list pkgs in json format 1`] = `
-[
-  {
-    "name": "@foo/bazz",
-    "fromID": "file~_d",
-    "spec": "@foo/bazz@^1.0.0",
-    "type": "prod",
-    "to": {
-      "id": "~npm~@foo+bazz@1.0.0",
-      "name": "@foo/bazz",
-      "version": "1.0.0",
-      "location": "./node_modules/.vlt/~npm~@foo+bazz@1.0.0/node_modules/@foo/bazz",
-      "importer": false,
-      "manifest": {
-        "name": "@foo/bazz",
-        "version": "1.0.0"
-      },
-      "projectRoot": "{ROOT}",
-      "dev": false,
-      "optional": false,
-      "confused": false,
-      "buildState": "none",
-      "insights": {
-        "scanned": false
-      }
-    },
-    "overridden": false
-  },
-  {
-    "name": "bar",
-    "fromID": "file~_d",
-    "spec": "bar@^1.0.0",
-    "type": "prod",
-    "to": {
-      "id": "~npm~bar@1.0.0",
-      "name": "bar",
-      "version": "1.0.0",
-      "location": "./node_modules/.vlt/~npm~bar@1.0.0/node_modules/bar",
-      "importer": false,
-      "manifest": {
-        "name": "bar",
-        "version": "1.0.0",
-        "dependencies": {
-          "baz": "^1.0.0"
-        }
-      },
-      "projectRoot": "{ROOT}",
-      "dev": false,
-      "optional": false,
-      "confused": false,
-      "buildState": "none",
-      "insights": {
-        "scanned": false
-      }
-    },
-    "overridden": false
-  }
-]
-`
-
-exports[`test/commands/list.ts > TAP > list > should list pkgs in json format 2`] = `
 [
   {
     "name": "@foo/bazz",

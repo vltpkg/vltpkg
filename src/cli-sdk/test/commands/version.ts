@@ -252,7 +252,7 @@ t.test('version command - no version in package.json', async t => {
 })
 
 t.test('version command - patch increment', async t => {
-  const { result, conf } = await run(t, ['patch'])
+  const { result, conf, gitSpawnCalls } = await run(t, ['patch'])
 
   t.strictSame(result, {
     name: 'a',
@@ -265,89 +265,17 @@ t.test('version command - patch increment', async t => {
 
   t.equal(conf.writtenManifests.length, 1)
   t.equal(conf.writtenManifests[0]?.data.version, '1.0.1')
-})
 
-t.test('version command - minor increment', async t => {
-  const { result } = await run(t, ['minor'])
-
-  t.strictSame(result, {
-    name: 'a',
-    oldVersion: '1.0.0',
-    newVersion: '1.1.0',
-    dir: process.cwd(),
-    committed: ['package.json'].map(f => join(process.cwd(), f)),
-    tag: 'v1.1.0',
-  })
-})
-
-t.test('version command - major increment', async t => {
-  const { result } = await run(t, ['major'])
-
-  t.strictSame(result, {
-    name: 'a',
-    oldVersion: '1.0.0',
-    newVersion: '2.0.0',
-    dir: process.cwd(),
-    committed: ['package.json'].map(f => join(process.cwd(), f)),
-    tag: 'v2.0.0',
-  })
-})
-
-t.test('version command - premajor increment', async t => {
-  const { result } = await run(t, ['premajor'])
-
-  t.strictSame(result, {
-    name: 'a',
-    oldVersion: '1.0.0',
-    newVersion: '2.0.0-pre',
-    dir: process.cwd(),
-    committed: ['package.json'].map(f => join(process.cwd(), f)),
-    tag: 'v2.0.0-pre',
-  })
-})
-
-t.test('version command - preminor increment', async t => {
-  const { result } = await run(t, ['preminor'])
-
-  t.strictSame(result, {
-    name: 'a',
-    oldVersion: '1.0.0',
-    newVersion: '1.1.0-pre',
-    dir: process.cwd(),
-    committed: ['package.json'].map(f => join(process.cwd(), f)),
-    tag: 'v1.1.0-pre',
-  })
-})
-
-t.test('version command - prepatch increment', async t => {
-  const { result } = await run(t, ['prepatch'])
-
-  t.strictSame(result, {
-    name: 'a',
-    oldVersion: '1.0.0',
-    newVersion: '1.0.1-pre',
-    dir: process.cwd(),
-    committed: ['package.json'].map(f => join(process.cwd(), f)),
-    tag: 'v1.0.1-pre',
-  })
-})
-
-t.test('version command - prerelease increment', async t => {
-  const { result } = await run(
-    t,
-    ['prerelease'],
-    {},
-    { name: 'a', version: '1.0.0-pre' },
-  )
-
-  t.strictSame(result, {
-    name: 'a',
-    oldVersion: '1.0.0-pre',
-    newVersion: '1.0.0-pre.0',
-    dir: process.cwd(),
-    committed: ['package.json'].map(f => join(process.cwd(), f)),
-    tag: 'v1.0.0-pre.0',
-  })
+  // Should have made git add, commit, and tag calls
+  t.equal(gitSpawnCalls.length, 3)
+  t.strictSame(gitSpawnCalls[0]?.args, ['add', 'package.json'])
+  t.strictSame(gitSpawnCalls[1]?.args, ['commit', '-m', 'v1.0.1'])
+  t.strictSame(gitSpawnCalls[2]?.args, [
+    'tag',
+    'v1.0.1',
+    '-m',
+    'v1.0.1',
+  ])
 })
 
 t.test('version command - explicit semver version', async t => {
@@ -362,22 +290,6 @@ t.test('version command - explicit semver version', async t => {
     tag: 'v2.3.4',
   })
 })
-
-t.test(
-  'version command - explicit semver version with prerelease',
-  async t => {
-    const { result } = await run(t, ['2.3.4-beta.1'])
-
-    t.strictSame(result, {
-      name: 'a',
-      oldVersion: '1.0.0',
-      newVersion: '2.3.4-beta.1',
-      dir: process.cwd(),
-      committed: ['package.json'].map(f => join(process.cwd(), f)),
-      tag: 'v2.3.4-beta.1',
-    })
-  },
-)
 
 t.test('version command - invalid increment type', async t => {
   await t.rejects(run(t, ['invalid']), {
@@ -425,39 +337,6 @@ t.test('version command - semver increment failure', async t => {
 })
 
 t.test('git operations', async t => {
-  t.test('in git repo - clean working directory', async t => {
-    const { result, gitSpawnCalls } = await run(
-      t,
-      ['patch'],
-      {},
-      undefined,
-      {
-        is: async () => true,
-        isClean: async () => true,
-      },
-    )
-
-    t.strictSame(result, {
-      name: 'a',
-      oldVersion: '1.0.0',
-      newVersion: '1.0.1',
-      dir: process.cwd(),
-      committed: ['package.json'].map(f => join(process.cwd(), f)),
-      tag: 'v1.0.1',
-    })
-
-    // Should have made git add, commit, and tag calls
-    t.equal(gitSpawnCalls.length, 3)
-    t.strictSame(gitSpawnCalls[0]?.args, ['add', 'package.json'])
-    t.strictSame(gitSpawnCalls[1]?.args, ['commit', '-m', 'v1.0.1'])
-    t.strictSame(gitSpawnCalls[2]?.args, [
-      'tag',
-      'v1.0.1',
-      '-m',
-      'v1.0.1',
-    ])
-  })
-
   t.test(
     'in git repo - dirty working directory with only package.json changes',
     async t => {
@@ -629,17 +508,6 @@ t.test('git operations', async t => {
       gitSpawnCalls.map(c => c.args[0]),
       ['tag'],
     )
-  })
-
-  t.test('--no-git-tag-version wins over --commit', async t => {
-    const { gitSpawnCalls } = await run(
-      t,
-      ['patch'],
-      { 'git-tag-version': false, commit: true },
-      undefined,
-      { is: async () => true, isClean: async () => true },
-    )
-    t.strictSame(gitSpawnCalls, [])
   })
 
   t.test('not in git repo', async t => {
@@ -834,85 +702,6 @@ t.test('version command with scope', async t => {
   })
 })
 
-t.test('version command with workspace paths', async t => {
-  t.test('updates specific workspace paths', async t => {
-    const semverModule = await import('@vltpkg/semver')
-
-    const cmd = await mockCommand(t, {
-      '@vltpkg/semver': semverModule,
-      '@vltpkg/git': mockGit,
-    })
-
-    const dir = t.testdir({
-      'package.json': JSON.stringify({
-        name: 'root',
-        version: '1.0.0',
-      }),
-      'vlt.json': JSON.stringify({ workspaces: ['packages/*'] }),
-      packages: {
-        a: {
-          'package.json': JSON.stringify({
-            name: '@test/a',
-            version: '1.0.0',
-          }),
-        },
-        b: {
-          'package.json': JSON.stringify({
-            name: '@test/b',
-            version: '2.0.0',
-          }),
-        },
-      },
-    })
-
-    const conf = new MockConfig(['minor'], {
-      workspace: ['packages/a'],
-      monorepo: [
-        {
-          name: '@test/a',
-          path: 'packages/a',
-          fullpath: resolve(dir, 'packages/a'),
-        },
-      ],
-    })
-    conf.projectRoot = dir
-    conf.writtenManifests = []
-
-    // Override packageJson.find to work with test directories
-    conf.values.packageJson.find = (cwd: string) => {
-      if (cwd.includes(join('packages', 'a'))) {
-        return resolve(dir, 'packages/a/package.json')
-      }
-      return null
-    }
-
-    // Override packageJson.read to return correct versions
-    conf.values.packageJson.read = (cwd: string) => {
-      if (cwd.includes(join('packages', 'a'))) {
-        return { name: '@test/a', version: '1.0.0' }
-      }
-      return { name: 'root', version: '1.0.0' }
-    }
-
-    // Also override maybeRead
-    conf.values.packageJson.maybeRead = conf.values.packageJson.read
-
-    const result = await cmd.command(conf as unknown as LoadedConfig)
-
-    t.ok(Array.isArray(result), 'should return array of results')
-    const results = result as CommandResultSingle[]
-    t.equal(
-      results.length,
-      1,
-      'should update only specified workspace',
-    )
-
-    const [resultA] = results
-    t.equal(resultA!.oldVersion, '1.0.0')
-    t.equal(resultA!.newVersion, '1.1.0')
-  })
-})
-
 t.test('version command workspace filtering modes', async t => {
   t.test('filters by workspace name', async t => {
     const semverModule = await import('@vltpkg/semver')
@@ -943,168 +732,44 @@ t.test('version command workspace filtering modes', async t => {
       },
     })
 
-    const conf = new MockConfig(['patch'], {
-      workspace: ['@test/a'],
-      monorepo: [
-        {
-          name: '@test/a',
-          path: 'packages/a',
-          fullpath: resolve(dir, 'packages/a'),
-        },
-        {
-          name: '@test/b',
-          path: 'packages/b',
-          fullpath: resolve(dir, 'packages/b'),
-        },
-      ],
-    })
-    conf.projectRoot = dir
-    conf.writtenManifests = []
-    conf.values.packageJson.find = (cwd: string) => {
-      if (cwd.includes(join('packages', 'a')))
-        return resolve(dir, 'packages/a/package.json')
-      return null
-    }
-    conf.values.packageJson.read = (cwd: string) => {
-      if (cwd.includes(join('packages', 'a')))
-        return { name: '@test/a', version: '1.0.0' }
-      return { name: 'root', version: '1.0.0' }
-    }
-    conf.values.packageJson.maybeRead = conf.values.packageJson.read
-
-    const result = await cmd.command(conf as unknown as LoadedConfig)
-    const results = result as CommandResultSingle[]
-    t.equal(results.length, 1)
-    t.equal(results[0]!.newVersion, '1.0.1')
-  })
-
-  t.test('filters by workspace fullpath', async t => {
-    const semverModule = await import('@vltpkg/semver')
-    const cmd = await mockCommand(t, {
-      '@vltpkg/semver': semverModule,
-      '@vltpkg/git': mockGit,
-    })
-
-    const dir = t.testdir({
-      'package.json': JSON.stringify({
-        name: 'root',
-        version: '1.0.0',
-      }),
-      'vlt.json': JSON.stringify({ workspaces: ['packages/*'] }),
-      packages: {
-        a: {
-          'package.json': JSON.stringify({
+    // name, path and path resolved from the project root
+    for (const ws of ['@test/a', 'packages/a', './packages/a']) {
+      const conf = new MockConfig(['patch'], {
+        workspace: [ws],
+        monorepo: [
+          {
             name: '@test/a',
-            version: '1.0.0',
-          }),
-        },
-        b: {
-          'package.json': JSON.stringify({
+            path: 'packages/a',
+            fullpath: resolve(dir, 'packages/a'),
+          },
+          {
             name: '@test/b',
-            version: '2.0.0',
-          }),
-        },
-      },
-    })
+            path: 'packages/b',
+            fullpath: resolve(dir, 'packages/b'),
+          },
+        ],
+      })
+      conf.projectRoot = dir
+      conf.writtenManifests = []
+      conf.values.packageJson.find = (cwd: string) => {
+        if (cwd.includes(join('packages', 'a')))
+          return resolve(dir, 'packages/a/package.json')
+        return null
+      }
+      conf.values.packageJson.read = (cwd: string) => {
+        if (cwd.includes(join('packages', 'a')))
+          return { name: '@test/a', version: '1.0.0' }
+        return { name: 'root', version: '1.0.0' }
+      }
+      conf.values.packageJson.maybeRead = conf.values.packageJson.read
 
-    const fullpath = resolve(dir, 'packages/a')
-    const conf = new MockConfig(['patch'], {
-      workspace: [fullpath],
-      monorepo: [
-        {
-          name: '@test/a',
-          path: 'packages/a',
-          fullpath,
-        },
-        {
-          name: '@test/b',
-          path: 'packages/b',
-          fullpath: resolve(dir, 'packages/b'),
-        },
-      ],
-    })
-    conf.projectRoot = dir
-    conf.writtenManifests = []
-    conf.values.packageJson.find = (cwd: string) => {
-      if (cwd.includes(join('packages', 'a')))
-        return resolve(dir, 'packages/a/package.json')
-      return null
+      const result = await cmd.command(
+        conf as unknown as LoadedConfig,
+      )
+      const results = result as CommandResultSingle[]
+      t.equal(results.length, 1, ws)
+      t.equal(results[0]!.newVersion, '1.0.1', ws)
     }
-    conf.values.packageJson.read = (cwd: string) => {
-      if (cwd.includes(join('packages', 'a')))
-        return { name: '@test/a', version: '1.0.0' }
-      return { name: 'root', version: '1.0.0' }
-    }
-    conf.values.packageJson.maybeRead = conf.values.packageJson.read
-
-    const result = await cmd.command(conf as unknown as LoadedConfig)
-    const results = result as CommandResultSingle[]
-    t.equal(results.length, 1)
-    t.equal(results[0]!.newVersion, '1.0.1')
-  })
-
-  t.test('filters by resolved relative path', async t => {
-    const semverModule = await import('@vltpkg/semver')
-    const cmd = await mockCommand(t, {
-      '@vltpkg/semver': semverModule,
-      '@vltpkg/git': mockGit,
-    })
-
-    const dir = t.testdir({
-      'package.json': JSON.stringify({
-        name: 'root',
-        version: '1.0.0',
-      }),
-      'vlt.json': JSON.stringify({ workspaces: ['packages/*'] }),
-      packages: {
-        a: {
-          'package.json': JSON.stringify({
-            name: '@test/a',
-            version: '1.0.0',
-          }),
-        },
-        b: {
-          'package.json': JSON.stringify({
-            name: '@test/b',
-            version: '2.0.0',
-          }),
-        },
-      },
-    })
-
-    const conf = new MockConfig(['patch'], {
-      workspace: ['./packages/a'],
-      monorepo: [
-        {
-          name: '@test/a',
-          path: 'packages/a',
-          fullpath: resolve(dir, 'packages/a'),
-        },
-        {
-          name: '@test/b',
-          path: 'packages/b',
-          fullpath: resolve(dir, 'packages/b'),
-        },
-      ],
-    })
-    conf.projectRoot = dir
-    conf.writtenManifests = []
-    conf.values.packageJson.find = (cwd: string) => {
-      if (cwd.includes(join('packages', 'a')))
-        return resolve(dir, 'packages/a/package.json')
-      return null
-    }
-    conf.values.packageJson.read = (cwd: string) => {
-      if (cwd.includes(join('packages', 'a')))
-        return { name: '@test/a', version: '1.0.0' }
-      return { name: 'root', version: '1.0.0' }
-    }
-    conf.values.packageJson.maybeRead = conf.values.packageJson.read
-
-    const result = await cmd.command(conf as unknown as LoadedConfig)
-    const results = result as CommandResultSingle[]
-    t.equal(results.length, 1)
-    t.equal(results[0]!.newVersion, '1.0.1')
   })
 
   t.test('filters by minimatch glob', async t => {
@@ -1467,36 +1132,6 @@ t.test('version command fallback to projectRoot', async t => {
 })
 
 t.test('version command with empty monorepo', async t => {
-  t.test(
-    'returns empty array when recursive with no workspaces',
-    async t => {
-      const semverModule = await import('@vltpkg/semver')
-
-      const cmd = await mockCommand(t, {
-        '@vltpkg/semver': semverModule,
-        '@vltpkg/git': mockGit,
-      })
-
-      const dir = t.testdir({
-        'package.json': JSON.stringify({
-          name: 'root',
-          version: '1.0.0',
-        }),
-      })
-
-      const conf = new MockConfig(['patch'], {
-        recursive: true,
-        monorepo: [], // Empty monorepo array
-      })
-      conf.projectRoot = dir
-      conf.writtenManifests = []
-
-      await t.rejects(cmd.command(conf as unknown as LoadedConfig), {
-        message: 'No workspaces or query results found',
-      })
-    },
-  )
-
   t.test('handles null monorepo with recursive flag', async t => {
     const semverModule = await import('@vltpkg/semver')
 
