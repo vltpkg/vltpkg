@@ -151,42 +151,6 @@ t.test('bugs as string takes priority', async t => {
   t.equal(openedUrl, 'https://example.com/bugs')
 })
 
-t.test('bugs.url takes priority over repository', async t => {
-  mockManifest = {
-    name: 'some-package',
-    bugs: {
-      url: 'https://example.com/bugs',
-    },
-    repository: {
-      type: 'git',
-      url: 'https://github.com/user/repo',
-    },
-  }
-
-  mockFromUrlResult = {
-    bugs: () => 'https://github.com/user/repo/issues',
-  }
-
-  const config = {
-    positionals: ['some-package'],
-    get: () => undefined,
-    options: {
-      projectRoot: '/test/project',
-      packageJson: {
-        read: () => ({}),
-      },
-    },
-  } as unknown as LoadedConfig
-
-  const result = await Command.command(config)
-
-  t.strictSame(result, {
-    name: 'some-package',
-    url: 'https://example.com/bugs',
-  })
-  t.equal(openedUrl, 'https://example.com/bugs')
-})
-
 t.test('bugs.email creates mailto link', async t => {
   mockManifest = {
     name: 'email-only',
@@ -465,6 +429,7 @@ t.test('views for multiple results', async t => {
 t.test('target option with single result - opens URL', async t => {
   let actualLoadCalled = false
   let querySearchCalled = false
+  let securityArchiveStartCalled = false
 
   const mockNode = {
     name: 'test-package',
@@ -510,7 +475,10 @@ t.test('target option with single result - opens URL', async t => {
     },
     '@vltpkg/security-archive': {
       SecurityArchive: {
-        start: async () => undefined,
+        start: async () => {
+          securityArchiveStartCalled = true
+          return undefined
+        },
       },
     },
     'hosted-git-info': {
@@ -538,6 +506,10 @@ t.test('target option with single result - opens URL', async t => {
 
   t.ok(actualLoadCalled, 'actual.load should be called')
   t.ok(querySearchCalled, 'query.search should be called')
+  t.notOk(
+    securityArchiveStartCalled,
+    'SecurityArchive.start should not be called',
+  )
   t.strictSame(result, {
     name: 'test-package',
     url: 'https://github.com/user/repo/issues',
@@ -865,86 +837,5 @@ t.test(
       name: 'test-package',
       url: 'https://example.com/issues',
     })
-  },
-)
-
-t.test(
-  'target option without security selectors - skips SecurityArchive',
-  async t => {
-    let securityArchiveStartCalled = false
-
-    const mockNode = {
-      name: 'test-package',
-      manifest: {
-        name: 'test-package',
-        bugs: 'https://example.com/issues',
-      },
-    }
-
-    const graphModule = await import('@vltpkg/graph')
-
-    const CommandWithMocks = await t.mockImport<
-      typeof import('../../src/commands/bugs.ts')
-    >('../../src/commands/bugs.ts', {
-      '@vltpkg/url-open': {
-        urlOpen: async (url: string) => {
-          openedUrl = url
-        },
-      },
-      '@vltpkg/graph': {
-        ...graphModule,
-        actual: {
-          load: () => ({
-            nodes: new Map([['test-package', mockNode]]),
-            edges: new Map(),
-            importers: new Map(),
-          }),
-        },
-      },
-      '@vltpkg/query': {
-        Query: class {
-          static hasSecuritySelectors() {
-            return false
-          }
-          async search() {
-            return { nodes: [mockNode] }
-          }
-        },
-      },
-      '@vltpkg/security-archive': {
-        SecurityArchive: {
-          start: async () => {
-            securityArchiveStartCalled = true
-            return undefined
-          },
-        },
-      },
-      'hosted-git-info': {
-        fromUrl: () => null,
-      },
-      '../../src/query-host-contexts.ts': {
-        createHostContextsMap: async () => new Map(),
-      },
-    })
-
-    const config = {
-      positionals: [],
-      get: (key: string) =>
-        key === 'target' ? ':root > *' : undefined,
-      options: {
-        projectRoot: '/test/project',
-        packageJson: {
-          maybeRead: () => ({ name: 'root-package' }),
-        },
-        monorepo: undefined,
-      },
-    } as unknown as LoadedConfig
-
-    await CommandWithMocks.command(config)
-
-    t.notOk(
-      securityArchiveStartCalled,
-      'SecurityArchive.start should not be called',
-    )
   },
 )

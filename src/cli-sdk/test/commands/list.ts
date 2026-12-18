@@ -223,30 +223,6 @@ t.test('list', async t => {
       values: { view: 'mermaid' },
       options,
     }),
-    'should list mermaid in json format',
-  )
-
-  t.matchSnapshot(
-    await runCommand({
-      values: { view: 'human' },
-      options,
-    }),
-    'should list pkgs in human readable format',
-  )
-
-  t.matchSnapshot(
-    await runCommand({
-      values: { view: 'json' },
-      options,
-    }),
-    'should list pkgs in json format',
-  )
-
-  t.matchSnapshot(
-    await runCommand({
-      values: { view: 'mermaid' },
-      options,
-    }),
     'should list pkgs in mermaid format',
   )
 

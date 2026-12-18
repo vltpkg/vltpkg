@@ -382,6 +382,7 @@ t.test('views for multiple results', async t => {
 t.test('target option with single result - opens URL', async t => {
   let actualLoadCalled = false
   let querySearchCalled = false
+  let securityArchiveStartCalled = false
 
   const mockNode = {
     name: 'test-package',
@@ -430,7 +431,10 @@ t.test('target option with single result - opens URL', async t => {
     },
     '@vltpkg/security-archive': {
       SecurityArchive: {
-        start: async () => undefined,
+        start: async () => {
+          securityArchiveStartCalled = true
+          return undefined
+        },
       },
     },
     'hosted-git-info': {
@@ -460,6 +464,10 @@ t.test('target option with single result - opens URL', async t => {
 
   t.ok(actualLoadCalled, 'actual.load should be called')
   t.ok(querySearchCalled, 'query.search should be called')
+  t.notOk(
+    securityArchiveStartCalled,
+    'SecurityArchive.start should not be called',
+  )
   t.strictSame(result, {
     name: 'test-package',
     url: 'https://github.com/user/test-package',
@@ -793,88 +801,5 @@ t.test(
       name: 'test-package',
       url: 'https://github.com/user/test-package',
     })
-  },
-)
-
-t.test(
-  'target option without security selectors - skips SecurityArchive',
-  async t => {
-    let securityArchiveStartCalled = false
-
-    const mockNode = {
-      name: 'test-package',
-      manifest: {
-        name: 'test-package',
-        repository: 'https://github.com/user/test-package',
-      },
-    }
-
-    const graphModule = await import('@vltpkg/graph')
-
-    const CommandWithMocks = await t.mockImport<
-      typeof import('../../src/commands/repo.ts')
-    >('../../src/commands/repo.ts', {
-      '@vltpkg/url-open': {
-        urlOpen: async (url: string) => {
-          openedUrl = url
-        },
-      },
-      '@vltpkg/graph': {
-        ...graphModule,
-        actual: {
-          load: () => ({
-            nodes: new Map([['test-package', mockNode]]),
-            edges: new Map(),
-            importers: new Map(),
-          }),
-        },
-      },
-      '@vltpkg/query': {
-        Query: class {
-          static hasSecuritySelectors() {
-            return false
-          }
-          async search() {
-            return { nodes: [mockNode] }
-          }
-        },
-      },
-      '@vltpkg/security-archive': {
-        SecurityArchive: {
-          start: async () => {
-            securityArchiveStartCalled = true
-            return undefined
-          },
-        },
-      },
-      'hosted-git-info': {
-        fromUrl: (url: string) => ({
-          browse: () => url,
-        }),
-      },
-      '../../src/query-host-contexts.ts': {
-        createHostContextsMap: async () => new Map(),
-      },
-    })
-
-    const config = {
-      positionals: [],
-      get: (key: string) =>
-        key === 'target' ? ':root > *' : undefined,
-      options: {
-        projectRoot: '/test/project',
-        packageJson: {
-          maybeRead: () => ({ name: 'root-package' }),
-        },
-        monorepo: undefined,
-      },
-    } as unknown as LoadedConfig
-
-    await CommandWithMocks.command(config)
-
-    t.notOk(
-      securityArchiveStartCalled,
-      'SecurityArchive.start should not be called',
-    )
   },
 )
