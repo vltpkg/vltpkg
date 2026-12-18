@@ -31,6 +31,24 @@ const parsedVersion = (ver: string): Version | undefined => {
   return parsed
 }
 
+// A packument's parseable versions, highest first, ranked once. Keyed
+// weakly by its `versions` object, so the ranking lives and dies with it.
+const rankCache = new WeakMap<object, [string, Version][]>()
+
+const rankedVersions = (versions: object): [string, Version][] => {
+  let ranked = rankCache.get(versions)
+  if (ranked) return ranked
+  ranked = []
+  for (const ver of Object.keys(versions)) {
+    const version = parsedVersion(ver)
+    if (version) ranked.push([ver, version])
+  }
+  // stable: versions of equal precedence keep their key order
+  ranked.sort(([, a], [, b]) => b.compare(a))
+  rankCache.set(versions, ranked)
+  return ranked
+}
+
 export type PickManifestOptions = {
   tag?: string
   before?: Date | number | string
@@ -351,17 +369,20 @@ export function pickManifest<T extends Packumentish>(
     return versions[defaultVer] as PickManifestish<T>
   }
 
-  // ok, actually have to scan the list
-  const keys = Object.keys(versions)
-
-  if (!keys.length) {
-    return undefined
-  }
-
+  // ok, actually have to scan the list, highest version first
   let found: ManiCheck<T> | undefined = undefined
-  let foundIsDefTag = false
 
-  for (const ver of keys) {
+  for (const [ver, version] of rankedVersions(versions)) {
+    // nothing left can beat a non-deprecated, platform-matching
+    // release, except an equal default-tag version (it wins ties)
+    if (
+      found?.platform &&
+      !found.deprecated &&
+      !found.prerelease &&
+      (!defTagVersion || defTagVersion.greaterThan(version))
+    ) {
+      break
+    }
     // skip versions the time map leaves out, and with a cutoff, those
     // published after it
     if (
@@ -371,8 +392,7 @@ export function pickManifest<T extends Packumentish>(
       continue
     }
     const mani = versions[ver] as PickManifestish<T>
-    const version = parsedVersion(ver)
-    if (!version?.satisfies(range)) {
+    if (!version.satisfies(range)) {
       continue
     }
     const mc = {
@@ -384,9 +404,6 @@ export function pickManifest<T extends Packumentish>(
     }
     if (!found) {
       found = mc
-      if (defTagVersion?.equals(found.version)) {
-        foundIsDefTag = true
-      }
       continue
     }
 
@@ -394,34 +411,14 @@ export function pickManifest<T extends Packumentish>(
     const fok = !found.deprecated && found.platform
 
     if (mok !== fok) {
-      if (mok) {
-        found = mc
-        foundIsDefTag = !!defTagVersion?.equals(mc.version)
-      }
+      if (mok) found = mc
     } else if (mc.platform !== found.platform) {
-      if (mc.platform) {
-        found = mc
-        foundIsDefTag = !!defTagVersion?.equals(mc.version)
-      }
+      if (mc.platform) found = mc
     } else if (mc.deprecated !== found.deprecated) {
-      if (!mc.deprecated) {
-        found = mc
-        /* c8 ignore next */
-        foundIsDefTag = !!defTagVersion?.equals(mc.version)
-      }
+      if (!mc.deprecated) found = mc
     } else if (found.prerelease !== mc.prerelease) {
-      if (!mc.prerelease) {
-        found = mc
-        /* c8 ignore next */
-        foundIsDefTag = !!defTagVersion?.equals(mc.version)
-      }
+      if (!mc.prerelease) found = mc
     } else if (defTagVersion?.equals(mc.version)) {
-      found = mc
-      foundIsDefTag = true
-    } else if (
-      mc.version.greaterThan(found.version) &&
-      !foundIsDefTag
-    ) {
       found = mc
     }
   }
