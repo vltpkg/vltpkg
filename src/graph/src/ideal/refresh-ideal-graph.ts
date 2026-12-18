@@ -76,6 +76,12 @@ export type RefreshIdealGraphOptions = BuildIdealAddOptions &
     lockfileOnly?: boolean
 
     /**
+     * Start downloading the tarballs of placed registry nodes, for the
+     * reify that follows.
+     */
+    prefetchTarballs?: boolean
+
+    /**
      * Nodes were dropped from the starting graph to re-resolve them:
      * rebuild every edge.
      */
@@ -116,6 +122,7 @@ export const refreshIdealGraph = async ({
   transientAdd,
   transientRemove,
   lockfileOnly,
+  prefetchTarballs,
   rebuild,
   ...specOptions
 }: RefreshIdealGraphOptions) => {
@@ -227,6 +234,7 @@ export const refreshIdealGraph = async ({
       transientAdd,
       transientRemove,
       explicit,
+      prefetchTarballs,
     ).catch((er: unknown) => {
       // extractions still in flight are moot now
       for (const p of extractPromises ?? []) p.catch(() => {})

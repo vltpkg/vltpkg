@@ -46,6 +46,7 @@ import type {
 } from '../modifiers.ts'
 import type { ExtractResult } from '../reify/extract-node.ts'
 import { extractNode } from '../reify/extract-node.ts'
+import { isUnsupported } from '../reify/optional-fail.ts'
 import type { RollbackRemove } from '@vltpkg/rollback-remove'
 import {
   checkPeerEdgesCompatible,
@@ -809,6 +810,7 @@ const processPlacementTasks = async (
   transientAdd?: TransientAddMap,
   transientRemove?: TransientRemoveMap,
   explicit?: ExplicitAddMap,
+  prefetchTarballs?: boolean,
 ): Promise<ProcessPlacementResult> => {
   const childDepsToProcess: ProcessPlacementResult = []
 
@@ -965,6 +967,19 @@ const processPlacementTasks = async (
     // main lockfile to mutate across installs.
     if (!node.resolved) {
       node.setResolved()
+    }
+
+    // the reify extracts this tarball: start the download now
+    if (
+      prefetchTarballs &&
+      !node.extracted &&
+      spec.final.type === 'registry' &&
+      node.resolved &&
+      node.integrity &&
+      !(node.isOptional() && isUnsupported(node)) &&
+      !actual?.nodes.get(node.id)?.equals(node)
+    ) {
+      packageInfo?.prefetchTarball(node.resolved, node.integrity)
     }
 
     // a link: target is symlinked as is, its deps are not installed
@@ -1172,6 +1187,7 @@ export const appendNodes = async (
   transientAdd?: TransientAddMap,
   transientRemove?: TransientRemoveMap,
   explicit?: ExplicitAddMap,
+  prefetchTarballs?: boolean,
 ) => {
   // Cycle detection: skip if already processed
   /* c8 ignore next */
@@ -1333,6 +1349,7 @@ export const appendNodes = async (
         transientAdd,
         transientRemove,
         explicit,
+        prefetchTarballs,
       )
 
       levelResults.push(placed)
