@@ -237,7 +237,6 @@ export class PlacementPool {
     if (
       owned &&
       tarData.buffer instanceof ArrayBuffer &&
-      tarData.byteOffset === 0 &&
       tarData.byteLength === tarData.buffer.byteLength
     ) {
       buffer = tarData.buffer
