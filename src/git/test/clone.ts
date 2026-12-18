@@ -156,12 +156,14 @@ const windowsPlatform =
   process.platform === 'win32' ? undefined : 'win32'
 const posixPlatform =
   process.platform === 'win32' ? 'darwin' : undefined
-const platforms: (NodeJS.Platform | undefined)[] = [
-  windowsPlatform,
-  posixPlatform,
-]
+// the platform branch and the shallow branch are independent in the
+// source, so each platform is paired with one shallow setting instead
+// of crossing the two
 // note: localhost is not in shallowHosts, so null is like false
-const shallows = [true, undefined]
+const variants: [NodeJS.Platform | undefined, true | undefined][] = [
+  [windowsPlatform, true],
+  [posixPlatform, undefined],
+]
 const refs = [
   undefined,
   'refs/rando/file',
@@ -174,40 +176,29 @@ const hashre = /^[a-f0-9]{40}$/
 
 t.test('check every out', t => {
   t.jobs = 2
-  t.plan(platforms.length)
-  for (const fakePlatform of platforms) {
-    t.test(`platform=${fakePlatform}`, t => {
+  t.plan(variants.length)
+  for (const [fakePlatform, gitShallow] of variants) {
+    t.test(`platform=${fakePlatform} shallow=${gitShallow}`, t => {
       t.jobs = 2
-      t.plan(shallows.length)
-      for (const gitShallow of shallows) {
-        t.test(`shallow=${gitShallow}`, t => {
-          t.jobs = 2
-          t.plan(refs.length + 1)
-          for (const ref of refs.concat('')) {
-            t.test(`ref=${ref}`, async t => {
-              const safeRef = `${ref}`.replace(/[^a-z0-9.]/g, '-')
-              const name = `${fakePlatform}-${gitShallow}-${safeRef}`
-              const target = resolve(me, name)
-              const spec =
-                ref === undefined ? undefined : (
-                  Spec.parse(
-                    'name@git+' + repoUrl + (ref ? `#${ref}` : ''),
-                  )
-                )
-              const opts: GitOptions = {
-                fakePlatform,
-                'git-shallow': gitShallow,
-                spec,
-              }
-              const sha = await clone(
-                `git+${repoUrl}`,
-                ref,
-                target,
-                opts,
+      t.plan(refs.length + 1)
+      for (const ref of refs.concat('')) {
+        t.test(`ref=${ref}`, async t => {
+          const safeRef = `${ref}`.replace(/[^a-z0-9.]/g, '-')
+          const name = `${fakePlatform}-${gitShallow}-${safeRef}`
+          const target = resolve(me, name)
+          const spec =
+            ref === undefined ? undefined : (
+              Spec.parse(
+                'name@git+' + repoUrl + (ref ? `#${ref}` : ''),
               )
-              t.match(sha, hashre, `got a sha for ref=${ref}`)
-            })
+            )
+          const opts: GitOptions = {
+            fakePlatform,
+            'git-shallow': gitShallow,
+            spec,
           }
+          const sha = await clone(`git+${repoUrl}`, ref, target, opts)
+          t.match(sha, hashre, `got a sha for ref=${ref}`)
         })
       }
     })
@@ -216,50 +207,37 @@ t.test('check every out', t => {
 
 t.test('again, with a submodule', async t => {
   t.jobs = 2
-  t.plan(platforms.length)
-  for (const fakePlatform of platforms) {
-    t.test(`platform=${fakePlatform}`, t => {
+  t.plan(variants.length)
+  for (const [fakePlatform, gitShallow] of variants) {
+    t.test(`platform=${fakePlatform} shallow=${gitShallow}`, t => {
       t.jobs = 2
-      t.plan(shallows.length)
-      for (const gitShallow of shallows) {
-        t.test(`shallow=${gitShallow}`, t => {
-          t.jobs = 2
-          t.plan(refs.length + 1)
-          for (const ref of refs.concat('')) {
-            t.test(`ref=${ref}`, async t => {
-              const safeRef = `${ref}`.replace(/[^a-z0-9.]/g, '-')
-              const name = `withsub-${fakePlatform}-${gitShallow}-${safeRef}`
-              const cwd = resolve(me, name)
-              fs.mkdirSync(cwd, { recursive: true })
-              const target = resolve(cwd, 'submodule-repo')
-              const spec =
-                ref === undefined ? undefined : (
-                  Spec.parse(
-                    'name@' + remote + (ref ? `#${ref}` : ''),
-                  )
-                )
-              const opts: GitOptions = {
-                fakePlatform,
-                'git-shallow': gitShallow,
-                cwd,
-                spec,
-              }
-              const sha = await clone(
-                submodsRemote,
-                ref,
-                undefined,
-                opts,
-              )
-              t.match(sha, hashre, `got a sha for ref=${ref}`)
-              const sub = resolve(target, 'fooblz')
-              t.ok(fs.statSync(sub).isDirectory(), 'sub is directory')
-              t.equal(
-                fs.readFileSync(sub + '/gleep', 'utf8'),
-                'glorp',
-                'gleep file is glorpy',
-              )
-            })
+      t.plan(refs.length + 1)
+      for (const ref of refs.concat('')) {
+        t.test(`ref=${ref}`, async t => {
+          const safeRef = `${ref}`.replace(/[^a-z0-9.]/g, '-')
+          const name = `withsub-${fakePlatform}-${gitShallow}-${safeRef}`
+          const cwd = resolve(me, name)
+          fs.mkdirSync(cwd, { recursive: true })
+          const target = resolve(cwd, 'submodule-repo')
+          const spec =
+            ref === undefined ? undefined : (
+              Spec.parse('name@' + remote + (ref ? `#${ref}` : ''))
+            )
+          const opts: GitOptions = {
+            fakePlatform,
+            'git-shallow': gitShallow,
+            cwd,
+            spec,
           }
+          const sha = await clone(submodsRemote, ref, undefined, opts)
+          t.match(sha, hashre, `got a sha for ref=${ref}`)
+          const sub = resolve(target, 'fooblz')
+          t.ok(fs.statSync(sub).isDirectory(), 'sub is directory')
+          t.equal(
+            fs.readFileSync(sub + '/gleep', 'utf8'),
+            'glorp',
+            'gleep file is glorpy',
+          )
         })
       }
     })
