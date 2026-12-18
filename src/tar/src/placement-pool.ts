@@ -206,15 +206,19 @@ export class PlacementPool {
    * `unpack.ts`.
    *
    * The bytes are copied before they go to a worker: the caller may
-   * still hold them (the registry client caches its response bodies),
-   * and a transfer would detach them for everyone. For a tarball that
-   * is already on disk, {@link unpackCacheEntry} avoids the copy.
+   * still hold them, and a transfer would detach them for everyone.
+   * When the caller owns them (`owned`, eg a body fresh off the network
+   * that nothing else holds), a Buffer that spans its whole ArrayBuffer
+   * is transferred instead, and the caller's Buffer is empty once a
+   * worker takes it. For a tarball that is already on disk,
+   * {@link unpackCacheEntry} avoids the copy.
    */
   async unpack(
     tarData: Buffer,
     target: string,
     format?: TarballFormat,
     path?: string,
+    owned = false,
   ): Promise<UnpackResult> {
     this.#maybeAutoWarm()
     if (this.#inlineNow())
@@ -227,13 +231,26 @@ export class PlacementPool {
       this.#release(bytes)
       return unpackParallel(tarData, target, format, path)
     }
-    const copy = new Uint8Array(bytes)
-    copy.set(tarData)
+    // a view into a larger (or shared) buffer is copied even when owned:
+    // the rest of that buffer may belong to someone else
+    let buffer: ArrayBuffer
+    if (
+      owned &&
+      tarData.buffer instanceof ArrayBuffer &&
+      tarData.byteOffset === 0 &&
+      tarData.byteLength === tarData.buffer.byteLength
+    ) {
+      buffer = tarData.buffer
+    } else {
+      const copy = new Uint8Array(bytes)
+      copy.set(tarData)
+      buffer = copy.buffer
+    }
     return this.#submit(
       {
         kind: 'unpack',
         id: this.#seq++,
-        buffer: copy.buffer,
+        buffer,
         byteOffset: 0,
         byteLength: bytes,
         target,
@@ -344,7 +361,8 @@ export class PlacementPool {
     this.#trace()
     // keep the process alive while this worker has a job in flight
     worker.ref()
-    // the tarball bytes, if any, are transferred, not copied again
+    // the tarball bytes, if any, are transferred: the pool's own copy,
+    // or an owned caller's buffer (see unpack)
     worker.postMessage(job, job.kind === 'unpack' ? [job.buffer] : [])
   }
 

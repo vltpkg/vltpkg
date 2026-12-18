@@ -66,7 +66,8 @@ export class Pool {
    * Provide the tardata to be unpacked, and the location where it's to be
    * placed. Resolves with its root package.json text and binding.gyp
    * flag when the tarball has been extracted. `path`: only that dir of
-   * the tarball's root dir, see {@link unpack}. See
+   * the tarball's root dir, see {@link unpack}. `owned`: nothing else
+   * holds `tarData`, so a worker may take it without a copy. See
    * {@link PlacementPool.unpack}.
    */
   async unpack(
@@ -74,10 +75,11 @@ export class Pool {
     target: string,
     format?: TarballFormat,
     path?: string,
+    owned?: boolean,
   ): Promise<UnpackResult> {
     if (mode === '0') return unpack(tarData, target, format, path)
     if (mode === '1') return unpackSync(tarData, target, format, path)
-    return this.#pool.unpack(tarData, target, format, path)
+    return this.#pool.unpack(tarData, target, format, path, owned)
   }
 
   /**

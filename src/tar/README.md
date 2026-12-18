@@ -116,7 +116,7 @@ The interface the vlt CLI extracts through. On a large enough install,
 the bytes held in memory. Otherwise, and for every other method, the
 work runs on the main thread. See [Unpack workers](#unpack-workers).
 
-#### `pool.unpack(tarData: Buffer, target: string, format?, path?) => Promise<{ manifest?, bindingGyp }>`
+#### `pool.unpack(tarData: Buffer, target: string, format?, path?, owned?) => Promise<{ manifest?, bindingGyp }>`
 
 Unpack the supplied Buffer of data into the target folder. A worker
 gets a copy, so the caller keeps its buffer. With `path`, only that
@@ -125,6 +125,10 @@ directory of the tarball's root dir, as the root (eg a package in a
 it has no entries there. Resolves with the text of the root
 `package.json`, if any, and whether there is a root `binding.gyp`
 file.
+
+With `owned: true`, nothing else holds the Buffer: one that spans its
+whole ArrayBuffer goes to a worker without a copy, and is empty once
+the worker takes it.
 
 #### `pool.unpackCacheEntry(file: string, target: string, format?, path?) => Promise<{ manifest?, bindingGyp }>`
 
