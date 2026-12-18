@@ -46,7 +46,8 @@
     "typecheck": "tsc --noEmit"
   },
   "tap": {
-    "extends": "../../tap-config.yaml"
+    "extends": "../../tap-config.yaml",
+    "coverage-map": "./coverage-map.js"
   },
   "prettier": "../../.prettierrc.js",
   "module": "./src/index.ts",
