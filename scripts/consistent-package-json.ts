@@ -165,10 +165,6 @@ const fixScripts = async (ws: Workspace) => {
       }
     : {}),
   }
-  // always run typecheck after tests
-  if (scripts.typecheck) {
-    scripts.posttest = scripts.typecheck
-  }
   ws.pj.scripts = sortObject(scripts, (a: string, b: string) => {
     const aName = a.replace(/^(pre|post)/, '')
     const bName = b.replace(/^(pre|post)/, '')

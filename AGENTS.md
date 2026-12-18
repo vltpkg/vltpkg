@@ -46,7 +46,7 @@ published as `@vltpkg/*`, the built vlt CLI itself is published as
   `items` sidesteps this.
 - **`astro check` type-checks every `.ts`/`.mts` in `www/docs`**,
   including `scripts/` — untyped helper scripts fail the docs build
-  (Vercel and the CI Test job) with implicit-`any` errors, and the
+  (Vercel and the CI Lint job) with implicit-`any` errors, and the
   root eslint run (`vlr lint:check`) lints them with the strict
   typescript-eslint rules. Write docs scripts as fully typed
   TypeScript.
@@ -84,7 +84,7 @@ published as `@vltpkg/*`, the built vlt CLI itself is published as
    append `test/foo.ts`)
 4. **Coverage:** `vlr test -- -Rsilent --coverage-report=text-lcov`
    (single file: append `test/foo.ts`)
-5. **Types:** `vlr posttest`
+5. **Types:** `vlr typecheck`
 
 ## Snapshots
 

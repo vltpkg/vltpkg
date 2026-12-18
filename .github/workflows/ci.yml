@@ -149,6 +149,13 @@ jobs:
         continue-on-error: true
         run: vlr knip
 
+      - name: Types
+        id: types
+        continue-on-error: true
+        run: |
+          vlr --recursive prepare
+          vlr --recursive typecheck
+
       - name: Check Results
         run: |
           declare -A OUTCOMES=(
@@ -158,6 +165,7 @@ jobs:
             [docs]="${{ steps.docs.outcome }}"
             [workspaces]="${{ steps.workspaces.outcome }}"
             [knip]="${{ steps.knip.outcome }}"
+            [types]="${{ steps.types.outcome }}"
           )
           STATUS=0
           for STEP in "${!OUTCOMES[@]}"; do
