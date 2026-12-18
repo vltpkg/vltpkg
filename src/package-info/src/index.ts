@@ -56,7 +56,7 @@ import { Monorepo } from '@vltpkg/workspaces'
 import { XDG } from '@vltpkg/xdg'
 import { createHash, randomBytes } from 'node:crypto'
 import { setMaxListeners } from 'node:events'
-import { lstatSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, statSync } from 'node:fs'
 import {
   mkdir,
   readFile,
@@ -630,8 +630,7 @@ export class PackageInfoClient {
       return
     }
     const cached = rc.cache.integrityPath(integrity)
-    if (!cached || lstatSync(cached, { throwIfNoEntry: false }))
-      return
+    if (!cached || existsSync(cached)) return
     this.#prefetches.set(url, { integrity })
     this.#prefetchQueue.push(url)
     this.#pumpPrefetches(rc)
