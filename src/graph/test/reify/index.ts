@@ -1418,7 +1418,7 @@ t.test('allowScripts with query selector :scripts', async t => {
       t.ok('diff' in result, 'result should have diff property')
       t.ok(
         'buildQueue' in result,
-        'result should have buildQueue property when using query selector',
+        'result should have buildQueue property',
       )
       t.type(
         result.buildQueue,
