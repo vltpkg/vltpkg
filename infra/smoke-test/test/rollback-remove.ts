@@ -9,18 +9,26 @@ const findRollbacks = (dir: string) =>
     withFileTypes: true,
   }).filter(f => f.name.startsWith('.VLT.DELETE.'))
 
+// the child that deletes rollbacks starts as a command ends, give it
+// some time
+const settle = async (dirs: string[]) => {
+  const found = () =>
+    dirs.filter(d => existsSync(d)).flatMap(d => findRollbacks(d))
+  for (let i = 0; i < 50 && found().length; i++) {
+    await setTimeout(200)
+  }
+  return found()
+}
+
 t.test('removes rollbacks after a successful install', async t => {
   const { status } = await runMultiple(t, ['i', 'abbrev@2.0.0'], {
     packageJson: true,
     test: async ({ t, dirs, run }) => {
-      await setTimeout(1000)
+      const nm = join(dirs.project, 'node_modules')
+      await settle([nm, join(nm, '.vlt')])
       await run(['install', 'abbrev@3.0.0'])
-      await setTimeout(1000)
       t.strictSame(
-        [
-          ...findRollbacks(join(dirs.project, 'node_modules')),
-          ...findRollbacks(join(dirs.project, 'node_modules/.vlt')),
-        ],
+        await settle([nm, join(nm, '.vlt')]),
         [],
         'rollbacks have been cleaned up',
       )
@@ -30,15 +38,6 @@ t.test('removes rollbacks after a successful install', async t => {
 })
 
 t.test('removes the parked node_modules after vlt ci', async t => {
-  // the child that deletes it starts as ci ends, give it some time
-  const settle = async (dirs: string[]) => {
-    const found = () =>
-      dirs.filter(d => existsSync(d)).flatMap(d => findRollbacks(d))
-    for (let i = 0; i < 50 && found().length; i++) {
-      await setTimeout(200)
-    }
-    return found()
-  }
   for (const [name, args] of [
     ['with dependencies', ['i', 'abbrev@2.0.0']],
     ['without dependencies', ['i']],
@@ -47,15 +46,12 @@ t.test('removes the parked node_modules after vlt ci', async t => {
       const { status } = await runMultiple(t, [...args], {
         packageJson: true,
         test: async ({ t, dirs, run }) => {
-          await setTimeout(1000)
+          const nm = join(dirs.project, 'node_modules')
+          await settle([dirs.project, nm, join(nm, '.vlt')])
           const ci = await run(['ci'])
           t.equal(ci.status, 0, 'ci succeeds')
           t.strictSame(
-            await settle([
-              dirs.project,
-              join(dirs.project, 'node_modules'),
-              join(dirs.project, 'node_modules/.vlt'),
-            ]),
+            await settle([dirs.project, nm, join(nm, '.vlt')]),
             [],
             'rollbacks have been cleaned up',
           )
