@@ -13,7 +13,7 @@ Run from the workspace dir (e.g., `cd src/semver`). If `package.json` deps chang
 2. **Lint:** `vlr lint` — see `@linting-error-handler.mdc` for common fixes
 3. **Test:** `vlr test -- -Rtap --disable-coverage` (single file: append `test/foo.ts`)
 4. **Coverage:** `vlr test -- -Rsilent --coverage-report=text-lcov` (single file: append `test/foo.ts`)
-5. **Types:** `vlr posttest`
+5. **Types:** `vlr typecheck`
 
 ## Snapshots
 

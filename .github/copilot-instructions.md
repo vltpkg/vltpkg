@@ -177,7 +177,7 @@ example to check types on the `@vltpkg/semver` workspace navigate to
 the `src/semver` folder and then run the command:
 
 ```bash
-vlr posttest
+vlr typecheck
 ```
 
 That will run the `tsc` type checker in the current workspace and
