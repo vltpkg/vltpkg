@@ -7,12 +7,6 @@ import t from 'tap'
 import type { LoadedConfig } from '@vltpkg/cli-sdk/config'
 import { definition, recordsToPairs } from '@vltpkg/cli-sdk/config'
 
-const mockConfig = (t: Test, mocks?: Record<string, any>) =>
-  t.mockImport<typeof import('../src/index.ts')>(
-    '../src/index.ts',
-    mocks,
-  )
-
 let edited: string | undefined = undefined
 const mockSpawnSync = (
   cmd: string,
@@ -25,6 +19,18 @@ const mockSpawnSync = (
   edited = args.at(-1)
   return { status: 0 }
 }
+
+// load the module once; the spawnSync mock delegates to the one
+// the current `run()` call was given
+let currentSpawnSync = mockSpawnSync
+const configFunctions = await t.mockImport<
+  typeof import('../src/index.ts')
+>('../src/index.ts', {
+  'node:child_process': t.createMock(CP, {
+    spawnSync: (...a: Parameters<typeof mockSpawnSync>) =>
+      currentSpawnSync(...a),
+  }),
+})
 
 class MockConfig {
   values: Record<string, any>
@@ -77,15 +83,13 @@ class MockConfig {
 }
 
 const run = async (
-  t: Test,
+  _t: Test,
   positionals: string[],
   values: Record<string, any>,
   spawnSync = mockSpawnSync,
 ) => {
   const conf = new MockConfig(positionals, values)
-  const configFunctions = await mockConfig(t, {
-    'node:child_process': t.createMock(CP, { spawnSync }),
-  })
+  currentSpawnSync = spawnSync
 
   const sub = positionals[0]
   let result: any
