@@ -4,6 +4,19 @@ import type { LoadedConfig } from '../src/config/index.ts'
 import { PathScurry } from 'path-scurry'
 import { PackageJson } from '@vltpkg/package-json'
 
+// modules `query-host-contexts.ts` imports: handing the already-loaded
+// copies to `t.mockImport` stops tap from reloading (and
+// re-instrumenting) their whole import graphs on every call. A test's
+// own mocks still win.
+const shared = {
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/graph': await import('@vltpkg/graph'),
+  '@vltpkg/project': await import('@vltpkg/project'),
+  '@vltpkg/security-archive':
+    await import('@vltpkg/security-archive'),
+  '../src/reload-config.ts': await import('../src/reload-config.ts'),
+}
+
 t.test('createHostContextsMap', async t => {
   await t.test(
     'local context uses dashboard-root config',
@@ -65,6 +78,7 @@ t.test('createHostContextsMap', async t => {
         await t.mockImport<
           typeof import('../src/query-host-contexts.ts')
         >('../src/query-host-contexts.ts', {
+          ...shared,
           '../src/reload-config.ts': {
             reloadConfig: async (path: string) => {
               return {
@@ -142,6 +156,7 @@ t.test('createHostContextsMap', async t => {
       await t.mockImport<
         typeof import('../src/query-host-contexts.ts')
       >('../src/query-host-contexts.ts', {
+        ...shared,
         '@vltpkg/project': {
           readProjectFolders: async () => [],
         },
@@ -153,9 +168,7 @@ t.test('createHostContextsMap', async t => {
           },
         },
         '@vltpkg/graph': {
-          ...(await t.mockImport<typeof import('@vltpkg/graph')>(
-            '@vltpkg/graph',
-          )),
+          ...shared['@vltpkg/graph'],
           createVirtualRoot: () => ({
             id: 'virtual-root',
             name: 'local',
@@ -211,6 +224,7 @@ t.test('createHostContextsMap', async t => {
       await t.mockImport<
         typeof import('../src/query-host-contexts.ts')
       >('../src/query-host-contexts.ts', {
+        ...shared,
         '@vltpkg/project': {
           readProjectFolders: async () => [
             new PathScurry(dir).cwd.resolve('projectA'),
@@ -235,9 +249,7 @@ t.test('createHostContextsMap', async t => {
           },
         },
         '@vltpkg/graph': {
-          ...(await t.mockImport<typeof import('@vltpkg/graph')>(
-            '@vltpkg/graph',
-          )),
+          ...shared['@vltpkg/graph'],
           actual: {
             load: () => ({
               edges: [],
@@ -299,6 +311,7 @@ t.test('createHostContextsMap', async t => {
       await t.mockImport<
         typeof import('../src/query-host-contexts.ts')
       >('../src/query-host-contexts.ts', {
+        ...shared,
         '@vltpkg/project': {
           readProjectFolders: async () => [
             new PathScurry(dir).cwd.resolve('projectA'),
@@ -323,9 +336,7 @@ t.test('createHostContextsMap', async t => {
           },
         },
         '@vltpkg/graph': {
-          ...(await t.mockImport<typeof import('@vltpkg/graph')>(
-            '@vltpkg/graph',
-          )),
+          ...shared['@vltpkg/graph'],
           createVirtualRoot: () => ({
             id: 'virtual-root',
             name: 'local',
@@ -383,6 +394,7 @@ t.test('createHostContextsMap', async t => {
         await t.mockImport<
           typeof import('../src/query-host-contexts.ts')
         >('../src/query-host-contexts.ts', {
+          ...shared,
           '@vltpkg/project': {
             readProjectFolders: async () => [
               new PathScurry(dir).cwd.resolve('projectA'),
@@ -401,9 +413,7 @@ t.test('createHostContextsMap', async t => {
             },
           },
           '@vltpkg/graph': {
-            ...(await t.mockImport<typeof import('@vltpkg/graph')>(
-              '@vltpkg/graph',
-            )),
+            ...shared['@vltpkg/graph'],
             createVirtualRoot: () => ({
               id: 'virtual-root',
               name: 'local',
@@ -466,6 +476,7 @@ t.test('createHostContextsMap', async t => {
         await t.mockImport<
           typeof import('../src/query-host-contexts.ts')
         >('../src/query-host-contexts.ts', {
+          ...shared,
           '@vltpkg/project': {
             readProjectFolders: async () => [],
           },
@@ -477,9 +488,7 @@ t.test('createHostContextsMap', async t => {
             },
           },
           '@vltpkg/graph': {
-            ...(await t.mockImport<typeof import('@vltpkg/graph')>(
-              '@vltpkg/graph',
-            )),
+            ...shared['@vltpkg/graph'],
             createVirtualRoot: () => null, // Return null to trigger error
           },
         })
@@ -548,6 +557,7 @@ t.test('createHostContextsMap', async t => {
         await t.mockImport<
           typeof import('../src/query-host-contexts.ts')
         >('../src/query-host-contexts.ts', {
+          ...shared,
           '@vltpkg/project': {
             readProjectFolders: async () => [
               new PathScurry(dir).cwd.resolve('nested/projectA'),
@@ -572,9 +582,7 @@ t.test('createHostContextsMap', async t => {
             },
           },
           '@vltpkg/graph': {
-            ...(await t.mockImport<typeof import('@vltpkg/graph')>(
-              '@vltpkg/graph',
-            )),
+            ...shared['@vltpkg/graph'],
             actual: {
               load: () => ({
                 edges: mockEdges,
@@ -697,6 +705,7 @@ t.test('createHostContextsMap', async t => {
         await t.mockImport<
           typeof import('../src/query-host-contexts.ts')
         >('../src/query-host-contexts.ts', {
+          ...shared,
           '@vltpkg/project': {
             readProjectFolders: async () => [
               new PathScurry(dir).cwd.resolve('projectA'),
@@ -720,9 +729,7 @@ t.test('createHostContextsMap', async t => {
             },
           },
           '@vltpkg/graph': {
-            ...(await t.mockImport<typeof import('@vltpkg/graph')>(
-              '@vltpkg/graph',
-            )),
+            ...shared['@vltpkg/graph'],
             actual: {
               load: (options: any) => ({
                 edges: [],

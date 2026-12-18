@@ -21,6 +21,27 @@ const makeTestConfig = (config: any): LoadedConfig => ({
 
 setupEnv(t)
 
+// modules `pkg.ts` imports: handing the already-loaded copies to
+// `t.mockImport` stops tap from reloading (and re-instrumenting) their
+// whole import graphs on every call. A test's own mocks still win.
+// `init.ts` and `query-host-contexts.ts` stay out: they import
+// `@vltpkg/init`, `@vltpkg/graph` or `@vltpkg/security-archive`, which
+// tests here mock.
+const shared = {
+  '@vltpkg/dot-prop': await import('@vltpkg/dot-prop'),
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/graph': await import('@vltpkg/graph'),
+  '@vltpkg/init': await import('@vltpkg/init'),
+  '@vltpkg/query': await import('@vltpkg/query'),
+  '@vltpkg/security-archive':
+    await import('@vltpkg/security-archive'),
+  minimatch: await import('minimatch'),
+  '../../src/config/usage.ts':
+    await import('../../src/config/usage.ts'),
+  '../../src/sort-scope-locations.ts':
+    await import('../../src/sort-scope-locations.ts'),
+}
+
 t.matchSnapshot(Command.usage().usage(), 'usage')
 
 t.test('basic', async t => {
@@ -50,6 +71,7 @@ t.test('init', async t => {
   const C = await t.mockImport<
     typeof import('../../src/commands/pkg.ts')
   >('../../src/commands/pkg.ts', {
+    ...shared,
     '@vltpkg/init': await t.mockImport<typeof import('@vltpkg/init')>(
       '@vltpkg/init',
       {
@@ -511,6 +533,7 @@ t.test('scope functionality', async t => {
   const Command = await t.mockImport<
     typeof import('../../src/commands/pkg.ts')
   >('../../src/commands/pkg.ts', {
+    ...shared,
     '@vltpkg/graph': {
       actual: {
         load: () => mockGraph,
@@ -634,6 +657,7 @@ t.test('scope functionality', async t => {
   const Command2 = await t.mockImport<
     typeof import('../../src/commands/pkg.ts')
   >('../../src/commands/pkg.ts', {
+    ...shared,
     '@vltpkg/graph': {
       actual: { load: () => mockGraph },
       install: () => {},
@@ -782,6 +806,7 @@ t.test('scope results in dependency order', async t => {
   const Command = await t.mockImport<
     typeof import('../../src/commands/pkg.ts')
   >('../../src/commands/pkg.ts', {
+    ...shared,
     '@vltpkg/graph': {
       actual: {
         load: () => ({ nodes: new Map() }),
@@ -855,6 +880,7 @@ t.test('scope with no matching workspaces', async t => {
   const Command = await t.mockImport<
     typeof import('../../src/commands/pkg.ts')
   >('../../src/commands/pkg.ts', {
+    ...shared,
     '@vltpkg/graph': {
       actual: {
         load: () => ({ nodes: new Map() }),
@@ -947,6 +973,7 @@ t.test('scope with security selectors', async t => {
   const Command = await t.mockImport<
     typeof import('../../src/commands/pkg.ts')
   >('../../src/commands/pkg.ts', {
+    ...shared,
     '@vltpkg/graph': {
       actual: {
         load: () => ({ nodes: new Map() }),
@@ -1191,6 +1218,7 @@ t.test(
     const Command = await t.mockImport<
       typeof import('../../src/commands/pkg.ts')
     >('../../src/commands/pkg.ts', {
+      ...shared,
       '@vltpkg/graph': {
         actual: {
           load: () => ({ nodes: new Map() }),
@@ -1282,6 +1310,7 @@ t.test(
     const Command = await t.mockImport<
       typeof import('../../src/commands/pkg.ts')
     >('../../src/commands/pkg.ts', {
+      ...shared,
       '@vltpkg/graph': {
         actual: {
           load: () => ({ nodes: new Map() }),
@@ -1373,6 +1402,7 @@ t.test(
     const Command = await t.mockImport<
       typeof import('../../src/commands/pkg.ts')
     >('../../src/commands/pkg.ts', {
+      ...shared,
       '@vltpkg/graph': {
         actual: {
           load: () => ({ nodes: new Map() }),
@@ -1465,6 +1495,7 @@ t.test(
     const Command = await t.mockImport<
       typeof import('../../src/commands/pkg.ts')
     >('../../src/commands/pkg.ts', {
+      ...shared,
       '@vltpkg/graph': {
         actual: {
           load: () => ({ nodes: new Map() }),
@@ -1556,6 +1587,7 @@ t.test(
     const Command = await t.mockImport<
       typeof import('../../src/commands/pkg.ts')
     >('../../src/commands/pkg.ts', {
+      ...shared,
       '@vltpkg/graph': {
         actual: {
           load: () => ({ nodes: new Map() }),
@@ -1647,6 +1679,7 @@ t.test(
     const Command = await t.mockImport<
       typeof import('../../src/commands/pkg.ts')
     >('../../src/commands/pkg.ts', {
+      ...shared,
       '@vltpkg/graph': {
         actual: {
           load: () => ({ nodes: new Map() }),
@@ -1738,6 +1771,7 @@ t.test(
     const Command = await t.mockImport<
       typeof import('../../src/commands/pkg.ts')
     >('../../src/commands/pkg.ts', {
+      ...shared,
       '@vltpkg/graph': {
         actual: {
           load: () => ({ nodes: new Map() }),
@@ -1812,6 +1846,7 @@ t.test(
     const Command = await t.mockImport<
       typeof import('../../src/commands/pkg.ts')
     >('../../src/commands/pkg.ts', {
+      ...shared,
       '@vltpkg/graph': {
         actual: {
           load: () => ({ nodes: new Map() }),
@@ -1874,6 +1909,7 @@ t.test(
     const Command = await t.mockImport<
       typeof import('../../src/commands/pkg.ts')
     >('../../src/commands/pkg.ts', {
+      ...shared,
       '@vltpkg/graph': {
         actual: {
           load: () => ({ nodes: new Map() }),

@@ -54,6 +54,38 @@ const argv = (...args: string[]) => [
 ]
 t.intercept(process, 'argv', { value: argv() })
 
+// modules `setup.ts` imports that no test here mocks: handing the
+// already-loaded copies to `t.mockImport` stops tap from reloading
+// (and re-instrumenting) their whole import graphs on every call
+const shared = {
+  '@vltpkg/dep-id': await import('@vltpkg/dep-id'),
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/spec': await import('@vltpkg/spec'),
+  '@vltpkg/types': await import('@vltpkg/types'),
+  '../../src/allow-query.ts':
+    await import('../../src/allow-query.ts'),
+  '../../src/allow-skills.ts':
+    await import('../../src/allow-skills.ts'),
+  '../../src/config/index.ts':
+    await import('../../src/config/index.ts'),
+  '../../src/config/merge-layers.ts':
+    await import('../../src/config/merge-layers.ts'),
+  '../../src/config/usage.ts':
+    await import('../../src/config/usage.ts'),
+  '../../src/install-options.ts':
+    await import('../../src/install-options.ts'),
+  '../../src/require-registry.ts':
+    await import('../../src/require-registry.ts'),
+  '../../src/shell.ts': await import('../../src/shell.ts'),
+  // real unless a test passes its own mock after `...shared`
+  '../../src/global-bin-dir.ts':
+    await import('../../src/global-bin-dir.ts'),
+  '../../src/shell-setup/index.ts':
+    await import('../../src/shell-setup/index.ts'),
+  '../../src/shell-setup/windows.ts':
+    await import('../../src/shell-setup/windows.ts'),
+}
+
 type PathMock = {
   inPath?: boolean
   resolveError?: Error
@@ -144,6 +176,7 @@ const loadSetup = async (
   const mod = await t.mockImport<
     typeof import('../../src/commands/setup.ts')
   >('../../src/commands/setup.ts', {
+    ...shared,
     '@vltpkg/registry-client': {
       RegistryClient: class {
         async login(registry: string | string[]) {
@@ -1021,6 +1054,7 @@ const loadPath = async (
   const mod = await t.mockImport<
     typeof import('../../src/commands/setup.ts')
   >('../../src/commands/setup.ts', {
+    ...shared,
     '../../src/global-bin-dir.ts': {
       resolveGlobalBinDir: async (c: unknown) => {
         calls.resolved.push(c)

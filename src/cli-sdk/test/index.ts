@@ -11,6 +11,26 @@ setupEnv(t)
 // normalize paths on windows
 t.cleanSnapshot = s => s.replace(/\\/g, '/')
 
+// modules `index.ts` loads that do not read the XDG config dir `run()`
+// sets per test: handing the already-loaded copies to `t.mockImport`
+// stops tap from reloading (and re-instrumenting) their whole import
+// graphs on every call. `config/index.ts`, `print-err.ts` and
+// `@vltpkg/workspaces` read XDG paths, and `load-command.ts` imports
+// the commands, so those stay fresh.
+const shared = {
+  '@vltpkg/dep-id': await import('@vltpkg/dep-id'),
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/output/error': await import('@vltpkg/output/error'),
+  '@vltpkg/output/trace': await import('@vltpkg/output/trace'),
+  '@vltpkg/package-info': await import('@vltpkg/package-info'),
+  '@vltpkg/package-json': await import('@vltpkg/package-json'),
+  '@vltpkg/spec': await import('@vltpkg/spec'),
+  '@vltpkg/types': await import('@vltpkg/types'),
+  'package-json-from-dist': await import('package-json-from-dist'),
+  'path-scurry': await import('path-scurry'),
+  '../src/markdown.ts': await import('../src/markdown.ts'),
+}
+
 export const run = async (
   t: Test,
   {
@@ -43,6 +63,7 @@ export const run = async (
   const index = await t.mockImport<typeof import('../src/index.ts')>(
     '../src/index.ts',
     {
+      ...shared,
       '../src/update-notifier.ts': {
         notifyUpdate: (_: LoadedConfig, version: string) =>
           state.notifications.push(version),

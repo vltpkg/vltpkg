@@ -45,10 +45,28 @@ t.afterEach(test => {
   )
 })
 
+// modules `cache.ts` imports: handing the already-loaded copies to
+// `t.mockImport` stops tap from reloading (and re-instrumenting) their
+// whole import graphs on every call
+const shared = {
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/registry-client': await import('@vltpkg/registry-client'),
+  '@vltpkg/spec': await import('@vltpkg/spec'),
+  '@vltpkg/tar/store-entry': await import('@vltpkg/tar/store-entry'),
+  '@vltpkg/tar/store-index': await import('@vltpkg/tar/store-index'),
+  '@vltpkg/types': await import('@vltpkg/types'),
+  'pretty-bytes': await import('pretty-bytes'),
+  '../../src/config/usage.ts':
+    await import('../../src/config/usage.ts'),
+  '../../src/markdown.ts': await import('../../src/markdown.ts'),
+  '../../src/view.ts': await import('../../src/view.ts'),
+}
+
 const mockCommand = (t: Test, mocks: Record<string, any> = {}) =>
   t.mockImport<typeof import('../../src/commands/cache.ts')>(
     '../../src/commands/cache.ts',
     {
+      ...shared,
       '../../src/output.ts': { stdout, stderr },
       ...mocks,
     },

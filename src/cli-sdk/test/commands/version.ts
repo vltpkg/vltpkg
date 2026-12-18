@@ -7,10 +7,29 @@ import type { CommandResultSingle } from '../../src/commands/version.ts'
 import * as actualGitModule from '@vltpkg/git'
 import { Monorepo } from '@vltpkg/workspaces'
 
+// modules `version.ts` imports: handing the already-loaded copies to
+// `t.mockImport` stops tap from reloading (and re-instrumenting) their
+// whole import graphs on every call. A test's own mocks still win.
+const shared = {
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/git': await import('@vltpkg/git'),
+  '@vltpkg/graph': await import('@vltpkg/graph'),
+  '@vltpkg/query': await import('@vltpkg/query'),
+  '@vltpkg/semver': await import('@vltpkg/semver'),
+  '@vltpkg/types': await import('@vltpkg/types'),
+  minimatch: await import('minimatch'),
+  '../../src/config/usage.ts':
+    await import('../../src/config/usage.ts'),
+  '../../src/query-host-contexts.ts':
+    await import('../../src/query-host-contexts.ts'),
+  '../../src/sort-scope-locations.ts':
+    await import('../../src/sort-scope-locations.ts'),
+}
+
 const mockCommand = (t: Test, mocks?: Record<string, any>) =>
   t.mockImport<typeof import('../../src/commands/version.ts')>(
     '../../src/commands/version.ts',
-    mocks,
+    { ...shared, ...mocks },
   )
 
 // Mock git operations

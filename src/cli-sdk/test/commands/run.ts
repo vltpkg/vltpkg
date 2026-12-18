@@ -7,6 +7,33 @@ import { unload } from '@vltpkg/vlt-json'
 
 setupEnv(t)
 
+// modules `config/index.ts` imports: handing the already-loaded copies
+// to `t.mockImport` stops tap from reloading (and re-instrumenting)
+// their whole import graphs for every fresh `Config`. `definition.ts`,
+// `@vltpkg/vlt-json` and `@vltpkg/workspaces` stay out: they hold the
+// loaded config values, vlt.json and workspaces, which each test needs
+// fresh.
+const shared = {
+  '@vltpkg/dep-id': await import('@vltpkg/dep-id'),
+  '@vltpkg/error-cause': await import('@vltpkg/error-cause'),
+  '@vltpkg/package-info': await import('@vltpkg/package-info'),
+  '@vltpkg/package-json': await import('@vltpkg/package-json'),
+  '@vltpkg/registry-client/store-root':
+    await import('@vltpkg/registry-client/store-root'),
+  '@vltpkg/spec': await import('@vltpkg/spec'),
+  '@vltpkg/tar/clonefile': await import('@vltpkg/tar/clonefile'),
+  '@vltpkg/types': await import('@vltpkg/types'),
+  'path-scurry': await import('path-scurry'),
+  '../../src/config/merge.ts':
+    await import('../../src/config/merge.ts'),
+  '../../src/config/merge-layers.ts':
+    await import('../../src/config/merge-layers.ts'),
+  '../../src/config/spec-aliases.ts':
+    await import('../../src/config/spec-aliases.ts'),
+  '../../src/global-project.ts':
+    await import('../../src/global-project.ts'),
+}
+
 const pass = 'node -e "process.exit(0)"'
 const fail = 'node -e "process.exit(1)"'
 
@@ -27,7 +54,7 @@ t.test('run script in a project', async t => {
   t.chdir(dir)
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   unload()
   const conf = await Config.load(t.testdirName, ['hello'])
   conf.projectRoot = dir
@@ -64,7 +91,7 @@ t.test('run script in a single workspace', async t => {
   t.chdir(dir + '/src/ws')
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   unload()
   const conf = await Config.load(t.testdirName, ['hello'])
   conf.values.workspace = ['src/ws']
@@ -114,7 +141,7 @@ t.test('run script across several workspaces', async t => {
 
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     unload()
     const conf = await Config.load(t.testdirName, [
       'hello',
@@ -188,7 +215,7 @@ t.test('runs --scope targets in dependency order', async t => {
 
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     unload()
     const conf = await Config.load(t.testdirName, [
       'hello',
@@ -248,7 +275,7 @@ t.test('run script across workspaces with some missing', async t => {
 
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     unload()
     const conf = await Config.load(t.testdirName, [
       'hello',
@@ -317,7 +344,7 @@ t.test('run script across no workspaces', async t => {
     t.chdir(dir)
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     unload()
     const conf = await Config.load(t.testdirName, ['hello', ...args])
     conf.projectRoot = dir
@@ -377,7 +404,7 @@ t.test('one ws fails, with bail', async t => {
   t.chdir(dir)
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   unload()
   const conf = await Config.load(t.testdirName, ['hello'])
   conf.values['workspace-group'] = ['packages']
@@ -442,7 +469,7 @@ t.test('one ws fails, without bail', async t => {
   t.chdir(dir)
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   unload()
   const conf = await Config.load(t.testdirName, ['hello'])
   conf.values.bail = false
@@ -513,7 +540,7 @@ t.test('one ws fails, without bail, json view', async t => {
   t.chdir(dir)
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   unload()
   const conf = await Config.load(t.testdirName, ['hello'])
   conf.values.bail = false
@@ -547,7 +574,7 @@ t.test(
     t.chdir(dir)
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     unload()
     const conf = await Config.load(t.testdirName, [
       'goodbye',
@@ -602,7 +629,7 @@ t.test(
 
       const { Config } = await t.mockImport<
         typeof import('../../src/config/index.ts')
-      >('../../src/config/index.ts')
+      >('../../src/config/index.ts', shared)
       unload()
       const conf = await Config.load(t.testdirName, [
         'goodbye',
@@ -646,7 +673,7 @@ t.test('show scripts if no event specified', async t => {
   t.chdir(dir)
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   unload()
   const conf = await Config.load(t.testdirName, [])
   conf.projectRoot = dir
@@ -681,7 +708,7 @@ t.test('show scripts if no event specified, single ws', async t => {
   t.chdir(dir + '/src/ws')
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   unload()
   const conf = await Config.load(t.testdirName, [])
   conf.projectRoot = dir
@@ -725,7 +752,7 @@ t.test('show scripts across several workspaces', async t => {
   t.chdir(dir)
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   unload()
   const conf = await Config.load(t.testdirName, [])
   conf.values.workspace = ['src/a', 'src/b']
@@ -786,7 +813,7 @@ t.test(
 
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     unload()
 
     // Simulate: vlt run hello --scope ":workspace#a, :workspace#b"
@@ -872,7 +899,7 @@ t.test(
 
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     unload()
 
     // Simulate: vlt run hello -w src/a
@@ -928,7 +955,7 @@ t.test(
 
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     unload()
 
     // Simulate: vlt run test --scope=":workspace"
@@ -980,7 +1007,7 @@ t.test('boolean option after script name (--recursive)', async t => {
 
   const { Config } = await t.mockImport<
     typeof import('../../src/config/index.ts')
-  >('../../src/config/index.ts')
+  >('../../src/config/index.ts', shared)
   unload()
 
   // Simulate: vlt run hello --recursive --view=human
@@ -1028,7 +1055,7 @@ t.test(
 
     const { Config } = await t.mockImport<
       typeof import('../../src/config/index.ts')
-    >('../../src/config/index.ts')
+    >('../../src/config/index.ts', shared)
     unload()
 
     // Simulate: vlt run hello --view=human -- --bail --scope foo
