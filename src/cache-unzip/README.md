@@ -67,14 +67,14 @@ written there.
 - `VLT_CACHE_UNZIP=0` never un-gzips. `VLT_CACHE_UNZIP=1` un-gzips
   every entry before exploding.
 - `VLT_CACHE_EXPLODE_CONCURRENCY` sets how many entries are read at
-  once (default 1).
+  once by both passes (default 1).
 - `NODE_DEBUG=vlt` prints a summary to stderr, seen only when the
   child is run by hand (vlt ignores its output): keys read, exploded
   and un-gzipped, and with the store on, entries written, skipped
   (already there), ignored (missing or not a tarball), failed, bytes,
   ms.
 
-With the global store on, the child runs at the lowest CPU priority.
+The child runs at the lowest CPU priority.
 
 ## Why Do This
 

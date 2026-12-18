@@ -6,8 +6,9 @@ import * as util from 'node:util'
 import t from 'tap'
 import type { Test } from 'tap'
 import { gzipSync } from 'node:zlib'
+import * as zlib from 'node:zlib'
 import { __CODE_SPLIT_SCRIPT_NAME } from '../src/unzip.ts'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -370,6 +371,94 @@ t.test('corrupt gzip still throws', async t => {
   await t.rejects(unzip(t, 'bad\0', t.testdirName))
 })
 
+t.test(
+  'inflates in one chunk sized from the gzip trailer',
+  async t => {
+    const sizes: (number | undefined)[] = []
+    const { default: main } = await t.mockImport<
+      typeof import('../src/unzip.ts')
+    >('../src/unzip.ts', {
+      'node:zlib': {
+        ...zlib,
+        gunzipSync: (buf: Buffer, opts: zlib.ZlibOptions) => {
+          sizes.push(opts.chunkSize)
+          return zlib.gunzipSync(buf, opts)
+        },
+      },
+    })
+    const head10 = Buffer.alloc(10)
+    head10.writeUint32BE(10, 0)
+    const cache = new Cache({ path: t.testdir() })
+    cache.set(
+      'big',
+      Buffer.concat([head10, gzipSync(randomBytes(200_000))]),
+    )
+    cache.set(
+      'small',
+      Buffer.concat([head10, gzipSync(Buffer.from('yes gzipped'))]),
+    )
+    cache.set(
+      'short',
+      Buffer.concat([head10, Buffer.from([0x1f, 0x8b, 8])]),
+    )
+    await cache.promise()
+    t.equal(await main(t.testdirName, stdin('big\0small\0')), true)
+    t.strictSame(
+      sizes,
+      [200_001, 65_536],
+      'trailer size + 1, 64k floor',
+    )
+    await t.rejects(
+      main(t.testdirName, stdin('short\0')),
+      'still throws',
+    )
+    t.strictSame(sizes, [200_001, 65_536, 65_536], 'no trailer')
+  },
+)
+
+t.test('unzips in lanes, one entry in memory per lane', async t => {
+  let peak = 0
+  let atEnd = -1
+  class SizedCache extends Cache {
+    set(...args: Parameters<Cache['set']>) {
+      super.set(...args)
+      peak = Math.max(peak, this.size)
+      return this
+    }
+    async promise() {
+      atEnd = this.size
+      return super.promise()
+    }
+  }
+  const { default: main } = await t.mockImport<
+    typeof import('../src/unzip.ts')
+  >('../src/unzip.ts', { '@vltpkg/cache': { Cache: SizedCache } })
+  const head10 = Buffer.alloc(10)
+  head10.writeUint32BE(10, 0)
+  const gz = Buffer.concat([head10, gzipSync(Buffer.from('gz'))])
+  const keys = ['a', 'b', 'c', 'd', 'e']
+  const run = async (env: Record<string, string>) => {
+    const path = t.testdir()
+    const c = new Cache({ path })
+    for (const k of keys) c.set(k, gz)
+    await c.promise()
+    t.intercept(process, 'env', { value: { ...process.env, ...env } })
+    peak = 0
+    atEnd = -1
+    t.equal(await main(path, stdin(keys.join('\0'))), true)
+    for (const k of keys) {
+      t.equal(await isGzipped(path, k), false, `${k} rewritten`)
+    }
+    return { peak, atEnd }
+  }
+  t.strictSame(await run({}), { peak: 1, atEnd: 0 }, 'one lane')
+  t.strictSame(
+    await run({ VLT_CACHE_EXPLODE_CONCURRENCY: '2' }),
+    { peak: 2, atEnd: 0 },
+    'two lanes',
+  )
+})
+
 t.test('global store', async t => {
   const tgz = gzipSync(pkgTar())
   const hex = hexOf(tgz)
@@ -630,7 +719,7 @@ t.test('explode runs first, unzip skips what it wrote', async t => {
       typeof import('../src/unzip.ts')
     >('../src/unzip.ts', {
       '../src/explode.ts': {
-        storeEnabled: () => true,
+        laneCount: (n: number) => n,
         explode: async (cache: Cache, _: string, keys: string[]) => {
           for (const k of keys) {
             const b = await cache.fetch(k)
@@ -664,19 +753,23 @@ t.test('explode runs first, unzip skips what it wrote', async t => {
   )
 })
 
-t.test('lowest priority only with the global store on', async t => {
-  const cases: [string, string[], number[]][] = [
-    ['hardlink', ['/s'], [19]],
-    ['clone', ['/s'], [19]],
-    ['unpack', ['/s'], []],
-    ['hardlink', [], []],
+t.test('always runs at the lowest priority', async t => {
+  const cases: [string, string[]][] = [
+    ['hardlink', ['/s']],
+    ['clone', ['/s']],
+    ['unpack', ['/s']],
+    ['hardlink', []],
   ]
   const exits: number[] = []
   t.intercept(process, 'exit', {
     value: (c: number) => exits.push(c),
   })
-  for (const [linker, store, want] of cases) {
-    const calls: number[] = []
+  const calls: number[] = []
+  const mocks = {
+    'node:os': { ...os, setPriority: (n: number) => calls.push(n) },
+  }
+  for (const [linker, store] of cases) {
+    calls.length = 0
     const input = new EventEmitter()
     input.on('newListener', (ev: string) => {
       if (ev === 'end') process.nextTick(() => input.emit('end'))
@@ -699,21 +792,19 @@ t.test('lowest priority only with the global store on', async t => {
     })
     await t.mockImport<typeof import('../src/unzip.ts')>(
       '../src/unzip.ts',
-      {
-        'node:os': {
-          ...os,
-          setPriority: (n: number) => calls.push(n),
-        },
-      },
+      mocks,
     )
-    t.strictSame(calls, want, `${linker} ${store.length}`)
+    t.strictSame(calls, [19], `${linker} ${store.length}`)
   }
   t.strictSame(exits, [], 'nothing to do')
   t.intercept(process, 'argv', {
     value: [process.execPath, __CODE_SPLIT_SCRIPT_NAME],
   })
+  calls.length = 0
   await t.mockImport<typeof import('../src/unzip.ts')>(
     '../src/unzip.ts',
+    mocks,
   )
   t.strictSame(exits, [1], 'no path')
+  t.strictSame(calls, [19])
 })
