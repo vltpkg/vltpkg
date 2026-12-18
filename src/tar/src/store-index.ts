@@ -40,7 +40,9 @@ export type StoreIndex = {
   manifest?: string
   /**
    * The same, normalized as reify would (symbols expanded), if that
-   * succeeds. Absent in entries written before it.
+   * succeeds. Absent in entries written before it. Entries are never
+   * migrated, so a change to `normalizeManifest`'s output needs a new
+   * field name (or a sidecar version bump).
    */
   normalizedManifest?: string
 }
