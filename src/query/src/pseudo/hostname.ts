@@ -113,10 +113,13 @@ export const hostname = async (state: ParserState) => {
       case 'registry': {
         const registryName = tuple[1]
         const options = getOptions(node.options)
+        // A registry with no alias is named by its URL in the id.
         // Look up the registry URL from registries map. An alias with
         // no URL and no `registry` has no hostname, and never matches.
         const registryUrl =
-          options.registries[registryName] ?? options.registry
+          /^https?:\/\//.test(registryName) ? registryName : (
+            (options.registries[registryName] ?? options.registry)
+          )
         if (registryUrl) {
           try {
             nodeHostname = new URL(registryUrl).hostname
