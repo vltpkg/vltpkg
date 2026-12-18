@@ -41,11 +41,11 @@ const mode = process.env.VLT_TAR_SYNC
  * enough to pay for their boot (see `warm`), so several packages are
  * unpacked at once and the main thread stays free for the network and
  * the graph. Until then, and on a machine with no spare core, it runs
- * as it did before the pool existed: decompression on libuv's threadpool, the files written
- * synchronously on the main thread, which is measurably faster than the
- * async writers (the libuv round trip per file costs more than the IO).
- * `VLT_TAR_SYNC` switches that pairing and disables the pool; see the
- * constant above.
+ * as it did before the pool existed: decompression on libuv's
+ * threadpool, the files written synchronously on the main thread,
+ * which is measurably faster than the async writers (the libuv round
+ * trip per file costs more than the IO). `VLT_TAR_SYNC` switches that
+ * pairing and disables the pool; see the constant above.
  *
  * Linking global store entries runs on a {@link LinkPool} once reify
  * warms it for an install that links enough of them (see `warmLinks`),
