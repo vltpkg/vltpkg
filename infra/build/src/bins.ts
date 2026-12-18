@@ -48,6 +48,7 @@ export const run = async (command?: keyof Commands) => {
   // an up-to-date `vlt install --view=silent` has nothing to say
   if (
     !command &&
+    (arg === 'install' || arg === 'i') &&
     (await import('@vltpkg/cli-sdk/up-to-date')).installUpToDate()
   ) {
     return
