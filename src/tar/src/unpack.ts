@@ -46,6 +46,16 @@ let id = 1
 const tmp = randomBytes(6).toString('hex') + '.'
 const tmpSuffix = () => tmp + String(id++)
 
+/**
+ * What an unpack wrote at the package root: the text of its
+ * package.json, if it has one, and whether it has a binding.gyp file.
+ * Reify takes them instead of reading them back from disk.
+ */
+export type UnpackResult = {
+  manifest?: string
+  bindingGyp: boolean
+}
+
 /** A file parsed out of a tarball, at its destination path. */
 export type FileEntry = {
   path: string
@@ -131,13 +141,8 @@ export const unpack = async (
   target: string,
   format?: TarballFormat,
   path?: string,
-): Promise<void> => {
-  await unpackUnzipped(
-    await decompress(tarData, format),
-    target,
-    path,
-  )
-}
+): Promise<UnpackResult> =>
+  unpackUnzipped(await decompress(tarData, format), target, path)
 
 /**
  * Same as {@link unpack}, but blocking. Faster: the async writers pay a
@@ -148,7 +153,7 @@ export const unpackSync = (
   target: string,
   format?: TarballFormat,
   path?: string,
-): void => {
+): UnpackResult => {
   const inflated = span('inflate', {
     bytes: tarData.length,
     sync: true,
@@ -156,8 +161,9 @@ export const unpackSync = (
   const buffer = decompressSync(tarData, format)
   inflated({ out: buffer.length })
   const written = span('write', { bytes: buffer.length })
-  unpackUnzippedSync(buffer, target, path)
+  const result = unpackUnzippedSync(buffer, target, path)
   written()
+  return result
 }
 
 /**
@@ -178,13 +184,14 @@ export const unpackParallel = async (
   target: string,
   format?: TarballFormat,
   path?: string,
-): Promise<void> => {
+): Promise<UnpackResult> => {
   const inflated = span('inflate', { bytes: tarData.length })
   const buffer = await decompress(tarData, format)
   inflated({ out: buffer.length })
   const written = span('write', { bytes: buffer.length })
-  unpackUnzippedSync(buffer, target, path)
+  const result = unpackUnzippedSync(buffer, target, path)
   written()
+  return result
 }
 
 /**
@@ -197,7 +204,7 @@ export const unpackFileParallel = async (
   target: string,
   offset = 0,
   format?: TarballFormat,
-): Promise<void> =>
+): Promise<UnpackResult> =>
   unpackParallel(
     (await readFile(file)).subarray(offset),
     target,
@@ -214,7 +221,7 @@ export const unpackFileSync = (
   target: string,
   offset = 0,
   format?: TarballFormat,
-): void =>
+): UnpackResult =>
   unpackSync(readFileSync(file).subarray(offset), target, format)
 
 /**
@@ -240,7 +247,7 @@ export const unpackCacheEntrySync = (
   target: string,
   format?: TarballFormat,
   path?: string,
-): void =>
+): UnpackResult =>
   unpackSync(cacheEntryBody(readFileSync(file)), target, format, path)
 
 /**
@@ -251,7 +258,7 @@ export const unpackCacheEntryParallel = async (
   target: string,
   format?: TarballFormat,
   path?: string,
-): Promise<void> =>
+): Promise<UnpackResult> =>
   unpackParallel(
     cacheEntryBody(await readFile(file)),
     target,
@@ -267,7 +274,10 @@ export const tmpName = (target: string) =>
  * What a tarball unpacks to under a root: every directory that holds an
  * entry (ancestors excluded) and every file.
  */
-type TarEntries = { dirs: Set<string>; files: FileEntry[] }
+type TarEntries = UnpackResult & {
+  dirs: Set<string>
+  files: FileEntry[]
+}
 
 /* c8 ignore start - drive letters only mean something on Windows */
 const windows = process.platform === 'win32'
@@ -310,6 +320,8 @@ const parseTarball = (
   // unpacks.
   const dirs = new Set<string>()
   const files: FileEntry[] = []
+  let manifest: string | undefined = undefined
+  let bindingGyp = false
   for (const e of entriesFor(buffer, root, path)) {
     const dest = place(e.path)
     if (e.type === 'directory') {
@@ -321,22 +333,26 @@ const parseTarball = (
         body: e.body,
         executable: e.executable,
       })
+      // paths are deduped by key, so this is the file left on disk
+      const key = entryKey(e.path)
+      if (key === 'package.json') manifest = e.body.toString()
+      else if (key === 'binding.gyp') bindingGyp = true
     }
   }
-  return { dirs, files }
+  return { dirs, files, manifest, bindingGyp }
 }
 
 const unpackUnzipped = async (
   buffer: Buffer,
   target: string,
   path?: string,
-): Promise<void> => {
+): Promise<UnpackResult> => {
   const tmp = tmpName(target)
   const og = tmp + '.ORIGINAL'
 
   let succeeded = false
   try {
-    const { dirs, files } = parseTarball(buffer, tmp, path)
+    const { dirs, files, ...result } = parseTarball(buffer, tmp, path)
 
     rethrowFirst(
       await Promise.allSettled(
@@ -358,6 +374,7 @@ const unpackUnzipped = async (
     await rename(tmp, target)
     if (targetExists) await rimraf(og)
     succeeded = true
+    return result
   } finally {
     // do not handle error or obscure throw site, just do the cleanup
     // if it didn't complete successfully.
@@ -377,13 +394,13 @@ const unpackUnzippedSync = (
   buffer: Buffer,
   target: string,
   path?: string,
-): void => {
+): UnpackResult => {
   const tmp = tmpName(target)
   const og = tmp + '.ORIGINAL'
 
   let succeeded = false
   try {
-    const { dirs, files } = parseTarball(buffer, tmp, path)
+    const { dirs, files, ...result } = parseTarball(buffer, tmp, path)
 
     for (const d of dirs) {
       mkdirSync(d, { recursive: true, mode: 0o777 })
@@ -404,6 +421,7 @@ const unpackUnzippedSync = (
     renameSync(tmp, target)
     if (targetExists) rimrafSync(og)
     succeeded = true
+    return result
   } finally {
     if (!succeeded) {
       /* c8 ignore start */

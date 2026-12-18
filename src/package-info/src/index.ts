@@ -21,7 +21,7 @@ import {
 import { storeRoot } from '@vltpkg/registry-client/store-root'
 import type { SpecOptions } from '@vltpkg/spec'
 import { Spec } from '@vltpkg/spec'
-import type { Pool, StoreLinker } from '@vltpkg/tar'
+import type { Pool, StoreLinker, UnpackResult } from '@vltpkg/tar'
 import { storeIndexPath } from '@vltpkg/tar/store-index'
 import type {
   BrotliAlternate,
@@ -149,11 +149,12 @@ export type Resolution = {
 }
 
 /**
- * {@link PackageInfoClient.extract} result. A global store link also
- * carries what its index knows, so reify need not read it from disk.
+ * {@link PackageInfoClient.extract} result. A global store link or a
+ * tarball unpack also carries what it knows of the package root, so
+ * reify need not read it from disk.
  */
 export type ExtractResolution = Resolution & {
-  /** the package.json as JSON text, if the index has it */
+  /** the package.json as JSON text, if known */
   manifest?: string
   /** true if the package has a root binding.gyp */
   bindingGyp?: boolean
@@ -822,7 +823,7 @@ export class PackageInfoClient {
             })
             // only the head was read here: the unpacker reads the body
             // from the file, on a worker when the pool has them
-            await pool.unpackCacheEntry(
+            const result = await pool.unpackCacheEntry(
               cached.path,
               target,
               format,
@@ -841,7 +842,7 @@ export class PackageInfoClient {
               rc.queueForStore(cached.key, r.integrity)
             }
             end({ how: 'cache' })
-            return r
+            return { ...r, ...result }
           } catch (er) {
             // a systematically failing fast path (every entry still
             // gzipped, EACCES, ENOSPC...) doubles the IO of the fetch
@@ -966,12 +967,13 @@ export class PackageInfoClient {
           }
         }
 
+        let result: UnpackResult
         try {
           const unpacked = span('tarball:unpack', {
             url: r.resolved,
             bytes: buf.length,
           })
-          await pool.unpack(buf, target, format, sub)
+          result = await pool.unpack(buf, target, format, sub)
           unpacked()
         } catch (er) {
           throw this.#resolveError(
@@ -982,7 +984,7 @@ export class PackageInfoClient {
           )
         }
         end({ how: 'fetch', bytes: buf.length })
-        return r
+        return { ...r, ...result }
       }
 
       case 'remote': {

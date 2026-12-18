@@ -8,8 +8,11 @@ import type {
 } from '../src/placement-worker.ts'
 import { makeTar } from './fixtures/make-tar.ts'
 
+const pjson = (name: string, version: string) =>
+  JSON.stringify({ name, version })
+
 const makePkg = (name: string, version: string): Buffer => {
-  const json = JSON.stringify({ name, version })
+  const json = pjson(name, version)
   return makeTar([
     { path: 'package/package.json', size: json.length, type: 'File' },
     json,
@@ -56,7 +59,15 @@ t.test('handleJob unpacks a cache entry file', t => {
   )
   const target = resolve(d, 'nm/e')
   handleJob(port, { kind: 'cacheEntry', id: 4, file, target })
-  t.strictSame(replies, [{ id: 4, result: true }])
+  t.strictSame(replies, [
+    {
+      id: 4,
+      result: {
+        manifest: pjson('entry', '3.0.0'),
+        bindingGyp: false,
+      },
+    },
+  ])
   t.equal(version(target), '3.0.0')
   t.end()
 })
@@ -67,7 +78,15 @@ t.test('handleJob unpacks a tarball from a transferred buffer', t => {
   const port = { postMessage: (r: PlacementReply) => replies.push(r) }
   const target = resolve(d, 'nm/u')
   handleJob(port, unpackJob(9, makePkg('unpacked', '2.0.0'), target))
-  t.strictSame(replies, [{ id: 9, result: true }])
+  t.strictSame(replies, [
+    {
+      id: 9,
+      result: {
+        manifest: pjson('unpacked', '2.0.0'),
+        bindingGyp: false,
+      },
+    },
+  ])
   t.equal(version(target), '2.0.0')
   t.end()
 })
@@ -97,9 +116,10 @@ t.test('handleJob unpacks only the `path` dir of the tarball', t => {
     target: cached,
     path: 'sub',
   })
+  const result = { manifest: sub, bindingGyp: false }
   t.strictSame(replies, [
-    { id: 1, result: true },
-    { id: 2, result: true },
+    { id: 1, result },
+    { id: 2, result },
   ])
   t.equal(version(target), '7.0.0')
   t.equal(version(cached), '7.0.0')

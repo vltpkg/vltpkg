@@ -3055,7 +3055,7 @@ t.test('falls back when the cache file will not unpack', async t => {
   >('../src/index.ts', {
     '@vltpkg/tar': {
       Pool: class BadFilePool extends Pool {
-        async unpackCacheEntry() {
+        async unpackCacheEntry(): Promise<never> {
           calls.push('cacheEntry')
           throw new Error('bad cache file')
         }
@@ -3365,14 +3365,20 @@ t.test('global store', async t => {
     t.type(res.manifest, 'string')
   })
 
-  t.test('unpacked: no index data', async t => {
-    const { dir, client, prime } = await setup(t)
-    await prime()
-    const pi = await client({ 'store-linker': 'hardlink' })
-    const res = await pi.extract('abbrev@2', dir + '/t', lockOpts)
-    t.equal(res.manifest, undefined)
-    t.equal(res.bindingGyp, undefined)
-  })
+  t.test(
+    'unpacked: manifest and binding.gyp from the tarball',
+    async t => {
+      const { dir, client, prime } = await setup(t)
+      await prime()
+      const pi = await client({ 'store-linker': 'hardlink' })
+      const res = await pi.extract('abbrev@2', dir + '/t', lockOpts)
+      t.equal(
+        res.manifest,
+        readFileSync(dir + '/t/package.json', 'utf8'),
+      )
+      t.equal(res.bindingGyp, false)
+    },
+  )
 
   t.test('explicit store root', async t => {
     const { dir, links, client } = await setup(t)
@@ -3425,10 +3431,15 @@ t.test('global store', async t => {
   t.test('store miss, cache miss: disk write registers', async t => {
     const { dir, registered, states, client } = await setup(t)
     const pi = await client({ 'store-linker': 'hardlink' })
-    await pi.extract('abbrev@2', dir + '/t', lockOpts)
+    const res = await pi.extract('abbrev@2', dir + '/t', lockOpts)
     await pi.drain()
     t.equal(nlink(dir + '/t'), 1)
     t.equal(states[0], 'start', 'fetched')
+    t.equal(
+      res.manifest,
+      readFileSync(dir + '/t/package.json', 'utf8'),
+    )
+    t.equal(res.bindingGyp, false)
     // one registration, from the cache write, none from extract()
     t.equal(registered.length, 1)
   })
