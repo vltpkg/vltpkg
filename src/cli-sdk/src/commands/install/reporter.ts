@@ -12,10 +12,8 @@ import {
 import { ViewClass } from '../../view.ts'
 import { asError } from '@vltpkg/types'
 import type { InstallResult } from '../install.ts'
-import {
-  isSelfUpdateArgs,
-  selfUpdateLines,
-} from '../../self-update.ts'
+import { isSelfUpdateArgs } from '../../global-project.ts'
+import { selfUpdateLines } from '../../self-update.ts'
 import { persistedEntries } from '../../persist-spec-config.ts'
 import { keptLine, savedLine } from '../../allow-query.ts'
 import { linkLines } from '../../allow-skills.ts'

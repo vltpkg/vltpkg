@@ -10,8 +10,10 @@ import {
   globalWorkspacePath,
   globalWorkspacesDir,
   isInside,
+  isSelfUpdateArgs,
   samePath,
 } from '../src/global-project.ts'
+import type { LoadedConfig } from '../src/config/index.ts'
 
 t.test('constants', async t => {
   t.strictSame(
@@ -41,6 +43,32 @@ t.test('isInside', async t => {
   t.equal(isInside(d, d), false, 'self')
   t.equal(isInside(d, resolve('/a/bc')), false, 'sibling')
   t.equal(isInside(d, resolve('/a')), false, 'parent')
+})
+
+t.test('isSelfUpdateArgs', async t => {
+  const c = (positionals: string[], command = 'install', g = '/g') =>
+    ({
+      command,
+      globalRoot: g,
+      positionals,
+    }) as unknown as LoadedConfig
+  t.equal(isSelfUpdateArgs(c(['vlt'])), true)
+  t.equal(isSelfUpdateArgs(c(['x', 'vlt@1'])), true)
+  t.equal(isSelfUpdateArgs(c(['vltx'])), false)
+  t.equal(isSelfUpdateArgs(c(['@s/vlt'])), false)
+  for (const tgz of [
+    './vlt-1.3.0.tgz',
+    'file:vlt-1.3.0.tgz',
+    'C:\\x\\vlt-1.3.0.tgz',
+    'https://r.example/vlt/-/vlt-1.3.0.tgz',
+  ]) {
+    t.equal(isSelfUpdateArgs(c([tgz])), true, tgz)
+  }
+  for (const tgz of ['./notvlt-1.0.0.tgz', './vlt-x.tgz']) {
+    t.equal(isSelfUpdateArgs(c([tgz])), false, tgz)
+  }
+  t.equal(isSelfUpdateArgs(c(['vlt'], 'uninstall')), false)
+  t.equal(isSelfUpdateArgs(c(['vlt'], 'install', '')), false)
 })
 
 t.test('names and paths', async t => {

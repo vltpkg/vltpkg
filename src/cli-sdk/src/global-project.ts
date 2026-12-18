@@ -1,6 +1,7 @@
 import { error } from '@vltpkg/error-cause'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
+import type { LoadedConfig } from './config/index.ts'
 
 /** commands that support `--global` */
 export const globalCommands: ReadonlySet<string> = new Set([
@@ -32,6 +33,17 @@ export const isInside = (dir: string, path: string): boolean => {
   const rel = relative(dir, path)
   return !!rel && !isAbsolute(rel) && rel.split(sep)[0] !== '..'
 }
+
+// vlt, vlt@..., a vlt tarball
+const vltArg = /^vlt(@|$)|(^|[/\\:])vlt-\d[^/\\]*\.tgz$/
+
+/** `vlt install -g vlt...`, for the human view */
+export const isSelfUpdateArgs = (
+  conf: Pick<LoadedConfig, 'command' | 'globalRoot' | 'positionals'>,
+): boolean =>
+  conf.command === 'install' &&
+  !!conf.globalRoot &&
+  conf.positionals.some(p => vltArg.test(p))
 
 const validName = /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9~][\w.~-]*$/i
 

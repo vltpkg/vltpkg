@@ -459,17 +459,6 @@ const rewriteReceipt = (
   receipt &&
   writeInstallReceipt(receipt.file, { version: to }).catch(() => {})
 
-// vlt, vlt@..., a vlt tarball
-const vltArg = /^vlt(@|$)|(^|[/\\:])vlt-\d[^/\\]*\.tgz$/
-
-/** `vlt install -g vlt...`, for the human view */
-export const isSelfUpdateArgs = (
-  conf: Pick<LoadedConfig, 'command' | 'globalRoot' | 'positionals'>,
-): boolean =>
-  conf.command === 'install' &&
-  !!conf.globalRoot &&
-  conf.positionals.some(p => vltArg.test(p))
-
 /**
  * `vlt install -g vlt`: update the vlt on the PATH the way it was
  * installed. Undefined when vlt is not a positional.
