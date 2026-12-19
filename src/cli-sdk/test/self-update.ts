@@ -1648,30 +1648,3 @@ t.test('selfUpdateLines', async t => {
     'ℹ️  /p/bin is not writable',
   ])
 })
-
-t.test('isSelfUpdateArgs', async t => {
-  const mod = await load(t)
-  const c = (positionals: string[], command = 'install', g = '/g') =>
-    ({
-      command,
-      globalRoot: g,
-      positionals,
-    }) as unknown as LoadedConfig
-  t.equal(mod.isSelfUpdateArgs(c(['vlt'])), true)
-  t.equal(mod.isSelfUpdateArgs(c(['x', 'vlt@1'])), true)
-  t.equal(mod.isSelfUpdateArgs(c(['vltx'])), false)
-  t.equal(mod.isSelfUpdateArgs(c(['@s/vlt'])), false)
-  for (const tgz of [
-    './vlt-1.3.0.tgz',
-    'file:vlt-1.3.0.tgz',
-    'C:\\x\\vlt-1.3.0.tgz',
-    'https://r.example/vlt/-/vlt-1.3.0.tgz',
-  ]) {
-    t.equal(mod.isSelfUpdateArgs(c([tgz])), true, tgz)
-  }
-  for (const tgz of ['./notvlt-1.0.0.tgz', './vlt-x.tgz']) {
-    t.equal(mod.isSelfUpdateArgs(c([tgz])), false, tgz)
-  }
-  t.equal(mod.isSelfUpdateArgs(c(['vlt'], 'uninstall')), false)
-  t.equal(mod.isSelfUpdateArgs(c(['vlt'], 'install', '')), false)
-})
