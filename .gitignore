@@ -91,3 +91,7 @@ knip.d.ts.map
 **/.opencode/**
 opencode.jsonc
 **/.serena/**
+
+# native placement library build output (@vltpkg/tar)
+/src/tar/native/target/
+/src/tar/native/prebuilds/

@@ -351,5 +351,19 @@ export const bundle = async ({
   }
   /* c8 ignore stop */
 
+  // Copy the native placement libraries that were built, one
+  // directory per platform. `@vltpkg/tar` loads the one for the
+  // platform it runs on, and places in JavaScript without it.
+  /* c8 ignore start - only there after `vlr build:native` */
+  const prebuilds = join(
+    dirname(cliRequire.resolve('@vltpkg/tar/package.json')),
+    'native',
+    'prebuilds',
+  )
+  if (existsSync(prebuilds)) {
+    cpSync(prebuilds, join(outdir, 'native'), { recursive: true })
+  }
+  /* c8 ignore stop */
+
   return { outdir }
 }
