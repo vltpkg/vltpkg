@@ -59,6 +59,11 @@ export type BuildIdealOptions = LoadActualOptions & {
    * with `actual`.
    */
   lockfileGraph?: Graph
+  /**
+   * Start downloading the tarballs of placed registry nodes, for the
+   * reify that follows.
+   */
+  prefetchTarballs?: boolean
 }
 
 /**

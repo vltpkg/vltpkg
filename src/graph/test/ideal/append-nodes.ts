@@ -2808,6 +2808,106 @@ t.test('early extraction during appendNodes', async t => {
       'optional dep should NOT be extracted',
     )
   })
+
+  t.test('prefetch tarballs of placed registry nodes', async t => {
+    const integrity =
+      `sha512-${Buffer.alloc(64).toString('base64')}` as const
+    const tarball = (name: string) =>
+      `https://registry.npmjs.org/${name}/-/${name}-1.0.0.tgz`
+    const manifest = (
+      name: string,
+      extra: Partial<Manifest> = {},
+    ) => ({
+      name,
+      version: '1.0.0',
+      dist: { integrity, tarball: tarball(name) },
+      ...extra,
+    })
+    const manifests: Record<string, Manifest> = {
+      fetched: manifest('fetched'),
+      foreign: manifest('foreign', { os: ['none'] }),
+      nohash: manifest('nohash', { dist: {} }),
+      present: manifest('present'),
+    }
+    const mainManifest = { name: 'my-project', version: '1.0.0' }
+    const actualGraph = new Graph({
+      projectRoot: t.testdirName,
+      ...configData,
+      mainManifest,
+    })
+    actualGraph.placePackage(
+      actualGraph.mainImporter,
+      'prod',
+      Spec.parse('present', '^1.0.0'),
+      asNormalizedManifest(manifest('present')),
+    )
+    const prefetched: string[] = []
+    const packageInfo = {
+      async manifest(spec: Spec) {
+        return manifests[spec.name]
+      },
+      async extract() {
+        return { extracted: true }
+      },
+      prefetchTarball(url: string) {
+        prefetched.push(url)
+      },
+    } as unknown as PackageInfoClient
+    const deps = [
+      ['fetched', 'prod'],
+      ['foreign', 'optional'],
+      ['nohash', 'prod'],
+      ['present', 'prod'],
+    ].map(([name, type]) =>
+      asDependency({
+        spec: Spec.parse(String(name), '^1.0.0'),
+        type: type as 'prod',
+      }),
+    )
+    const run = async (prefetchTarballs?: boolean, early = false) => {
+      prefetched.length = 0
+      const graph = new Graph({
+        projectRoot: t.testdirName,
+        ...configData,
+        mainManifest,
+      })
+      const extractPromises: Promise<ExtractResult>[] = []
+      await appendNodes(
+        packageInfo,
+        graph,
+        graph.mainImporter,
+        deps,
+        new PathScurry(t.testdirName),
+        configData,
+        new Set<DepID>(),
+        undefined,
+        undefined,
+        undefined,
+        early ? extractPromises : undefined,
+        actualGraph,
+        new Set<DepID>(),
+        early ? new RollbackRemove() : undefined,
+        undefined,
+        undefined,
+        undefined,
+        prefetchTarballs,
+      )
+      await Promise.all(extractPromises)
+      return [...prefetched]
+    }
+
+    t.strictSame(
+      await run(true),
+      [tarball('fetched')],
+      'only a supported registry node with a hash, not in actual',
+    )
+    t.strictSame(
+      await run(true, true),
+      [],
+      'not when extracted early',
+    )
+    t.strictSame(await run(), [], 'not without the flag')
+  })
 })
 
 t.test('a dangling optional peer forks the shared copy', async t => {

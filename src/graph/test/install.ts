@@ -175,6 +175,8 @@ t.test('install', async t => {
     },
     async warmTarPool() {},
     async closeTarPool() {},
+    prefetchTarball() {},
+    dropPrefetchedTarballs() {},
   } as unknown as PackageInfoClient
 
   const projectRoot = t.testdir({
@@ -631,8 +633,22 @@ t.test('a failed ci restores node_modules', async t => {
         },
       },
     })
-    await t.rejects(install(s.opts(s.ci)), /idealBuild failed/)
+    let dropped = 0
+    await t.rejects(
+      install(
+        s.opts({
+          ...s.ci,
+          packageInfo: createMockPackageInfo({
+            dropPrefetchedTarballs: () => {
+              dropped++
+            },
+          }),
+        }),
+      ),
+      /idealBuild failed/,
+    )
     restored(t, s)
+    t.equal(dropped, 1, 'early tarball downloads are dropped')
   })
 
   t.test('or deletes it when it cannot be put back', async t => {
@@ -1201,10 +1217,12 @@ t.test('install with lockfileOnly option', async t => {
   let rolledBack = false
   const removedPaths: string[] = []
   let updatePackageJsonOptions: { remove?: unknown } | undefined
+  let prefetchTarballs: unknown
 
   const install = mockInstall(t, {
     '../src/ideal/build.ts': {
       build: async (opts: any) => {
+        prefetchTarballs = opts.prefetchTarballs
         // a failed peer store move is the one thing that can still park
         // a directory on this path
         await opts.remover.rm('parked')
@@ -1279,6 +1297,7 @@ t.test('install with lockfileOnly option', async t => {
     updatePackageJsonOptions?.remove,
     'should pass remove map to updatePackageJson',
   )
+  t.equal(prefetchTarballs, false, 'no tarball is downloaded early')
 })
 
 t.test('lockfileOnly rolls back when the save fails', async t => {
@@ -1752,6 +1771,8 @@ t.test('a dev flag lost to a removed prod edge heals', async t => {
     },
     async warmTarPool() {},
     async closeTarPool() {},
+    prefetchTarball() {},
+    dropPrefetchedTarballs() {},
   } as unknown as PackageInfoClient
   const projectRoot = t.testdir({})
   t.chdir(projectRoot)
@@ -1838,6 +1859,8 @@ t.test('explicit adds carry the saved value everywhere', async t => {
     },
     async warmTarPool() {},
     async closeTarPool() {},
+    prefetchTarball() {},
+    dropPrefetchedTarballs() {},
   } as unknown as PackageInfoClient
 
   const setup = (t: Test, deps?: Record<string, string>) => {
@@ -2188,6 +2211,8 @@ const upToDateSetup = async (t: Test) => {
     },
     async warmTarPool() {},
     async closeTarPool() {},
+    prefetchTarball() {},
+    dropPrefetchedTarballs() {},
     prefetchResolve: () => () => {},
   } as unknown as PackageInfoClient
   const projectRoot = t.testdir({
@@ -2546,6 +2571,8 @@ t.test('an unresolved optional dep is never recorded', async t => {
     },
     async warmTarPool() {},
     async closeTarPool() {},
+    prefetchTarball() {},
+    dropPrefetchedTarballs() {},
     prefetchResolve: () => () => {},
   } as unknown as PackageInfoClient
   const { run, state } = await checkedInstall(
@@ -2622,6 +2649,8 @@ t.test(
       },
       async warmTarPool() {},
       async closeTarPool() {},
+      prefetchTarball() {},
+      dropPrefetchedTarballs() {},
     } as unknown as PackageInfoClient
     const { run, state } = await checkedInstall(
       t,
@@ -3451,6 +3480,8 @@ const stubRegistry = (versions: Record<string, string>) =>
     },
     async warmTarPool() {},
     async closeTarPool() {},
+    prefetchTarball() {},
+    dropPrefetchedTarballs() {},
     prefetchResolve: () => () => {},
   }) as unknown as PackageInfoClient
 

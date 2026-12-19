@@ -381,6 +381,8 @@ export async function install(
   }
 
   let result: InstallResult
+  // the reify extracts what the build places, so start the downloads
+  const prefetchTarballs = !options.lockfileOnly
   try {
     const remove = Object.assign(new Map<DepID, Set<string>>(), {
       modifiedDependencies: false,
@@ -415,6 +417,7 @@ export async function install(
       lockfileData,
       // with no actual graph, the ideal build would load the same one
       lockfileGraph: act ? undefined : frozenGraph,
+      prefetchTarballs,
     })
 
     // If lockfileOnly is enabled, skip reify and only save the lockfile
@@ -480,6 +483,8 @@ export async function install(
     throw err
   } finally {
     offExit?.()
+    // downloads for nodes the reify pruned, or never got to
+    if (prefetchTarballs) options.packageInfo.dropPrefetchedTarballs()
   }
 
   // after the try: a link failure must not roll back the install

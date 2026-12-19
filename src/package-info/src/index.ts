@@ -55,7 +55,8 @@ export type { ResolveRequest } from './resolve-batch.ts'
 import { Monorepo } from '@vltpkg/workspaces'
 import { XDG } from '@vltpkg/xdg'
 import { createHash, randomBytes } from 'node:crypto'
-import { lstatSync, statSync } from 'node:fs'
+import { setMaxListeners } from 'node:events'
+import { existsSync, lstatSync, statSync } from 'node:fs'
 import {
   mkdir,
   readFile,
@@ -263,6 +264,17 @@ export type PackageInfoClientExtractOptions =
 // the maximum duration of a manifest cache file
 const manifestCacheMaxAge = 5 * 60 * 1000
 
+// tarball downloads prefetchTarball() runs at once, so manifest
+// requests keep most of each origin's connections
+const prefetchLanes = 16
+
+const prefetchController = () => {
+  const controller = new AbortController()
+  // undici adds a listener per request in flight
+  setMaxListeners(0, controller.signal)
+  return controller
+}
+
 /**
  * Anything that needs to build a registry URL fails with a `ECONFIG`
  * error when the spec has no registry (e.g. `default-registry-alias`
@@ -372,6 +384,15 @@ export class PackageInfoClient {
   packageJson: PackageJson
   monorepo?: Monorepo
   #trustedIntegrities = new Map<string, Integrity>()
+  // tarball url -> a download started while the graph was built, and
+  // the hash it was asked for. #extract takes it out
+  #prefetches = new Map<
+    string,
+    { integrity: Integrity; response?: Promise<CacheEntry> }
+  >()
+  #prefetchQueue: string[] = []
+  #prefetchRunning = 0
+  #prefetchAbort = prefetchController()
   // `${registry}${name}` of every packument served as a vlt packument type
   #vltPackuments = new Set<string>()
   #manifestCacheMinAge = Date.now() - manifestCacheMaxAge
@@ -592,6 +613,65 @@ export class PackageInfoClient {
   }
 
   /**
+   * Start downloading a registry tarball that a later extract() will
+   * need, while the graph is still being built. extract() then uses this
+   * response instead of making its own request, but only under the same
+   * hash. Does nothing before the registry client exists, without a
+   * sha512 hash, or when the cache already holds the tarball. Failures
+   * are left for extract() to repeat and report.
+   */
+  prefetchTarball(url: string, integrity: Integrity): void {
+    const rc = this.#registryClient
+    if (
+      !rc ||
+      this.#prefetches.has(url) ||
+      !integrityHex(integrity)
+    ) {
+      return
+    }
+    const cached = rc.cache.integrityPath(integrity)
+    if (!cached || existsSync(cached)) return
+    this.#prefetches.set(url, { integrity })
+    this.#prefetchQueue.push(url)
+    this.#pumpPrefetches(rc)
+  }
+
+  #pumpPrefetches(rc: RegistryClient) {
+    while (this.#prefetchRunning < prefetchLanes) {
+      const url = this.#prefetchQueue.shift()
+      if (url === undefined) return
+      const entry = this.#prefetches.get(url)
+      // extract() took it before it started
+      if (!entry) continue
+      this.#prefetchRunning++
+      entry.response = rc.request(url, {
+        integrity: entry.integrity,
+        trustIntegrity:
+          this.#trustedIntegrities.get(url) === entry.integrity,
+        verifyDigest: true,
+        signal: this.#prefetchAbort.signal,
+      })
+      void entry.response
+        .catch(() => {})
+        .finally(() => {
+          this.#prefetchRunning--
+          this.#pumpPrefetches(rc)
+        })
+    }
+  }
+
+  /**
+   * Abort the prefetchTarball() downloads still running and forget the
+   * rest. The install calls this once it is done extracting.
+   */
+  dropPrefetchedTarballs(): void {
+    this.#prefetchAbort.abort()
+    this.#prefetchAbort = prefetchController()
+    this.#prefetches.clear()
+    this.#prefetchQueue.length = 0
+  }
+
+  /**
    * A version's Brotli (`.tar.br`) alternate: its absolute URL, plus its
    * hash if the registry sent one. Returns undefined if the version has no
    * alternate, if it has one this client does not use (see
@@ -745,6 +825,13 @@ export class PackageInfoClient {
       }
 
       case 'registry': {
+        // taken here, so a store or cache hit below drops it too
+        const prefetch = this.#prefetches.get(r.resolved)
+        this.#prefetches.delete(r.resolved)
+        let prefetched =
+          prefetch?.integrity === r.integrity ?
+            prefetch?.response
+          : undefined
         const pool = await this.getTarPool()
         // brotli bytes carry no signature of their own, so every unpack
         // below has to be told; gzip and raw tar are sniffed.
@@ -862,14 +949,23 @@ export class PackageInfoClient {
             this.#trustedIntegrities.get(r.resolved) === r.integrity
 
           const fetched = span('tarball:fetch', { url: r.resolved })
-          const response = await (
-            await this.getRegistryClient()
-          ).request(r.resolved, {
-            integrity: r.integrity,
-            trustIntegrity,
-            verifyDigest: r.digestRequired ? 'required' : true,
-            ...(useCache === false ? { useCache } : {}),
-          })
+          // a failed prefetch counts as never made. the EINTEGRITY
+          // retry always makes its own request
+          const early = await prefetched?.then(
+            res => (res.statusCode === 200 ? res : undefined),
+            () => undefined,
+          )
+          prefetched = undefined
+          const response =
+            early ??
+            (await (
+              await this.getRegistryClient()
+            ).request(r.resolved, {
+              integrity: r.integrity,
+              trustIntegrity,
+              verifyDigest: r.digestRequired ? 'required' : true,
+              ...(useCache === false ? { useCache } : {}),
+            }))
           fetched({
             status: response.statusCode,
             fromCache: response.fromCache,

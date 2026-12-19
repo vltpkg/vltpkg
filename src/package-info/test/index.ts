@@ -3136,6 +3136,168 @@ t.test('falls back when the cache file will not unpack', async t => {
   )
 })
 
+t.test('a prefetched tarball is downloaded once', async t => {
+  const track = drainer(t)
+  const dir = t.testdir({ 'vlt.json': '{}' })
+  t.chdir(dir)
+  unload()
+  const calls: string[] = []
+  const states: string[] = []
+  const { PackageInfoClient } = await t.mockImport<
+    typeof import('../src/index.ts')
+  >('../src/index.ts', {
+    '@vltpkg/tar': {
+      Pool: class TrackedPool extends Pool {
+        async unpack(...args: Parameters<Pool['unpack']>) {
+          calls.push('unpack')
+          return super.unpack(...args)
+        }
+        async unpackCacheEntry(file: string, target: string) {
+          calls.push('cacheEntry')
+          return super.unpackCacheEntry(file, target)
+        }
+      },
+    },
+    ...tarballLog(states),
+  })
+  const integrity: Integrity =
+    pakuAbbrev.versions['2.0.0'].dist.integrity
+  // a prefetch needs the registry client
+  const client = async (cache: string) => {
+    const pi = track(
+      new PackageInfoClient({
+        ...options,
+        cache: `${dir}/c/${cache}`,
+      }),
+    )
+    await pi.getRegistryClient()
+    return pi
+  }
+  const pkg = (d: string) =>
+    JSON.parse(readFileSync(`${dir}/${d}/package.json`, 'utf8'))
+
+  const other = await client('other')
+  other.prefetchTarball(
+    tarballURL,
+    `sha512-${Buffer.alloc(64).toString('base64')}`,
+  )
+  await other.extract('abbrev@2', `${dir}/other`)
+  t.equal(
+    states.filter(s => s === 'start').length,
+    2,
+    'a prefetch under another hash is not used',
+  )
+  t.match(pkg('other'), { name: 'abbrev', version: '2.0.0' })
+
+  const missing = `${defaultRegistry}missing.tgz`
+  const gone = await client('gone')
+  gone.prefetchTarball(missing, integrity)
+  await t.rejects(
+    gone.extract('missing@1.2.3', `${dir}/gone`, {
+      integrity,
+      resolved: missing,
+    }),
+    { cause: { url: missing, response: { statusCode: 404 } } },
+    'a 404 prefetch is asked again and fails as before',
+  )
+
+  corruptedOnceServed = 0
+  const bad = await client('bad')
+  bad.prefetchTarball(
+    `${defaultRegistry}corrupted-once/-/corrupted-once-1.0.0.tgz`,
+    integrity,
+  )
+  await bad.extract('corrupted-once@1.0.0', `${dir}/bad`)
+  t.equal(corruptedOnceServed, 2, 'a failed prefetch is asked again')
+  t.match(pkg('bad'), { name: 'abbrev', version: '2.0.0' })
+
+  calls.length = 0
+  states.length = 0
+  const right = await client('right')
+  right.prefetchTarball(tarballURL, integrity)
+  await right.extract('abbrev@2', `${dir}/right`)
+  await right.drain()
+  t.strictSame(states, ['start', 'complete'], 'downloaded once')
+  t.strictSame(calls, ['unpack'])
+  t.match(pkg('right'), { name: 'abbrev', version: '2.0.0' })
+
+  calls.length = 0
+  states.length = 0
+  const warm = await client('right')
+  warm.prefetchTarball(tarballURL, integrity)
+  await warm.extract('abbrev@2', `${dir}/warm`)
+  t.strictSame(
+    states,
+    ['cache'],
+    'a cached tarball is not prefetched',
+  )
+  t.strictSame(calls, ['cacheEntry'])
+})
+
+t.test(
+  'tarball prefetches run 16 at a time and drop cleanly',
+  async t => {
+    const track = drainer(t)
+    const dir = t.testdir({ 'vlt.json': '{}' })
+    t.chdir(dir)
+    unload()
+    const pi = track(
+      new PackageInfoClient({ ...options, cache: `${dir}/cache` }),
+    )
+    const integrity: Integrity =
+      pakuAbbrev.versions['2.0.0'].dist.integrity
+    const fake = (i: number) =>
+      `${defaultRegistry}fake/-/fake-${i}.tgz`
+    pi.prefetchTarball(fake(0), integrity)
+    const rc = await pi.getRegistryClient()
+    const request = rc.request.bind(rc)
+    // fake url -> the signal its request got, and how to fail it
+    const started = new Map<
+      string,
+      { signal: AbortSignal; fail: () => void }
+    >()
+    let tarballRequests = 0
+    rc.request = async (url, opts) => {
+      const u = String(url)
+      if (u === tarballURL) tarballRequests++
+      if (!u.includes('/fake/')) return request(url, opts)
+      const signal = opts?.signal as AbortSignal
+      return new Promise<CacheEntry>((_, reject) => {
+        const fail = () => reject(new Error('failed'))
+        started.set(u, { signal, fail })
+        signal.addEventListener('abort', fail)
+      })
+    }
+    pi.prefetchTarball(fake(1), 'sha512-nope')
+    t.equal(started.size, 0, 'none without a client or a sha512 hash')
+
+    for (let i = 1; i <= 16; i++)
+      pi.prefetchTarball(fake(i), integrity)
+    pi.prefetchTarball(tarballURL, integrity)
+    pi.prefetchTarball(fake(17), integrity)
+    pi.prefetchTarball(fake(17), integrity)
+    t.equal(started.size, 16, '16 at a time')
+    t.notOk(started.has(fake(17)))
+
+    await pi.extract('abbrev@2', `${dir}/abbrev`)
+    t.equal(tarballRequests, 1, 'extract took the queued one')
+    started.get(fake(1))?.fail()
+    await new Promise(setImmediate)
+    t.ok(started.has(fake(17)), 'a failure frees its lane')
+    t.equal(tarballRequests, 1, 'a taken prefetch never starts')
+
+    pi.prefetchTarball(fake(18), integrity)
+    pi.dropPrefetchedTarballs()
+    await new Promise(setImmediate)
+    t.ok(
+      [...started.values()].every(s => s.signal.aborted),
+      'running ones are aborted',
+    )
+    t.notOk(started.has(fake(18)) || started.has(fake(0)))
+    t.equal(started.size, 17, 'the rest never start')
+  },
+)
+
 t.test('hosted git locked with its git remote', async t => {
   const track = drainer(t)
   const dir = t.testdir({ 'vlt.json': '{}' })

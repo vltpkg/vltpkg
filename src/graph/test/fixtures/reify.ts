@@ -145,6 +145,11 @@ export const mockPackageInfo = {
   // closes them when placement is done
   warmTarPool: async () => {},
   closeTarPool: async () => {},
+
+  // the install starts tarball downloads while it builds, and drops
+  // what is left once it is done
+  prefetchTarball: () => {},
+  dropPrefetchedTarballs: () => {},
 }
 
 const addFixture = async (spec: Spec) => {
