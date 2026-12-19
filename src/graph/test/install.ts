@@ -173,6 +173,7 @@ t.test('install', async t => {
     async extract(spec: Spec) {
       return { resolved: '', spec }
     },
+    async warmLinkPool() {},
     async warmTarPool() {},
     async closeTarPool() {},
   } as unknown as PackageInfoClient
@@ -1750,6 +1751,7 @@ t.test('a dev flag lost to a removed prod edge heals', async t => {
     async extract(spec: Spec) {
       return { resolved: '', spec }
     },
+    async warmLinkPool() {},
     async warmTarPool() {},
     async closeTarPool() {},
   } as unknown as PackageInfoClient
@@ -1836,6 +1838,7 @@ t.test('explicit adds carry the saved value everywhere', async t => {
     async extract(spec: Spec) {
       return { resolved: '', spec }
     },
+    async warmLinkPool() {},
     async warmTarPool() {},
     async closeTarPool() {},
   } as unknown as PackageInfoClient
@@ -2186,6 +2189,7 @@ const upToDateSetup = async (t: Test) => {
       )
       return { resolved: '', spec }
     },
+    async warmLinkPool() {},
     async warmTarPool() {},
     async closeTarPool() {},
     prefetchResolve: () => () => {},
@@ -2544,6 +2548,7 @@ t.test('an unresolved optional dep is never recorded', async t => {
       )
       return { resolved: '', spec }
     },
+    async warmLinkPool() {},
     async warmTarPool() {},
     async closeTarPool() {},
     prefetchResolve: () => () => {},
@@ -2620,6 +2625,7 @@ t.test(
         )
         return { resolved: '', spec }
       },
+      async warmLinkPool() {},
       async warmTarPool() {},
       async closeTarPool() {},
     } as unknown as PackageInfoClient
@@ -3449,6 +3455,7 @@ const stubRegistry = (versions: Record<string, string>) =>
     async extract(spec: Spec) {
       return { resolved: '', spec }
     },
+    async warmLinkPool() {},
     async warmTarPool() {},
     async closeTarPool() {},
     prefetchResolve: () => () => {},

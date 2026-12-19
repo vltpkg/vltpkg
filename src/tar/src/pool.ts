@@ -1,11 +1,10 @@
 import { readFile } from 'node:fs/promises'
+import { LinkPool } from './link-pool.ts'
 import { linkFromStore } from './link-tree.ts'
-import type {
-  LinkFromStoreOptions,
-  StoreLinkResult,
-} from './link-tree.ts'
+import type { LinkFromStoreOptions } from './link-tree.ts'
 import { PlacementPool } from './placement-pool.ts'
-import type { StoreIndex } from './store-index.ts'
+import { storeLinkInfo } from './store-index.ts'
+import type { StoreIndex, StoreLinkInfo } from './store-index.ts'
 import type { TarballFormat } from '@vltpkg/types'
 import {
   cacheEntryBody,
@@ -29,6 +28,8 @@ import {
  *   default, for a host where the threadpool hop costs more than the
  *   overlap saves.
  * - `0`: the fully async writers, off the main thread throughout.
+ *
+ * Either value also keeps store links on the main thread.
  */
 const mode = process.env.VLT_TAR_SYNC
 
@@ -39,14 +40,16 @@ const mode = process.env.VLT_TAR_SYNC
  * {@link PlacementPool} of worker threads once an install is large
  * enough to pay for their boot (see `warm`), so several packages are
  * unpacked at once and the main thread stays free for the network and
- * the graph. Linking a global store entry stays on the main thread; see
- * `placement-worker.ts` for the measurement behind that. Until then, and on a
- * machine with no spare core, it runs as it did before the pool
- * existed: decompression on libuv's threadpool, the files written
- * synchronously on the main thread, which is measurably faster than the
- * async writers (the libuv round trip per file costs more than the IO).
- * `VLT_TAR_SYNC` switches that pairing and disables the pool; see the
- * constant above.
+ * the graph. Until then, and on a machine with no spare core, it runs
+ * as it did before the pool existed: decompression on libuv's
+ * threadpool, the files written synchronously on the main thread,
+ * which is measurably faster than the async writers (the libuv round
+ * trip per file costs more than the IO). `VLT_TAR_SYNC` switches that
+ * pairing and disables the pool; see the constant above.
+ *
+ * Linking global store entries runs on a {@link LinkPool} once reify
+ * warms it for an install that links enough of them (see `warmLinks`),
+ * and on the main thread otherwise.
  *
  * The pool queues placements for its workers and caps the compressed
  * bytes held between download and unpack. The caller still caps how
@@ -55,6 +58,7 @@ const mode = process.env.VLT_TAR_SYNC
  */
 export class Pool {
   #placement?: PlacementPool
+  #links?: LinkPool
 
   get #pool(): PlacementPool {
     this.#placement ??= new PlacementPool()
@@ -130,16 +134,31 @@ export class Pool {
 
   /**
    * Hardlink (or copy) a global store entry into `target`. Resolves
-   * how, with the index, or false on a store miss. See
-   * {@link linkFromStore}.
+   * what reify needs to know about it, or false on a store miss. See
+   * {@link linkFromStore}. On the link workers once `warmLinks` started
+   * them, except a clone, which is one call for the whole package.
    */
   async linkFromStore(
     storeEntry: string,
     target: string,
     opts?: LinkFromStoreOptions,
-  ): Promise<StoreLinkResult> {
-    // links stay on the main thread: see `placement-worker.ts`
-    return linkFromStore(storeEntry, target, opts)
+  ): Promise<StoreLinkInfo | false> {
+    if (this.#links && !opts?.clone) {
+      return this.#links.link(storeEntry, target, opts?.copy)
+    }
+    const r = linkFromStore(storeEntry, target, opts)
+    return r && storeLinkInfo(r.how, r.index)
+  }
+
+  /**
+   * Start the link workers, for an install that links `hits` packages
+   * from the global store, if that pays for their boot. See
+   * {@link LinkPool.warm}.
+   */
+  warmLinks(hits: number): void {
+    if (mode !== undefined) return
+    this.#links ??= new LinkPool()
+    this.#links.warm(hits)
   }
 
   /**
@@ -154,13 +173,16 @@ export class Pool {
   }
 
   /**
-   * Terminate the placement worker threads, if any were started. The
-   * pool works without this -- idle workers do not keep the process
+   * Terminate the unpack and link worker threads, if any were started.
+   * The pool works without this -- idle workers do not keep the process
    * alive -- but reify calls it when an install's placement is done, to
    * free the threads promptly.
    */
   async close(): Promise<void> {
-    await this.#placement?.close()
+    await Promise.all([
+      this.#placement?.close(),
+      this.#links?.close(),
+    ])
   }
 
   /**

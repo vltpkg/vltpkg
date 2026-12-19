@@ -1,11 +1,3 @@
-import { error } from '@vltpkg/error-cause'
-import {
-  expandNormalizedManifestSymbols,
-  isManifest,
-  normalizeBinPaths,
-  normalizeManifest,
-} from '@vltpkg/types'
-import type { Manifest } from '@vltpkg/types'
 import { readFileSync } from 'node:fs'
 import { debuglog } from 'node:util'
 
@@ -46,17 +38,6 @@ export type StoreIndex = {
    */
   normalizedManifest?: string
 }
-
-/** Index fields read from the tarball's own package.json. */
-export type StoreIndexManifest = Pick<
-  StoreIndex,
-  | 'scripts'
-  | 'bins'
-  | 'name'
-  | 'version'
-  | 'manifest'
-  | 'normalizedManifest'
->
 
 /** The sidecar is a sibling, so it is never linked with the tree. */
 export const storeIndexPath = (storeEntry: string) =>
@@ -121,47 +102,28 @@ export const readStoreIndex = (
 }
 
 /**
- * Index fields from a tarball's package.json. `scripts` uses the same
- * predicate as reify's build check: an install lifecycle script, or a
- * root binding.gyp (implicit `node-gyp rebuild`). Throws on anything
- * but a JSON object, so such tarballs never become store entries.
+ * What reify needs from a store entry once it is placed: how, its
+ * package.json text (`normalized` if as reify would normalize it), and
+ * whether it has install scripts or a root binding.gyp. A link worker
+ * replies with this rather than the whole index.
  */
-export const storeIndexManifest = (
-  packageJson: Buffer,
-  bindingGyp: boolean,
-): StoreIndexManifest => {
-  let pkg: unknown
-  try {
-    pkg = JSON.parse(
-      packageJson.toString('utf8').replace(/^\uFEFF/, ''),
-    )
-  } catch (cause) {
-    throw error('invalid package.json in tarball', { cause })
-  }
-  if (!isRecord(pkg)) {
-    throw error('invalid package.json in tarball', { found: pkg })
-  }
-  const { name, version, scripts, bin } = pkg
-  const s = isRecord(scripts) ? scripts : {}
-  const result: StoreIndexManifest = {
-    scripts:
-      !!(s.install || s.preinstall || s.postinstall) || bindingGyp,
-  }
-  const bins = normalizeBinPaths({
-    name: typeof name === 'string' ? name : undefined,
-    bin: bin as Manifest['bin'],
-  })
-  if (bins && Object.keys(bins).length) result.bins = bins
-  if (typeof name === 'string') result.name = name
-  if (typeof version === 'string') result.version = version
-  if (isManifest(pkg)) {
-    result.manifest = JSON.stringify(pkg)
-    // mutates pkg; on a throw reify reads package.json instead
-    try {
-      result.normalizedManifest = JSON.stringify(
-        expandNormalizedManifestSymbols(normalizeManifest(pkg)),
-      )
-    } catch {}
-  }
-  return result
+export type StoreLinkInfo = {
+  how: 'link' | 'clone' | 'copy'
+  manifest?: string
+  normalized: boolean
+  bindingGyp: boolean
+  scripts: boolean
 }
+
+export const storeLinkInfo = (
+  how: StoreLinkInfo['how'],
+  index: StoreIndex,
+): StoreLinkInfo => ({
+  how,
+  manifest: index.normalizedManifest ?? index.manifest,
+  normalized: index.normalizedManifest !== undefined,
+  // implies scripts, so most packages skip the scan
+  bindingGyp:
+    index.scripts && index.files.some(f => f[0] === 'binding.gyp'),
+  scripts: index.scripts,
+})

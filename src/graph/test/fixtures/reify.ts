@@ -141,8 +141,9 @@ export const mockPackageInfo = {
   // the fixtures answer every manifest() directly, nothing to prefetch
   prefetchResolve: () => () => {},
 
-  // reify warms the tar pool's placement workers as it starts, and
-  // closes them when placement is done
+  // reify warms the tar pool's link and placement workers as it
+  // starts, and closes them when placement is done
+  warmLinkPool: async () => {},
   warmTarPool: async () => {},
   closeTarPool: async () => {},
 }

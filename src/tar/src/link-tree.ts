@@ -68,6 +68,9 @@ const downgrade = (code: string) => {
   debug('global store: linking failed, copying from now on', code)
 }
 
+/** True once links were given up for copies, for this process. */
+export const linksDowngraded = () => copyAll
+
 // Same for clones: no clonefile, no clones on this filesystem, another
 // volume, or permissions.
 let cloneNone = false

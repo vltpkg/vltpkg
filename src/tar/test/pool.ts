@@ -11,7 +11,7 @@ import {
 } from 'node:fs'
 import { resolve } from 'node:path'
 import { brotliCompressSync } from 'node:zlib'
-import { storeIndexPath } from '../src/store-index.ts'
+import { storeIndexPath, storeLinkInfo } from '../src/store-index.ts'
 import { makeTar } from './fixtures/make-tar.ts'
 
 const p = new Pool()
@@ -268,6 +268,68 @@ t.test(
   },
 )
 
+t.test('warmLinks is a no-op under VLT_TAR_SYNC', async t => {
+  const prev = process.env.VLT_TAR_SYNC
+  process.env.VLT_TAR_SYNC = '1'
+  t.teardown(() => {
+    if (prev === undefined) delete process.env.VLT_TAR_SYNC
+    else process.env.VLT_TAR_SYNC = prev
+  })
+  const { Pool } = await t.mockImport<
+    typeof import('../src/pool.ts')
+  >('../src/pool.ts', {
+    '../src/link-pool.ts': {
+      LinkPool: class {
+        warm() {
+          throw new Error('should not be reached')
+        }
+      },
+    },
+  })
+  t.doesNotThrow(() => new Pool().warmLinks(450))
+})
+
+t.test('linkFromStore uses the link workers once warmed', async t => {
+  const calls: unknown[][] = []
+  const { Pool } = await t.mockImport<
+    typeof import('../src/pool.ts')
+  >('../src/pool.ts', {
+    '../src/link-pool.ts': {
+      LinkPool: class {
+        warm(hits: number) {
+          calls.push(['warm', hits])
+        }
+        async link(...args: unknown[]) {
+          calls.push(['link', ...args])
+          return false
+        }
+        async close() {
+          calls.push(['close'])
+        }
+      },
+    },
+  })
+  const p = new Pool()
+  const d = t.testdir()
+  // not warmed: inline, a miss
+  t.equal(await p.linkFromStore(d + '/a', d + '/nm/a'), false)
+  p.warmLinks(150)
+  p.warmLinks(450)
+  t.equal(
+    await p.linkFromStore(d + '/b', d + '/nm/b', { copy: true }),
+    false,
+  )
+  // a clone is one call for the whole package: inline
+  await p.linkFromStore(d + '/c', d + '/nm/c', { clone: true })
+  await p.close()
+  t.strictSame(calls, [
+    ['warm', 150],
+    ['warm', 450],
+    ['link', d + '/b', d + '/nm/b', true],
+    ['close'],
+  ])
+})
+
 t.test('global store', async t => {
   const d = t.testdir()
   const { index } = await p.unpackToStore(
@@ -278,10 +340,10 @@ t.test('global store', async t => {
   const entry = resolve(d, 'entry')
   writeFileSync(storeIndexPath(entry), JSON.stringify(index))
   renameSync(resolve(d, 'tmp'), entry)
-  t.strictSame(await p.linkFromStore(entry, resolve(d, 'nm/a')), {
-    how: 'link',
-    index,
-  })
+  t.strictSame(
+    await p.linkFromStore(entry, resolve(d, 'nm/a')),
+    storeLinkInfo('link', index),
+  )
   t.equal(statSync(resolve(d, 'nm/a/package.json')).nlink, 2)
   t.match(
     await p.linkFromStore(entry, resolve(d, 'nm/b'), { copy: true }),
@@ -297,7 +359,7 @@ t.test('global store', async t => {
     clone: true,
   })
   if (cloneAvailable()) {
-    t.strictSame(cloned, { how: 'clone', index })
+    t.strictSame(cloned, storeLinkInfo('clone', index))
     t.equal(statSync(resolve(d, 'nm/d/package.json')).nlink, 1)
   } else {
     t.equal(cloned, false)
