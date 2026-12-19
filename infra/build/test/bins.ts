@@ -67,6 +67,34 @@ t.test('changes argv', async t => {
   t.strictSame(cliSdk.args(), [[]])
 })
 
+t.test('an up-to-date install never loads the CLI', async t => {
+  for (const upToDate of [true, false]) {
+    for (const command of [undefined, 'exec'] as const) {
+      for (const cmd of ['install', 'i', 'diff']) {
+        const name = `${command ?? 'vlt'} ${cmd} up to date: ${upToDate}`
+        t.intercept(process, 'argv', {
+          value: ['node', 'vlt', cmd, '--view=silent'],
+        })
+        const cliSdk = t.captureFn(() => {})
+        const installUpToDate = t.captureFn(() => upToDate)
+        const { run } = await mockBins(t, {
+          '@vltpkg/cli-sdk': cliSdk,
+          '@vltpkg/cli-sdk/up-to-date': { installUpToDate },
+        })
+        await run(command)
+        // other commands never load the check
+        const checked = !command && cmd !== 'diff'
+        t.equal(installUpToDate.calls.length, checked ? 1 : 0, name)
+        t.equal(
+          cliSdk.calls.length,
+          upToDate && checked ? 0 : 1,
+          `${name}: otherwise the CLI runs`,
+        )
+      }
+    }
+  }
+})
+
 t.test('prints a bare --version without loading the CLI', async t => {
   for (const [argv, printed] of [
     [['--version'], true],
@@ -84,6 +112,9 @@ t.test('prints a bare --version without loading the CLI', async t => {
       const { run } = await mockBins(t, {
         '@vltpkg/cli-sdk': cliSdk,
         '@vltpkg/cli-sdk/version': { version: '1.2.3' },
+        '@vltpkg/cli-sdk/up-to-date': {
+          installUpToDate: () => false,
+        },
       })
       await run(command)
       t.strictSame(logs(), printed ? [['1.2.3']] : [], name)
