@@ -3,8 +3,9 @@ import type { RollbackRemove } from '@vltpkg/rollback-remove'
 import { symlinkSync } from 'node:fs'
 import type { symlink } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
-import type { PathScurry } from 'path-scurry'
+import type { PathBase, PathScurry } from 'path-scurry'
 import type { Edge } from '../edge.ts'
+import type { Node } from '../node.ts'
 import { symlinkSyncMkdirp } from './symlink-sync.ts'
 
 const clobberSymlink = async (
@@ -50,6 +51,37 @@ const clobberSymlink = async (
 }
 
 /**
+ * `relative(dirname(nm + sep + name), toLoc)` built as a string, for a link
+ * from the root's or a store package's node_modules to a store package.
+ * Only on a case-sensitive scurry, like Node#storePath: both paths are then
+ * normalized and ids are single path segments, so these are the bytes
+ * path.relative would return. Anything else returns undefined.
+ */
+const storeTarget = (
+  from: Node,
+  to: Node,
+  name: string,
+  nm: string,
+  toLoc: string,
+  cwd: PathBase,
+): string | undefined => {
+  if (cwd.nocase) return
+  const { sep } = cwd
+  const tail =
+    to.id + sep + 'node_modules' + sep + to.name.replace('/', sep)
+  if (!toLoc.endsWith(sep + tail)) return
+  const dir = toLoc.slice(0, -tail.length)
+  const up = name.includes('/') ? '..' + sep : ''
+  if (dir === nm + sep + '.vlt' + sep) return up + '.vlt' + sep + tail
+  if (
+    from.id !== to.id &&
+    nm === dir + from.id + sep + 'node_modules'
+  ) {
+    return '..' + sep + '..' + sep + up + tail
+  }
+}
+
+/**
  * reify an edge into a node_modules folder, with bins linked
  * this does NOT chmod the bins to 0o777, because they might not exist
  * until scripts are run, in the case of non-store deps like workspaces
@@ -66,10 +98,16 @@ export const addEdge = async (
   const binRoot = nm + sep + '.bin'
   const path = nm + sep + edge.spec.name.replace('/', sep)
   const promises: Promise<unknown>[] = []
-  const target = relative(
-    dirname(path),
-    edge.to.resolvedLocation(scurry),
-  )
+  const toLoc = edge.to.resolvedLocation(scurry)
+  const target =
+    storeTarget(
+      edge.from,
+      edge.to,
+      edge.spec.name,
+      nm,
+      toLoc,
+      scurry.cwd,
+    ) ?? relative(dirname(path), toLoc)
 
   // can only parallelize this on posix, because the win32 shims
   // need to know that they will exist before being created.

@@ -3,7 +3,7 @@ import type { RollbackRemove } from '@vltpkg/rollback-remove'
 import { Spec } from '@vltpkg/spec'
 import { readlinkSync, statSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { PathScurry } from 'path-scurry'
 import t from 'tap'
 import { Edge } from '../../src/edge.ts'
@@ -135,6 +135,64 @@ t.test('reify an edge', async t => {
   await addEdge(rootEdge, scurry, mockRemover, barNode.bins)
   statSync(projectRoot + '/node_modules/bar')
   statSync(projectRoot + '/node_modules/.bin/bar')
+})
+
+t.test('store link targets match path.relative', async t => {
+  const fooId = joinDepIDTuple(['registry', '', 'foo@1.2.3'])
+  const barId = joinDepIDTuple(['registry', '', 'bar@1.2.3'])
+  const bazId = joinDepIDTuple(['registry', '', '@s/baz@1.0.0'])
+  const projectRoot = t.testdir({
+    node_modules: {
+      '.vlt': {
+        [fooId]: { node_modules: { foo: {} } },
+        [barId]: { node_modules: { bar: {} } },
+        [bazId]: { node_modules: { '@s': { baz: {} } } },
+      },
+    },
+    packages: { w: {} },
+  })
+  const opts = { projectRoot, graph: {} as GraphLike }
+  const fooNode = new Node(opts, fooId, fooManifest)
+  const barNode = new Node(opts, barId, barManifest)
+  const bazNode = new Node(opts, bazId, {
+    name: '@s/baz',
+    version: '1.0.0',
+  })
+  const rootNode = new Node(opts, joinDepIDTuple(['file', '.']), {})
+  rootNode.location = '.'
+  const wsNode = new Node(
+    opts,
+    joinDepIDTuple(['workspace', 'packages/w']),
+    {},
+  )
+  wsNode.location = './packages/w'
+  const cases: [Node, string, Node][] = [
+    ...[fooNode, rootNode, wsNode].flatMap(
+      (from): [Node, string, Node][] => [
+        [from, 'bar@', barNode],
+        [from, '@s/baz@', bazNode],
+        [from, 'al@npm:@s/baz@', bazNode],
+        [from, '@a/al@npm:bar@', barNode],
+      ],
+    ),
+    [fooNode, 'self@npm:foo@', fooNode],
+    [fooNode, 'w@', wsNode],
+  ]
+
+  t.intercept(process, 'platform', { value: 'darwin' })
+  for (const nocase of [false, true]) {
+    const scurry = new PathScurry(projectRoot, { nocase })
+    for (const [from, spec, to] of cases) {
+      const edge = new Edge('prod', Spec.parse(spec), from, to)
+      await addEdge(edge, scurry, mockRemover)
+      const link = resolve(from.nodeModules(scurry), edge.spec.name)
+      t.equal(
+        readlinkSync(link),
+        relative(dirname(link), to.resolvedLocation(scurry)),
+        `nocase=${nocase} ${from.id} ${spec}`,
+      )
+    }
+  }
 })
 
 t.test('reify a scoped edge', async t => {
