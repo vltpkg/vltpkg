@@ -1,10 +1,7 @@
 import { error } from '@vltpkg/error-cause'
 import { Query } from '@vltpkg/query'
 import type { QueryOptions, QueryResponse } from '@vltpkg/query'
-import {
-  SecurityArchive,
-  usesNpmRegistry,
-} from '@vltpkg/security-archive'
+import { usesNpmRegistry } from '@vltpkg/security-archive/browser'
 import type { DepID } from '@vltpkg/dep-id'
 import { asError } from '@vltpkg/types'
 import type { NodeLike } from '@vltpkg/types'
@@ -37,7 +34,9 @@ const search = async (
   /* c8 ignore start */
   const securityArchive =
     Query.hasSecuritySelectors(selector) ?
-      await SecurityArchive.start({
+      await (
+        await import('@vltpkg/security-archive')
+      ).SecurityArchive.start({
         nodes: [...graph.nodes.values()],
       })
     : undefined

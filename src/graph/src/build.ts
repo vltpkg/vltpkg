@@ -5,10 +5,7 @@ import type { BuildResult } from './reify/build.ts'
 import { Diff } from './diff.ts'
 import { Graph } from './graph.ts'
 import { Query } from '@vltpkg/query'
-import {
-  SecurityArchive,
-  usesNpmRegistry,
-} from '@vltpkg/security-archive'
+import { usesNpmRegistry } from '@vltpkg/security-archive/browser'
 import type { LoadOptions } from './actual/load.ts'
 import type { DepID } from '@vltpkg/dep-id'
 import type { NodeLike } from '@vltpkg/types'
@@ -44,7 +41,9 @@ const filterNodesByQuery = async (
   /* c8 ignore start */
   const securityArchive =
     Query.hasSecuritySelectors(targetQuery) ?
-      await SecurityArchive.start({
+      await (
+        await import('@vltpkg/security-archive')
+      ).SecurityArchive.start({
         nodes: [...graph.nodes.values()],
       })
     : undefined
