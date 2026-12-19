@@ -31,12 +31,13 @@ if (response.isGzip) {
 }
 ```
 
-On process exit, these registered keys will be passed as arguments to
-a detached deref'ed `vlt-cache-unzip` process. So, the main program
-exits normally, but the child process ignores the `SIGHUP` and keeps
-going until it's done. The next time that cache entry is read, it
-won't have to be unzipped. It exits 1 only on no path, a corrupt gzip
-body or a failed explode.
+On process exit, these registered keys are written to a file in the
+cache folder, and its path is passed to a detached deref'ed
+`vlt-cache-unzip` process, which reads and then removes it. So, the
+main program exits normally, but the child process ignores the
+`SIGHUP` and keeps going until it's done. The next time that cache
+entry is read, it won't have to be unzipped. It exits 1 only on no
+path or key file, a corrupt gzip body or a failed explode.
 
 ## Global Store
 

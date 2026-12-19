@@ -1,5 +1,6 @@
 import { Cache } from '@vltpkg/cache'
 import { error } from '@vltpkg/error-cause'
+import { createReadStream, rmSync } from 'node:fs'
 import { setPriority } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { debuglog } from 'node:util'
@@ -55,14 +56,14 @@ const isMain = (path?: string) =>
  * `VLT_CACHE_UNZIP=0` never un-gzips, `=1` un-gzips every entry,
  * before exploding. Keys are `\0`-separated, each optionally followed
  * by `\t` and the integrity it is cached under. False on no `path` or
- * a failed explode; throws on a corrupt gzip.
+ * `input`, or a failed explode; throws on a corrupt gzip.
  */
 const main = async (
   path: undefined | string,
-  input: EventEmitter = process.stdin,
+  input?: EventEmitter,
   store?: string,
 ) => {
-  if (!path) {
+  if (!path || !input) {
     return false
   }
 
@@ -293,12 +294,20 @@ const unzipEntry = async (
 
 if (isMain(process.argv[1])) {
   process.title = 'vlt-cache-unzip'
-  const [, , path, store] = process.argv
+  const [, , path, keys, store] = process.argv
   try {
     setPriority(19)
     /* c8 ignore next */
   } catch {}
-  const res = await main(path, process.stdin, store)
+  const res = await main(
+    path,
+    keys ?
+      createReadStream(keys).once('end', () =>
+        rmSync(keys, { force: true }),
+      )
+    : undefined,
+    store,
+  )
   if (!res) {
     process.exit(1)
   }
