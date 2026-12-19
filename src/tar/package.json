@@ -66,9 +66,19 @@
         "default": "./src/git-archive-commit.ts"
       }
     },
+    "./link-pool": {
+      "import": {
+        "default": "./src/link-pool.ts"
+      }
+    },
     "./link-tree": {
       "import": {
         "default": "./src/link-tree.ts"
+      }
+    },
+    "./link-worker": {
+      "import": {
+        "default": "./src/link-worker.ts"
       }
     },
     "./placement-pool": {

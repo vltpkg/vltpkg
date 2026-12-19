@@ -25,6 +25,7 @@ import {
   unpackFileSync,
   unpackParallel,
   unpackSync,
+  storeIndexManifest,
   storeLayout,
   unpackToStoreSync,
 } from '../src/unpack.ts'
@@ -1146,6 +1147,128 @@ t.test('storeLayout at a file system root', t => {
   // the raw text, which the index does not hold
   t.equal(manifest, pj)
   t.end()
+})
+
+t.test('storeIndexManifest', async t => {
+  const pj = (o: unknown) => Buffer.from(JSON.stringify(o))
+
+  t.strictSame(storeIndexManifest(pj({}), false), {
+    scripts: false,
+    manifest: '{}',
+    normalizedManifest: '{}',
+  })
+  const full = {
+    name: 'a',
+    version: '1.2.3',
+    scripts: { test: 'x' },
+    author: 'someone',
+  }
+  t.strictSame(storeIndexManifest(pj(full), false), {
+    scripts: false,
+    name: 'a',
+    version: '1.2.3',
+    manifest: JSON.stringify(full),
+    normalizedManifest:
+      '{"name":"a","version":"1.2.3","scripts":{"test":"x"},' +
+      '"author":{"name":"someone","writeAccess":false,"isPublisher":false}}',
+  })
+  for (const bad of [{ version: '' }, { name: 'node_modules' }]) {
+    t.strictSame(
+      storeIndexManifest(pj(bad), false),
+      { scripts: false, ...bad, manifest: JSON.stringify(bad) },
+      'no normalizedManifest if normalizing throws',
+    )
+  }
+  t.strictSame(
+    storeIndexManifest(
+      pj({ name: 'a', dependencies: { b: 1 } }),
+      false,
+    ),
+    { scripts: false, name: 'a' },
+    'no manifest if not a valid one',
+  )
+  for (const s of ['install', 'preinstall', 'postinstall']) {
+    t.equal(
+      storeIndexManifest(pj({ scripts: { [s]: 'x' } }), false)
+        .scripts,
+      true,
+      s,
+    )
+  }
+  t.equal(
+    storeIndexManifest(
+      pj({ scripts: { prepare: 'x', test: 'y' } }),
+      false,
+    ).scripts,
+    false,
+    'other scripts do not count',
+  )
+  t.equal(
+    storeIndexManifest(pj({ scripts: 'install' }), false).scripts,
+    false,
+    'non-object scripts',
+  )
+  t.equal(
+    storeIndexManifest(pj({}), true).scripts,
+    true,
+    'binding.gyp',
+  )
+
+  t.strictSame(
+    storeIndexManifest(pj({ name: '@s/p', bin: './cli.js' }), false)
+      .bins,
+    { p: 'cli.js' },
+    'string bin, scoped name',
+  )
+  t.strictSame(
+    storeIndexManifest(
+      pj({
+        name: 'p',
+        bin: { a: 'bin/a.js', b: '../../b.js', c: 1 },
+      }),
+      false,
+    ).bins,
+    { a: 'bin/a.js', b: 'b.js' },
+    'bins normalized like reify does',
+  )
+  t.equal(
+    storeIndexManifest(pj({ bin: 'cli.js' }), false).bins,
+    undefined,
+    'string bin needs a name',
+  )
+  t.equal(
+    storeIndexManifest(pj({ name: 1, version: 2, bin: 'x' }), false)
+      .bins,
+    undefined,
+    'non-string name',
+  )
+  t.equal(
+    storeIndexManifest(pj({ name: 'p', bin: {} }), false).bins,
+    undefined,
+    'empty bin',
+  )
+
+  t.strictSame(
+    storeIndexManifest(
+      Buffer.from('\uFEFF' + JSON.stringify({ name: 'bom' })),
+      false,
+    ),
+    {
+      scripts: false,
+      name: 'bom',
+      manifest: '{"name":"bom"}',
+      normalizedManifest: '{"name":"bom"}',
+    },
+    'leading BOM',
+  )
+  t.throws(() => storeIndexManifest(Buffer.from('{nope'), false), {
+    message: 'invalid package.json in tarball',
+    cause: { cause: { name: 'SyntaxError' } },
+  })
+  t.throws(() => storeIndexManifest(pj([]), false), {
+    message: 'invalid package.json in tarball',
+    cause: { found: [] },
+  })
 })
 
 t.test('unpackToStoreSync', async t => {

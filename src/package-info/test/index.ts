@@ -968,6 +968,65 @@ t.test(
   },
 )
 
+t.test(
+  'warmLinkPool warms at 150 store hits, only for links and copies',
+  async t => {
+    const track = drainer(t)
+    const dir = t.testdir()
+    const hit: Integrity = `sha512-${Buffer.alloc(64, 1).toString('base64')}`
+    const miss: Integrity = `sha512-${Buffer.alloc(64, 2).toString('base64')}`
+    const entry = pathResolve(storeRoot(dir), integrityHex(hit) ?? '')
+    mkdirSync(entry, { recursive: true })
+    writeFileSync(storeIndexPath(entry), '{}')
+    let loaded = 0
+    const warmed: number[] = []
+    const probe = async (
+      linker: StoreLinker,
+      hits: number,
+      getTarPool = async () => {
+        loaded++
+        return {
+          warmLinks: (n: number) => {
+            warmed.push(n)
+          },
+        } as unknown as Pool
+      },
+    ) => {
+      const pi = track(
+        new PackageInfoClient({ cache: dir, 'store-linker': linker }),
+      )
+      pi.getTarPool = getTarPool
+      await pi.warmLinkPool([
+        {},
+        { integrity: miss },
+        ...Array.from({ length: hits }, () => ({ integrity: hit })),
+      ])
+    }
+    await probe('hardlink', 149)
+    t.equal(
+      loaded,
+      0,
+      'below the minimum: the tar pool is not loaded',
+    )
+    await probe('hardlink', 150)
+    await probe('copy', 1000)
+    t.strictSame(
+      warmed,
+      [150, 450],
+      'counted up to 450, the most needed',
+    )
+    await probe('clone', 1000)
+    await probe('unpack', 1000)
+    t.equal(loaded, 2, 'clones and unpacks stay inline')
+    await t.resolves(
+      probe('auto', 150, async () => {
+        throw new Error('no tar pool today')
+      }),
+      'best effort, never rejects',
+    )
+  },
+)
+
 t.test('packument', async t => {
   t.strictSame(await packument('abbrev', options), pakuAbbrev)
 

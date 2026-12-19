@@ -3,8 +3,8 @@ import { resolve } from 'node:path'
 import t from 'tap'
 import {
   readStoreIndex,
-  storeIndexManifest,
   storeIndexPath,
+  storeLinkInfo,
 } from '../src/store-index.ts'
 import type { StoreIndex } from '../src/store-index.ts'
 
@@ -107,124 +107,27 @@ t.test('malformed index is a miss', async t => {
   t.ok(readStoreIndex(resolve(d, 'x')))
 })
 
-t.test('storeIndexManifest', async t => {
-  const pj = (o: unknown) => Buffer.from(JSON.stringify(o))
-
-  t.strictSame(storeIndexManifest(pj({}), false), {
+t.test('storeLinkInfo', async t => {
+  t.strictSame(storeLinkInfo('link', valid), {
+    how: 'link',
+    manifest: valid.manifest,
+    normalized: false,
+    bindingGyp: false,
     scripts: false,
-    manifest: '{}',
-    normalizedManifest: '{}',
   })
-  const full = {
-    name: 'a',
-    version: '1.2.3',
-    scripts: { test: 'x' },
-    author: 'someone',
-  }
-  t.strictSame(storeIndexManifest(pj(full), false), {
-    scripts: false,
-    name: 'a',
-    version: '1.2.3',
-    manifest: JSON.stringify(full),
-    normalizedManifest:
-      '{"name":"a","version":"1.2.3","scripts":{"test":"x"},' +
-      '"author":{"name":"someone","writeAccess":false,"isPublisher":false}}',
+  const normalizedManifest = '{"name":"x"}'
+  t.match(storeLinkInfo('copy', { ...valid, normalizedManifest }), {
+    how: 'copy',
+    manifest: normalizedManifest,
+    normalized: true,
   })
-  for (const bad of [{ version: '' }, { name: 'node_modules' }]) {
-    t.strictSame(
-      storeIndexManifest(pj(bad), false),
-      { scripts: false, ...bad, manifest: JSON.stringify(bad) },
-      'no normalizedManifest if normalizing throws',
-    )
+  const gyp: StoreIndex = {
+    ...valid,
+    files: [...valid.files, ['binding.gyp', 2, 0]],
   }
-  t.strictSame(
-    storeIndexManifest(
-      pj({ name: 'a', dependencies: { b: 1 } }),
-      false,
-    ),
-    { scripts: false, name: 'a' },
-    'no manifest if not a valid one',
-  )
-  for (const s of ['install', 'preinstall', 'postinstall']) {
-    t.equal(
-      storeIndexManifest(pj({ scripts: { [s]: 'x' } }), false)
-        .scripts,
-      true,
-      s,
-    )
-  }
-  t.equal(
-    storeIndexManifest(
-      pj({ scripts: { prepare: 'x', test: 'y' } }),
-      false,
-    ).scripts,
-    false,
-    'other scripts do not count',
-  )
-  t.equal(
-    storeIndexManifest(pj({ scripts: 'install' }), false).scripts,
-    false,
-    'non-object scripts',
-  )
-  t.equal(
-    storeIndexManifest(pj({}), true).scripts,
-    true,
-    'binding.gyp',
-  )
-
-  t.strictSame(
-    storeIndexManifest(pj({ name: '@s/p', bin: './cli.js' }), false)
-      .bins,
-    { p: 'cli.js' },
-    'string bin, scoped name',
-  )
-  t.strictSame(
-    storeIndexManifest(
-      pj({
-        name: 'p',
-        bin: { a: 'bin/a.js', b: '../../b.js', c: 1 },
-      }),
-      false,
-    ).bins,
-    { a: 'bin/a.js', b: 'b.js' },
-    'bins normalized like reify does',
-  )
-  t.equal(
-    storeIndexManifest(pj({ bin: 'cli.js' }), false).bins,
-    undefined,
-    'string bin needs a name',
-  )
-  t.equal(
-    storeIndexManifest(pj({ name: 1, version: 2, bin: 'x' }), false)
-      .bins,
-    undefined,
-    'non-string name',
-  )
-  t.equal(
-    storeIndexManifest(pj({ name: 'p', bin: {} }), false).bins,
-    undefined,
-    'empty bin',
-  )
-
-  t.strictSame(
-    storeIndexManifest(
-      Buffer.from('\uFEFF' + JSON.stringify({ name: 'bom' })),
-      false,
-    ),
-    {
-      scripts: false,
-      name: 'bom',
-      manifest: '{"name":"bom"}',
-      normalizedManifest: '{"name":"bom"}',
-    },
-    'leading BOM',
-  )
-  t.throws(() => storeIndexManifest(Buffer.from('{nope'), false), {
-    message: 'invalid package.json in tarball',
-    cause: { cause: { name: 'SyntaxError' } },
-  })
-  t.throws(() => storeIndexManifest(pj([]), false), {
-    message: 'invalid package.json in tarball',
-    cause: { found: [] },
+  t.equal(storeLinkInfo('link', gyp).bindingGyp, false, 'no scripts')
+  t.match(storeLinkInfo('link', { ...gyp, scripts: true }), {
+    bindingGyp: true,
+    scripts: true,
   })
 })

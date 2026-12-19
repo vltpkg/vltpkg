@@ -321,6 +321,11 @@ const isStableSelector = (f: Spec) => {
   return !range.isAny && !range.raw.includes('-')
 }
 
+// store links that start the link workers: 150 with three of them, up
+// to 450 with one (see @vltpkg/tar's LinkPool.warm)
+const LINK_MIN_HITS = 150
+const LINK_MAX_HITS = 450
+
 // anything else, eg an unvalidated env value, means `unpack`
 const storeLinkers = new Set<string>([
   'auto',
@@ -567,8 +572,8 @@ export class PackageInfoClient {
    * Start the tar pool's unpack workers for an install about to place
    * `nodes`, so they boot while the first packages are fetched instead
    * of on the critical path of the first unpack. Only the nodes the
-   * global store does not already hold count: a store hit is linked on
-   * the main thread, so a warm install of all hits starts no worker.
+   * global store does not already hold count: a store hit is linked,
+   * not unpacked, so a warm install of all hits starts no worker.
    * Best effort and never rejects: if the pool cannot start, unpacking
    * just runs inline, and a real failure resurfaces at the first
    * extract.
@@ -597,6 +602,44 @@ export class PackageInfoClient {
       await (await this.getTarPool()).warm(jobs)
     } catch {
       // unpacking falls back to inline
+    }
+  }
+
+  /**
+   * Start the tar pool's link workers for an install that links enough
+   * of `nodes` from the global store, so they boot during the lockfile
+   * work. Clones stay inline, being one call per package. Below 150
+   * links, linking stays on the main thread and the tar pool is not
+   * even loaded. Best effort and never rejects.
+   */
+  async warmLinkPool(
+    nodes: Iterable<{ integrity?: Integrity }>,
+  ): Promise<void> {
+    if (
+      this.#storeLinker === 'unpack' ||
+      this.#storeLinker === 'clone'
+    )
+      return
+    try {
+      let hits = 0
+      for (const { integrity } of nodes) {
+        const hex = integrityHex(integrity)
+        if (
+          hex &&
+          lstatSync(
+            storeIndexPath(pathResolve(this.#storeRoot, hex)),
+            { throwIfNoEntry: false },
+          ) &&
+          ++hits >= LINK_MAX_HITS
+        ) {
+          break
+        }
+      }
+      if (hits >= LINK_MIN_HITS) {
+        ;(await this.getTarPool()).warmLinks(hits)
+      }
+    } catch {
+      // linking stays inline
     }
   }
 
@@ -792,7 +835,7 @@ export class PackageInfoClient {
             { copy, clone },
           )
           if (linked) {
-            const { how, index } = linked
+            const { how, manifest, normalized, bindingGyp } = linked
             this.#storeHits[how]++
             // a copy is no link: report it as a cache hit
             logRequest(r.resolved, how === 'copy' ? 'cache' : 'store')
@@ -803,15 +846,7 @@ export class PackageInfoClient {
             // trust the cache-unpack path below puts in that label.
             r.integrity ??= cachedIntegrity
             end({ how })
-            return {
-              ...r,
-              manifest: index.normalizedManifest ?? index.manifest,
-              normalized: index.normalizedManifest !== undefined,
-              // implies scripts, so most packages skip the scan
-              bindingGyp:
-                index.scripts &&
-                index.files.some(f => f[0] === 'binding.gyp'),
-            }
+            return { ...r, manifest, normalized, bindingGyp }
           }
           this.#storeMisses++
         }

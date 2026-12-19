@@ -59,7 +59,8 @@ type Pending = {
 
 /**
  * A pool of worker threads that each unpack tarballs into place. See
- * `placement-worker.ts` for why, and for why store links are not here.
+ * `placement-worker.ts` for why. Store links have their own pool, see
+ * `link-pool.ts`.
  *
  * Workers are started by `warm`, which reify calls as soon as it
  * knows how many packages it will place, so they boot while the first

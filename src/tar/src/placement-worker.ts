@@ -11,10 +11,9 @@ import { unpackCacheEntrySync, unpackSync } from './unpack.ts'
  * once, across cores, and the main thread stays free to keep the
  * network busy.
  *
- * Hardlinking a global store entry stays on the main thread: it is a
- * fraction of a millisecond per package, and on a two-core machine the
- * boot of the workers and the round trips never paid for themselves
- * (measured: +48% on the placement phase of a warm install).
+ * Hardlinking a global store entry is not done here: a `LinkPool`
+ * runs `link-worker.ts`, which imports only builtins, so it boots
+ * faster than this script.
  *
  * The build emits it as its own bundled file: the exported
  * {@link __CODE_SPLIT_SCRIPT_NAME} is the path to spawn (the source

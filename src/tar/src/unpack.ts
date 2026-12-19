@@ -18,7 +18,13 @@ import {
 } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { rimraf, rimrafSync } from 'rimraf'
-import type { TarballFormat } from '@vltpkg/types'
+import {
+  expandNormalizedManifestSymbols,
+  isManifest,
+  normalizeBinPaths,
+  normalizeManifest,
+} from '@vltpkg/types'
+import type { Manifest, TarballFormat } from '@vltpkg/types'
 import { span } from '@vltpkg/output/trace'
 import {
   decompress,
@@ -28,7 +34,6 @@ import {
   parseEntries,
 } from './read-entries.ts'
 import type { TarEntry } from './read-entries.ts'
-import { storeIndexManifest } from './store-index.ts'
 import type { StoreIndex, StoreIndexFile } from './store-index.ts'
 
 export type { TarballFormat }
@@ -415,6 +420,66 @@ const unpackUnzippedSync = (
       rimrafSync(tmp)
     }
   }
+}
+
+/** Index fields read from the tarball's own package.json. */
+export type StoreIndexManifest = Pick<
+  StoreIndex,
+  | 'scripts'
+  | 'bins'
+  | 'name'
+  | 'version'
+  | 'manifest'
+  | 'normalizedManifest'
+>
+
+const isRecord = (x: unknown): x is Record<string, unknown> =>
+  !!x && typeof x === 'object' && !Array.isArray(x)
+
+/**
+ * Index fields from a tarball's package.json. `scripts` uses the same
+ * predicate as reify's build check: an install lifecycle script, or a
+ * root binding.gyp (implicit `node-gyp rebuild`). Throws on anything
+ * but a JSON object, so such tarballs never become store entries.
+ */
+export const storeIndexManifest = (
+  packageJson: Buffer,
+  bindingGyp: boolean,
+): StoreIndexManifest => {
+  let pkg: unknown
+  try {
+    pkg = JSON.parse(
+      packageJson.toString('utf8').replace(/^\uFEFF/, ''),
+    )
+  } catch (cause) {
+    throw error('invalid package.json in tarball', { cause })
+  }
+  if (!isRecord(pkg)) {
+    throw error('invalid package.json in tarball', { found: pkg })
+  }
+  const { name, version, scripts, bin } = pkg
+  const s = isRecord(scripts) ? scripts : {}
+  const result: StoreIndexManifest = {
+    scripts:
+      !!(s.install || s.preinstall || s.postinstall) || bindingGyp,
+  }
+  const bins = normalizeBinPaths({
+    name: typeof name === 'string' ? name : undefined,
+    bin: bin as Manifest['bin'],
+  })
+  if (bins && Object.keys(bins).length) result.bins = bins
+  if (typeof name === 'string') result.name = name
+  if (typeof version === 'string') result.version = version
+  if (isManifest(pkg)) {
+    result.manifest = JSON.stringify(pkg)
+    // mutates pkg; on a throw reify reads package.json instead
+    try {
+      result.normalizedManifest = JSON.stringify(
+        expandNormalizedManifestSymbols(normalizeManifest(pkg)),
+      )
+    } catch {}
+  }
+  return result
 }
 
 /**

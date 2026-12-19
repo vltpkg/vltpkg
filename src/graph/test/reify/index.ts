@@ -399,6 +399,55 @@ t.test(
   },
 )
 
+t.test(
+  'link workers warm before extraction and close right after it',
+  async t => {
+    const dir = t.testdir({
+      cache: {},
+      project: {
+        'vlt.json': JSON.stringify({
+          cache: resolve(t.testdirName, 'cache'),
+        }),
+        'package.json': JSON.stringify({
+          name: 'x',
+          version: '1.0.0',
+          dependencies: { abbrev: '2.0.0' },
+        }),
+      },
+    })
+    const projectRoot = resolve(dir, 'project')
+    const calls: string[] = []
+    const packageInfo = createMockPackageInfo({
+      warmLinkPool: async () => void calls.push('warmLinkPool'),
+      extract: async (
+        ...args: Parameters<typeof mockPackageInfoBase.extract>
+      ) => {
+        calls.push('extract')
+        return mockPackageInfoBase.extract(...args)
+      },
+      closeTarPool: async () => void calls.push('closeTarPool'),
+    })
+    const opts = {
+      projectRoot,
+      registry: 'https://registry.npmjs.org/',
+      packageInfo,
+      registries,
+      monorepo: Monorepo.maybeLoad(projectRoot),
+      scurry: new PathScurry(projectRoot),
+      packageJson: new PackageJson(),
+      remover: new RollbackRemove(),
+    }
+    const graph = await ideal.build(opts)
+    await reify({ ...opts, graph, allowScripts: ':not(*)' })
+    t.strictSame(calls, [
+      'warmLinkPool',
+      'extract',
+      'closeTarPool',
+      'closeTarPool',
+    ])
+  },
+)
+
 t.test('reify with a bin', async t => {
   const dir = t.testdir({
     cache: {},
