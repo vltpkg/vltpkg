@@ -47,6 +47,13 @@ const parseConcurrency = (raw: string | undefined): number => {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1
 }
 
+/** Lanes to read `n` entries: `VLT_CACHE_EXPLODE_CONCURRENCY`, default 1. */
+export const laneCount = (n: number) =>
+  Math.min(
+    parseConcurrency(process.env.VLT_CACHE_EXPLODE_CONCURRENCY),
+    n,
+  )
+
 const rm = (path: string) =>
   rmSync(path, { recursive: true, force: true })
 
@@ -181,11 +188,9 @@ export const explode = async (
       }
     }
   }
-  const lanes = Math.min(
-    parseConcurrency(process.env.VLT_CACHE_EXPLODE_CONCURRENCY),
-    keys.length,
+  await Promise.all(
+    Array.from({ length: laneCount(keys.length) }, lane),
   )
-  await Promise.all(Array.from({ length: lanes }, lane))
   s.ms = Math.round(performance.now() - start)
   debug(
     'global store: explode written=%d skipped=%d ignored=%d failed=%d bytes=%d ms=%d',

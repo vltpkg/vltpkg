@@ -6,7 +6,7 @@ import { debuglog } from 'node:util'
 import { gunzipSync } from 'node:zlib'
 import type { Integrity } from '@vltpkg/types'
 import type EventEmitter from 'node:events'
-import { explode, storeEnabled } from './explode.ts'
+import { explode, laneCount } from './explode.ts'
 
 export const __CODE_SPLIT_SCRIPT_NAME = import.meta.filename
 
@@ -25,6 +25,24 @@ const parseMaxUnpackedBytes = (raw: string | undefined): number => {
 const maxUnpackedBytes = parseMaxUnpackedBytes(
   process.env.VLT_TAR_MAX_UNPACKED_BYTES,
 )
+// same chunk sizing as @vltpkg/tar unpack: one output chunk, sized from
+// the gzip trailer, within `max` and a cap (zlib reserves it up front)
+const minChunk = 64 * 1024
+const maxChunk = 256 * 1024 * 1024
+const gzipChunkSize = (body: Uint8Array, max: number) => {
+  const n = body.byteLength
+  const isize =
+    n < 4 ? 0 : (
+      new DataView(body.buffer, body.byteOffset, n).getUint32(
+        n - 4,
+        true,
+      )
+    )
+  return Math.min(
+    maxChunk,
+    Math.max(minChunk, Math.min(isize + 1, max + 1)),
+  )
+}
 
 const isMain = (path?: string) =>
   path === __CODE_SPLIT_SCRIPT_NAME ||
@@ -77,14 +95,30 @@ const main = async (
 
   const cache = new Cache({ path })
   const mode = process.env.VLT_CACHE_UNZIP
-  const unzip = async (ks: string[]) =>
-    mode === '0' ?
-      []
-    : Promise.allSettled(
-        ks.map(k => unzipEntry(cache, k, integrities.get(k))),
-      )
-  // explode then reads the rewritten entries back from memory
+  const unzip = async (ks: string[]) => {
+    const results: PromiseSettledResult<boolean>[] = []
+    if (mode === '0') return results
+    let next = 0
+    const lane = async () => {
+      for (;;) {
+        const i = next++
+        const k = ks[i]
+        if (k === undefined) return
+        ;[results[i]] = await Promise.allSettled([
+          unzipEntry(cache, k, integrities.get(k)),
+        ])
+        // done with it; a pending disk write keeps its own reference
+        cache.delete(k)
+      }
+    }
+    await Promise.all(
+      Array.from({ length: laneCount(ks.length) }, lane),
+    )
+    return results
+  }
   const all = mode === '1' ? await unzip(keys) : undefined
+  // explode then reads the rewritten entries back from disk
+  if (all) await cache.promise()
   const s =
     store ? await explode(cache, store, keys, integrities) : undefined
   const results =
@@ -146,13 +180,15 @@ const unzipEntry = async (
   const headSizeOriginal = readSize(buffer, 0)
   const body = buffer.subarray(headSizeOriginal)
   if (body[0] !== 0x1f || body[1] !== 0x8b) return false
+  const max = Math.min(
+    maxUnpackedBytes,
+    body.length * MAX_DECOMPRESSION_RATIO,
+  )
   let unz: Buffer
   try {
     unz = gunzipSync(body, {
-      maxOutputLength: Math.min(
-        maxUnpackedBytes,
-        body.length * MAX_DECOMPRESSION_RATIO,
-      ),
+      maxOutputLength: max,
+      chunkSize: gzipChunkSize(body, max),
     })
   } catch (er) {
     if (
@@ -258,13 +294,10 @@ const unzipEntry = async (
 if (isMain(process.argv[1])) {
   process.title = 'vlt-cache-unzip'
   const [, , path, store] = process.argv
-  // unzip-only children keep their priority
-  if (store && storeEnabled()) {
-    try {
-      setPriority(19)
-      /* c8 ignore next */
-    } catch {}
-  }
+  try {
+    setPriority(19)
+    /* c8 ignore next */
+  } catch {}
   const res = await main(path, process.stdin, store)
   if (!res) {
     process.exit(1)
