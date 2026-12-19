@@ -431,16 +431,21 @@ export class PackageInfoClient {
   >()
   /**
    * each request in flight, by its `#resolveSent` key: its controller and
-   * how many builds are still reading it. a request that settled on its
-   * own stays in `#resolveSent`, since its records are still here
+   * how many builds are still reading it, and `send` while it is recorded
+   * but not sent yet. a request that settled on its own stays in
+   * `#resolveSent`, since its records are still here
    */
   #resolveOwners = new Map<
     string,
-    { controller: AbortController; readers: number }
+    {
+      controller: AbortController
+      readers: number
+      send?: () => void
+    }
   >()
-  // Requests already sent, so the same ask is not repeated. Keyed on the
-  // request rather than the registry: a later step asking for a different
-  // root set is a different question.
+  // Requests already asked for, so the same ask is not repeated. Keyed
+  // on the request rather than the registry: a later step asking for a
+  // different root set is a different question.
   #resolveSent = new Set<string>()
   // Keys `manifest()` is waiting for, each woken by the record that carries
   // it. Waiting per key rather than on the whole response is what lets a
@@ -1490,9 +1495,12 @@ export class PackageInfoClient {
   }
 
   /**
-   * Start a server-side resolve for `request` against `registry` and
-   * return without waiting. `manifest()` answers from what has arrived,
-   * and blocks on the request only when it needs a key that has not.
+   * Record a server-side resolve for `request` against `registry` and
+   * return without waiting. It is sent by the first lookup against
+   * `registry` that misses the manifest cache, so a build the cache
+   * answers whole never sends it. `manifest()` answers from what has
+   * arrived, and blocks on the request only when it needs a key that has
+   * not.
    *
    * A no-op unless the registry says it serves the endpoint. Anything it
    * does not deliver is left to `manifest()`.
@@ -1519,33 +1527,53 @@ export class PackageInfoClient {
     if (this.#resolveSent.has(sent)) return () => {}
     this.#resolveSent.add(sent)
 
-    const owner = { controller: new AbortController(), readers: 1 }
+    const owner = {
+      controller: new AbortController(),
+      readers: 1,
+      send: (): void => {
+        let inflight = this.#resolveInflight.get(registry)
+        if (!inflight) {
+          inflight = { requests: new Set(), lastRecordAt: 0 }
+          this.#resolveInflight.set(registry, inflight)
+        }
+        // the stream's grace runs from the moment it is sent
+        inflight.lastRecordAt = Date.now()
+        const promise = this.#runResolve(
+          registry,
+          request,
+          owner.controller.signal,
+          inflight,
+        )
+        inflight.requests.add(promise)
+        this.#inBackground(promise)
+        // dropped once settled, so manifest() stops waiting on a request
+        // that has already delivered everything it is going to
+        const clear = () => {
+          inflight.requests.delete(promise)
+          // a request released and asked again is a new owner by now
+          if (this.#resolveOwners.get(sent) === owner)
+            this.#resolveOwners.delete(sent)
+        }
+        promise.then(clear, clear)
+      },
+    }
     this.#resolveOwners.set(sent, owner)
-    let inflight = this.#resolveInflight.get(registry)
-    if (!inflight) {
-      inflight = { requests: new Set(), lastRecordAt: 0 }
-      this.#resolveInflight.set(registry, inflight)
-    }
-    // the stream's grace runs from the moment it is asked for
-    inflight.lastRecordAt = Date.now()
-    const promise = this.#runResolve(
-      registry,
-      request,
-      owner.controller.signal,
-      inflight,
-    )
-    inflight.requests.add(promise)
-    this.#inBackground(promise)
-    // dropped once settled, so manifest() stops waiting on a request that
-    // has already delivered everything it is going to
-    const clear = () => {
-      inflight.requests.delete(promise)
-      // a request released and asked again is a new owner by now
-      if (this.#resolveOwners.get(sent) === owner)
-        this.#resolveOwners.delete(sent)
-    }
-    promise.then(clear, clear)
     return () => this.#releaseResolve(sent, owner)
+  }
+
+  /**
+   * Send the requests recorded against `registry` that have not gone out.
+   * One released or drained before this has left `#resolveOwners`, so it
+   * is never sent.
+   */
+  #sendResolves(registry: string): void {
+    for (const [sent, owner] of this.#resolveOwners) {
+      const { send } = owner
+      if (send && sent.startsWith(`${registry}\0`)) {
+        delete owner.send
+        send()
+      }
+    }
   }
 
   /**
@@ -1830,6 +1858,8 @@ export class PackageInfoClient {
         // Nothing local: the in-flight resolve is probably carrying this
         // key, so it gets a moment before the packument is fetched too
         if (!selecting && f.registry) {
+          // a cache file to miss: the recorded resolve is worth sending
+          if (cachePath) this.#sendResolves(f.registry)
           const resolved = await this.#awaitResolved(
             f.registry,
             resolveKey,
