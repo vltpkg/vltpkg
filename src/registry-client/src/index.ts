@@ -1253,6 +1253,16 @@ export class RegistryClient {
       },
     )
 
+    // hash off the main thread whatever the checks below are about to
+    // hash; they read the memo and stay synchronous.
+    if (
+      !result.fromCache &&
+      result.statusCode === 200 &&
+      (integrity ? !trustIntegrity : verifyDigest)
+    ) {
+      await result.digestBody()
+    }
+
     // the check has to happen here, before the cache write below, or a
     // body that fails it is still stored under the hash it was supposed
     // to have -- and served from there, unverified, on the next run.

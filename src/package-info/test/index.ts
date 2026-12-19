@@ -2866,10 +2866,19 @@ t.test('network tarball hashed once', async t => {
       digest: (enc: 'base64' | 'hex') => h.digest(enc),
     }
   }
+  const { subtle } = crypto.webcrypto
+  const countingDigest = (alg: string, d: NodeJS.ArrayBufferView) => {
+    if (alg === 'SHA-512') hashed.push(d.byteLength)
+    return subtle.digest(alg, d)
+  }
   const { PackageInfoClient } = await t.mockImport<
     typeof import('../src/index.ts')
   >('../src/index.ts', {
-    'node:crypto': { ...crypto, createHash: countingHash },
+    'node:crypto': {
+      ...crypto,
+      createHash: countingHash,
+      webcrypto: { subtle: { digest: countingDigest } },
+    },
   })
   // hashes of a `len` bytes body since the last call
   const count = (len: number) => {

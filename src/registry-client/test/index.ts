@@ -873,6 +873,17 @@ t.test('an error body is not held to the expectation', async t => {
   )
 })
 
+t.test('a packument is not hashed', async t => {
+  t.teardown(() => rc.drain())
+  const rc = new RC({ cache: t.testdir() })
+  const url = `${registryURL}/abbrev`
+  const res = await rc.request(url)
+  t.equal(res.statusCode, 200)
+  t.equal(res.getHeaderString('integrity'), undefined)
+  await rc.cache.promise()
+  t.equal(entryAt(rc, url).getHeaderString('integrity'), undefined)
+})
+
 t.test('a redirected fetch records the hash', async t => {
   // the entry under the original url is the one the nested request()
   // for the final url built, with the hash it recorded. the final url

@@ -1221,6 +1221,25 @@ t.test('digest header', async t => {
   t.equal(entry({}).digest, undefined)
 })
 
+t.test('digestBody', async t => {
+  const want = `sha512-${createHash('sha512').update('some bytes').digest('base64')}`
+  const ce = new CacheEntry(200, toRawHeaders({}))
+  ce.addBody(Buffer.from('some '))
+  ce.addBody(Buffer.from('bytes'))
+  await ce.digestBody()
+  t.equal(ce.getHeaderString('integrity'), want)
+  t.equal(ce.integrityActual, want)
+
+  const wrong: Integrity = `sha512-${'0'.repeat(86)}==`
+  const trusted = new CacheEntry(200, toRawHeaders({}), {
+    integrity: wrong,
+    trustIntegrity: true,
+  })
+  trusted.addBody(Buffer.from('some bytes'))
+  await trusted.digestBody()
+  t.equal(trusted.integrityActual, wrong, 'keeps the memo')
+})
+
 t.test('checkDigest', async t => {
   const body = Buffer.from('some bytes')
   const b64 = createHash('sha512').update(body).digest('base64')

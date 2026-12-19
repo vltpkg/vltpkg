@@ -23,7 +23,7 @@ import type { ErrorCauseOptions } from '@vltpkg/error-cause'
 import { error } from '@vltpkg/error-cause'
 import type { Integrity, JSONField } from '@vltpkg/types'
 import ccp from 'cache-control-parser'
-import { createHash } from 'node:crypto'
+import { createHash, webcrypto } from 'node:crypto'
 import type { InspectOptions } from 'node:util'
 import { inspect } from 'node:util'
 import { gunzipSync } from 'node:zlib'
@@ -483,6 +483,16 @@ export class CacheEntry {
    */
   unzippedIntegrity(): Integrity {
     return this.#hash(this.isGzip ? this.#gunzip() : this._body)
+  }
+
+  /**
+   * Hash the body into {@link integrityActual} on libuv's threadpool, so
+   * the synchronous checks that read it find it already computed.
+   */
+  async digestBody(): Promise<void> {
+    if (this.#integrityActual) return
+    const h = await webcrypto.subtle.digest('SHA-512', this._body)
+    this.integrityActual = `sha512-${Buffer.from(h).toString('base64')}`
   }
 
   get integrityActual(): Integrity {
