@@ -419,7 +419,8 @@ const unpackUnzippedSync = (
 
 /**
  * What a tarball explodes to in the global store at `dir`: its sidecar
- * index, files and package.json `bin` target paths. Same parsing and
+ * index, package.json text (if a valid manifest), files and
+ * package.json `bin` target paths. Same parsing and
  * path safety as {@link unpackSync}, and the same `format` rule -- only
  * brotli has to be declared. No IO. Throws if the tarball has no valid
  * package.json.
@@ -428,7 +429,12 @@ export const storeLayout = (
   tarData: Buffer,
   dir: string,
   format?: TarballFormat,
-): { index: StoreIndex; files: FileEntry[]; binFiles: string[] } => {
+): {
+  index: StoreIndex
+  manifest?: string
+  files: FileEntry[]
+  binFiles: string[]
+} => {
   const root = resolve(dir)
   const place = placer(root)
   const entries = entriesFor(decompressSync(tarData, format), root)
@@ -458,13 +464,13 @@ export const storeLayout = (
   }
   const pj = list.find(([p]) => p === 'package.json')?.[1]
   if (!pj) throw error('no package.json in tarball', { path: dir })
-  const manifest = storeIndexManifest(
+  // the index holds only the normalized text; older versions, which
+  // read `manifest`, read package.json instead. raw text for verify.
+  const { manifest, ...fields } = storeIndexManifest(
     pj.body,
     list.some(([p]) => p === 'binding.gyp'),
   )
-  const bins = new Set(
-    Object.values(manifest.bins ?? {}).map(entryKey),
-  )
+  const bins = new Set(Object.values(fields.bins ?? {}).map(entryKey))
   const indexFiles: StoreIndexFile[] = []
   const binFiles: string[] = []
   for (const [p, f] of list) {
@@ -484,8 +490,9 @@ export const storeLayout = (
       v: 1,
       files: indexFiles.sort((a, b) => (a[0] < b[0] ? -1 : 1)),
       dirs: indexDirs,
-      ...manifest,
+      ...fields,
     },
+    manifest,
     files: list.map(([, f]) => f),
     binFiles,
   }

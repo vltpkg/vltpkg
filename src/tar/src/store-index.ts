@@ -1,5 +1,10 @@
 import { error } from '@vltpkg/error-cause'
-import { isManifest, normalizeBinPaths } from '@vltpkg/types'
+import {
+  expandNormalizedManifestSymbols,
+  isManifest,
+  normalizeBinPaths,
+  normalizeManifest,
+} from '@vltpkg/types'
 import type { Manifest } from '@vltpkg/types'
 import { readFileSync } from 'node:fs'
 import { debuglog } from 'node:util'
@@ -30,15 +35,27 @@ export type StoreIndex = {
   /**
    * package.json as compact JSON text, if a valid manifest, so reify
    * need not read it back from disk. Text, so a reader that does not
-   * need it skips the parse. Absent in entries written before it.
+   * need it skips the parse. Written by older versions only.
    */
   manifest?: string
+  /**
+   * The same, normalized as reify would (symbols expanded), if that
+   * succeeds. Absent in entries written before it. Entries are never
+   * migrated, so a change to `normalizeManifest`'s output needs a new
+   * field name (or a sidecar version bump).
+   */
+  normalizedManifest?: string
 }
 
 /** Index fields read from the tarball's own package.json. */
 export type StoreIndexManifest = Pick<
   StoreIndex,
-  'scripts' | 'bins' | 'name' | 'version' | 'manifest'
+  | 'scripts'
+  | 'bins'
+  | 'name'
+  | 'version'
+  | 'manifest'
+  | 'normalizedManifest'
 >
 
 /** The sidecar is a sibling, so it is never linked with the tree. */
@@ -77,7 +94,8 @@ const isStoreIndex = (x: unknown): x is StoreIndex =>
   x.dirs.every(isRelPath) &&
   Array.isArray(x.files) &&
   x.files.every(isIndexFile) &&
-  isOptString(x.manifest)
+  isOptString(x.manifest) &&
+  isOptString(x.normalizedManifest)
 
 /**
  * Read the sidecar index of a global store entry. Missing, unparseable
@@ -136,6 +154,14 @@ export const storeIndexManifest = (
   if (bins && Object.keys(bins).length) result.bins = bins
   if (typeof name === 'string') result.name = name
   if (typeof version === 'string') result.version = version
-  if (isManifest(pkg)) result.manifest = JSON.stringify(pkg)
+  if (isManifest(pkg)) {
+    result.manifest = JSON.stringify(pkg)
+    // mutates pkg; on a throw reify reads package.json instead
+    try {
+      result.normalizedManifest = JSON.stringify(
+        expandNormalizedManifestSymbols(normalizeManifest(pkg)),
+      )
+    } catch {}
+  }
   return result
 }

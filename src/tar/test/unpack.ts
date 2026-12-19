@@ -1135,7 +1135,7 @@ t.test('sync errors do not leave garbage lying around', async t => {
 t.test('storeLayout at a file system root', t => {
   const pj = JSON.stringify({ name: 'x', version: '1.0.0' })
   const root = resolve('/')
-  const { files } = storeLayout(
+  const { files, manifest } = storeLayout(
     makeTar([{ path: 'package/package.json', size: pj.length }, pj]),
     root,
   )
@@ -1143,6 +1143,8 @@ t.test('storeLayout at a file system root', t => {
     files.map(f => f.path),
     [resolve(root, 'package.json')],
   )
+  // the raw text, which the index does not hold
+  t.equal(manifest, pj)
   t.end()
 })
 
@@ -1214,7 +1216,11 @@ t.test('unpackToStoreSync', async t => {
       bins: { p: 'bin/p.js', q: 'lib/q' },
       name: '@s/p',
       version: '1.0.0',
-      manifest: JSON.stringify(JSON.parse(pj)),
+      normalizedManifest: JSON.stringify({
+        name: '@s/p',
+        version: '1.0.0',
+        bin: { p: 'bin/p.js', q: 'lib/q' },
+      }),
     })
     t.equal(
       readFileSync(resolve(dir, 'lib/deep/x/y.js'), 'utf8'),

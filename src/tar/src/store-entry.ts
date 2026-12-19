@@ -124,8 +124,8 @@ export const storeEntryLinked = (
       (lstatSync(join(storeEntry, p), noThrow)?.nlink ?? 1) > 1,
   )
 
-// v1 fields; `manifest` only if present (older sidecars lack it);
-// optional fields added later stay unchecked
+// v1 fields; `manifest` (older sidecars) and `normalizedManifest` only
+// if present; other optional fields stay unchecked
 const indexKeys = [
   'v',
   'files',
@@ -158,7 +158,9 @@ export const verifyStoreEntry = (
       k => !isDeepStrictEqual(index[k], layout.index[k]),
     ) ||
     (index.manifest !== undefined &&
-      index.manifest !== layout.index.manifest)
+      index.manifest !== layout.manifest) ||
+    (index.normalizedManifest !== undefined &&
+      index.normalizedManifest !== layout.index.normalizedManifest)
   ) {
     return 'index differs'
   }

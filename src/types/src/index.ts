@@ -1572,6 +1572,39 @@ export const expandNormalizedManifestSymbols = (
   return res
 }
 
+// the plain keys stay: a list that expand skips serializes as before
+const restoreContributorEntrySymbols = (c: unknown) => {
+  if (
+    isObject(c) &&
+    isBoolean(c.writeAccess) &&
+    isBoolean(c.isPublisher)
+  ) {
+    const entry = c as NormalizedContributorEntry
+    entry[kWriteAccess] = c.writeAccess
+    entry[kIsPublisher] = c.isPublisher
+  }
+}
+
+/**
+ * Given a manifest that {@link normalizeManifest} normalized and
+ * {@link expandNormalizedManifestSymbols} expanded (e.g. read back from
+ * JSON), returns the same {@link NormalizedManifest}: restores the
+ * `author` and `contributors` symbols and runs normalizeManifest's
+ * name, version and bin path checks, without its normalizing.
+ */
+export const restoreNormalizedManifest = (
+  m: Manifest,
+): NormalizedManifest => {
+  if (m.name !== undefined) assertPathSafeName(m.name)
+  fixManifestVersion(m)
+  if (m.bin) m.bin = normalizeBinPaths(m)
+  restoreContributorEntrySymbols(m.author)
+  if (Array.isArray(m.contributors)) {
+    m.contributors.forEach(restoreContributorEntrySymbols)
+  }
+  return m as NormalizedManifest
+}
+
 export const assertManifest: (
   m: unknown,
 ) => asserts m is Manifest = m => {

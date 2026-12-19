@@ -5,7 +5,11 @@ import type {
 } from '@vltpkg/package-info'
 import type { RollbackRemove } from '@vltpkg/rollback-remove'
 import type { SpecOptions } from '@vltpkg/spec'
-import { asManifest, normalizeManifest } from '@vltpkg/types'
+import {
+  asManifest,
+  normalizeManifest,
+  restoreNormalizedManifest,
+} from '@vltpkg/types'
 import { lstatSync } from 'node:fs'
 import type { PathScurry } from 'path-scurry'
 import type { Diff } from '../diff.ts'
@@ -92,9 +96,11 @@ export const extractNode = async (
     // same result as reading it back, or left for that on failure
     if (r.manifest && !node.manifest) {
       try {
-        node.manifest = normalizeManifest(
-          asManifest(JSON.parse(r.manifest)),
-        )
+        const m = asManifest(JSON.parse(r.manifest))
+        node.manifest =
+          r.normalized ?
+            restoreNormalizedManifest(m)
+          : normalizeManifest(m)
       } catch {}
     }
     if (r.bindingGyp !== undefined) node.bindingGyp = r.bindingGyp

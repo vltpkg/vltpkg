@@ -3341,10 +3341,12 @@ t.test('global store', async t => {
     populate(store)
     const pi = await client({ 'store-linker': 'hardlink' }, true)
     const res = await pi.extract('abbrev@2', dir + '/t', lockOpts)
-    t.strictSame(
-      JSON.parse(String(res.manifest)),
-      JSON.parse(readFileSync(dir + '/t/package.json', 'utf8')),
-    )
+    const { normalizedManifest } = JSON.parse(
+      readFileSync(pathResolve(store, hex + '.json'), 'utf8'),
+    ) as StoreIndex
+    t.type(normalizedManifest, 'string')
+    t.equal(res.manifest, normalizedManifest)
+    t.equal(res.normalized, true)
     t.equal(res.bindingGyp, false)
     t.equal(res.resolved, tarballURL)
     t.equal(res.integrity, integrity)
@@ -3356,13 +3358,31 @@ t.test('global store', async t => {
     populate(store, true, (index, tmp) => {
       writeFileSync(pathResolve(tmp, 'binding.gyp'), '{}')
       index.files.unshift(['binding.gyp', 2, 0])
-      delete index.manifest
+      delete index.normalizedManifest
     })
     const pi = await client({ 'store-linker': 'hardlink' }, true)
     const res = await pi.extract('abbrev@2', dir + '/t', lockOpts)
     t.strictSame(states, ['store'], 'linked')
     t.equal(res.manifest, undefined)
     t.equal(res.bindingGyp, true)
+  })
+
+  t.test('store link: older index, package.json as is', async t => {
+    const { dir, store, client } = await setup(t)
+    let raw = ''
+    populate(store, false, (index, tmp) => {
+      delete index.normalizedManifest
+      raw = JSON.stringify(
+        JSON.parse(
+          readFileSync(pathResolve(tmp, 'package.json'), 'utf8'),
+        ),
+      )
+      index.manifest = raw
+    })
+    const pi = await client({ 'store-linker': 'hardlink' }, true)
+    const res = await pi.extract('abbrev@2', dir + '/t', lockOpts)
+    t.equal(res.manifest, raw)
+    t.equal(res.normalized, false)
   })
 
   t.test('store link: install scripts, no binding.gyp', async t => {
