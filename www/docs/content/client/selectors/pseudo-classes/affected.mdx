@@ -1,0 +1,147 @@
+---
+title: ':affected()'
+sidebar:
+  label: ':affected()'
+  order: 13
+---
+
+The `:affected()` pseudo-class matches packages that changed since a
+git commitish reference, **and every package that depends on one of
+them**, at any depth. It is the set of packages a change could have
+broken.
+
+## Syntax
+
+```
+:affected()
+:affected(<commitish>)
+```
+
+When called with no argument, defaults to `HEAD` (uncommitted
+changes).
+
+## What counts as changed
+
+A package changed when any of these is true:
+
+- **Its files changed.** This is what
+  [`:diff()`](/client/selectors/pseudo-classes/diff) reports:
+  `git diff --name-only <commitish>`, mapped to packages by their
+  location.
+- **It is new in the lockfile.** The `vlt-lock.json` at the commitish
+  does not have this package at this version.
+- **One of its dependencies resolves differently.** The
+  `vlt-lock.json` at the commitish records another version, spec or
+  type for a dependency of the package, or the dependency was added or
+  dropped.
+
+The lockfile is what makes a dependency bump count. Updating a
+[catalog](/client/catalogs) entry or running `vlt update` can change
+what a workspace installs without touching a single file inside that
+workspace. `:diff()` does not see that change, and `:affected()` does.
+
+From every changed package, `:affected()` then walks up the graph to
+everything that depends on it, through dependencies of every type.
+
+## The commitish
+
+The commitish is read as `git diff` and
+[`vlt diff lockfile`](/client/commands/diff) read it:
+
+| Form        | Compares                                    |
+| ----------- | ------------------------------------------- |
+| `<a>`       | commit `<a>` with the working tree          |
+| `<a>..<b>`  | commit `<a>` with commit `<b>`              |
+| `<a>...<b>` | the merge base of the two with commit `<b>` |
+
+Use the three-dot form to ask what a branch changed:
+`:affected(main...HEAD)`. The one-argument form compares in both
+directions, so once `main` moves ahead, everything that changed on
+`main` counts as well.
+
+Refs containing a `/` must be quoted,
+`:affected("origin/main...HEAD")`; unquoted, the selector parser
+rejects the slash.
+
+## Examples
+
+### Workspaces affected by a branch
+
+<Code
+  code={`$ vlt query ':workspace:affected(main...HEAD)'`}
+  title="Terminal"
+  lang="bash"
+/>
+
+Given a monorepo where `packages/utils` changed on your branch:
+
+```
+my-monorepo
+├── packages/utils/       ← files changed
+├── packages/core/          depends on utils
+├── packages/cli/           depends on core
+└── apps/docs/              depends on nothing
+```
+
+`:workspace:affected(main...HEAD)` selects:
+
+```
+my-monorepo
+├── packages/utils/       ✅ changed
+├── packages/core/        ✅ depends on utils
+├── packages/cli/         ✅ depends on core
+└── apps/docs/
+```
+
+### Everything affected, dependencies included
+
+Without `:workspace`, the result also lists the dependencies that
+changed and the packages between them and your workspaces:
+
+<Code
+  code={`$ vlt query ':affected(main...HEAD)'`}
+  title="Terminal"
+  lang="bash"
+/>
+
+### Workspaces a change does not reach
+
+<Code
+  code={`$ vlt query ':workspace:not(:affected(main...HEAD))'`}
+  title="Terminal"
+  lang="bash"
+/>
+
+### Test only what a branch could have broken
+
+<Code
+  code={`$ vlt run test --scope=':workspace:affected("origin/main...HEAD")'`}
+  title="Terminal"
+  lang="bash"
+/>
+
+## Things to know
+
+- **The project root matches whenever any file changed**, as it does
+  for `:diff()`. Prefix with `:workspace` to leave it out. A change to
+  root-level files only, such as `tsconfig.json` or a CI workflow,
+  then matches nothing.
+- **Untracked files are not seen.** `git diff` only reports tracked
+  files, so a new file counts once it is staged or committed.
+- **Without a lockfile, only files count.** When the commitish or the
+  project has no `vlt-lock.json`, there is nothing to compare
+  dependencies with.
+- **Lockfile changes are matched to the installed graph by package
+  id.** Run `vlt install` first, so that `node_modules` matches the
+  lockfile.
+
+## See also
+
+- [Affected Dependencies](/client/affected) — testing only what a
+  change could have broken
+- [`:diff()`](/client/selectors/pseudo-classes/diff) — only the
+  packages whose own files changed
+- [`:has()`](/client/selectors/pseudo-classes/has) — packages that
+  directly depend on a match
+- [`vlt diff lockfile`](/client/commands/diff) — what changed between
+  two lockfiles, in detail

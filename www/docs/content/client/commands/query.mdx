@@ -69,6 +69,15 @@ Find workspaces changed since last commit
   lang="bash"
 />
 
+Find workspaces a branch changed, and the workspaces that depend on
+them
+
+<Code
+  code="$ vlt query ':workspace:affected(main...HEAD)'"
+  title="Terminal"
+  lang="bash"
+/>
+
 Check for malware in dependencies
 
 <Code code="$ vlt query ':malware'" title="Terminal" lang="bash" />

@@ -56,6 +56,24 @@ export const resolveSides = async (
   args: string[],
   options: SourceOptions,
 ): Promise<{ base: Side; head: Side }> => {
+  const sides = await readSides(args, options)
+  if (sides.base.info.absent && sides.head.info.absent) {
+    throw sideError(
+      `There is no ${LOCKFILE} on either side: ${sideLabel(sides.base.info)} and ${sideLabel(sides.head.info)}`,
+    )
+  }
+  return sides
+}
+
+/**
+ * The two sides as {@link resolveSides} reads them, without the error
+ * for two absent sides. `:affected()` reads this, because it still has
+ * file changes to go by when there is no lockfile.
+ */
+export const readSides = async (
+  args: string[],
+  options: SourceOptions,
+): Promise<{ base: Side; head: Side }> => {
   const [first = '', second] = args
   const range = rangeOf(first)
   if (args.length > 2) {
@@ -103,11 +121,6 @@ export const resolveSides = async (
         : 'HEAD'
       }: write both sides as paths to compare files`,
       er.message,
-    )
-  }
-  if (sides.base.info.absent && sides.head.info.absent) {
-    throw sideError(
-      `There is no ${LOCKFILE} on either side: ${sideLabel(sides.base.info)} and ${sideLabel(sides.head.info)}`,
     )
   }
   return sides

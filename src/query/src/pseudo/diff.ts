@@ -36,6 +36,28 @@ export const packageHasChanges = (
 }
 
 /**
+ * Reads the commitish argument of the `:diff()` and `:affected()`
+ * selectors. It defaults to `HEAD` when no argument is given.
+ */
+export const parseCommitish = (
+  state: ParserState,
+  name: 'diff' | 'affected',
+): string => {
+  const currentNodes = asPostcssNodeWithChildren(state.current).nodes
+  const hasArg =
+    currentNodes.length > 0 &&
+    asPostcssNodeWithChildren(currentNodes[0]).nodes.length > 0
+  if (!hasArg) return 'HEAD'
+  try {
+    return parseInternals(currentNodes).specValue
+  } catch (err) {
+    throw error(`Failed to parse :${name} selector`, {
+      cause: err,
+    })
+  }
+}
+
+/**
  * :diff(<commitish>) Pseudo-Selector, matches only nodes
  * whose files have changed between the current state and
  * the specified commitish reference.
@@ -54,21 +76,7 @@ export const packageHasChanges = (
  * - :diff("v1.0.0") — packages changed since tag v1.0.0
  */
 export const diff = async (state: ParserState) => {
-  const currentNodes = asPostcssNodeWithChildren(state.current).nodes
-  const hasArg =
-    currentNodes.length > 0 &&
-    asPostcssNodeWithChildren(currentNodes[0]).nodes.length > 0
-
-  let commitish = 'HEAD'
-  if (hasArg) {
-    try {
-      commitish = parseInternals(currentNodes).specValue
-    } catch (err) {
-      throw error('Failed to parse :diff selector', {
-        cause: err,
-      })
-    }
-  }
+  const commitish = parseCommitish(state, 'diff')
 
   if (!state.diffFiles) {
     throw error('The :diff() selector requires a diffFiles provider')

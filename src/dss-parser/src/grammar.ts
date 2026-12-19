@@ -3,6 +3,7 @@
  */
 export const pseudoClassNames = [
   'abandoned',
+  'affected',
   'attr',
   'built',
   'confused',

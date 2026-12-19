@@ -11,82 +11,15 @@ break because of your change.
 
 vlt has no `affected` command. Affected is inherited state, so it is
 expressed with [Dependency Selector Syntax](/client/selectors)
-instead: [`:diff()`](/client/selectors/pseudo-classes/diff) finds what
-changed, and [`:has()`](/client/selectors/pseudo-classes/has) walks
-back up to what depends on it.
-
-## What changed
-
-[`:diff()`](/client/selectors/pseudo-classes/diff) matches packages
-whose files changed against a git commitish, defaulting to `HEAD`:
-
-<Code
-  code={`# uncommitted changes
-$ vlt query ':workspace:diff()'`}
-  title="Terminal"
-  lang="bash"
-/>
-
-<Code
-  code={`# everything this branch changed
-$ vlt query ':workspace:diff(main...HEAD)'`}
-  title="Terminal"
-  lang="bash"
-/>
-
-Use the three-dot form. `:diff(<ref>)` runs
-`git diff --name-only <ref>`, which compares that ref to your working
-tree in _both_ directions — as soon as `main` moves ahead, everything
-changed on `main` is reported as changed here too. `main...HEAD` diffs
-against the merge base instead, which is what "changed on this branch"
-means.
-
-Quote any ref containing a `/`: `:diff("origin/main...HEAD")`. Bare,
-the selector parser rejects the slash and the query exits non-zero.
-
-`git diff` also ignores untracked files, so a brand new file only
-counts once it is staged or committed.
-
-## Why the `:workspace` prefix
-
-`:diff()` matches the project root whenever _anything_ in the repo
-changed, so a bare `:diff(main...HEAD)` almost always includes `.` as
-well. `:workspace` drops it.
-
-The trade-off: a change to root-level files only — `tsconfig.json`, a
-CI workflow, the lockfile — maps to the root package alone, so
-`:workspace:diff()` returns nothing at all for it. A gate built on
-`:workspace` skips the job on those changes.
-
-## What depends on what changed
-
-[`:has()`](/client/selectors/pseudo-classes/has) matches packages with
-a **direct** dependency on a match:
-
-<Code
-  code="$ vlt query ':workspace:has(:diff(main...HEAD))'"
-  title="Terminal"
-  lang="bash"
-/>
-
-Nest it to reach further up the graph. Each level of `:has()` is one
-more hop away from the change:
-
-<Code
-  code={`# dependents of the dependents
-$ vlt query ':workspace:has(:has(:diff(main...HEAD)))'`}
-  title="Terminal"
-  lang="bash"
-/>
+instead: [`:affected()`](/client/selectors/pseudo-classes/affected)
+matches what changed since a git ref, and everything that depends on
+it.
 
 ## The affected set
 
-Combine both with a comma. Selector lists are unioned, so this is
-"changed, or depending on something changed":
-
 <Code
-  code={`$ vlt query ':workspace:diff(main...HEAD),
-    :workspace:has(:diff(main...HEAD))'`}
+  code={`# everything this branch could have broken
+$ vlt query ':workspace:affected(main...HEAD)'`}
   title="Terminal"
   lang="bash"
 />
@@ -101,26 +34,95 @@ my-monorepo
 └── apps/docs/              depends on nothing
 ```
 
-that union selects:
+that query selects:
 
 ```
 my-monorepo
 ├── packages/utils/       ✅ changed
 ├── packages/core/        ✅ depends on utils
-├── packages/cli/            depends on core, two hops away
+├── packages/cli/         ✅ depends on core
 └── apps/docs/
 ```
 
-`packages/cli` is two hops from the change, so it needs another level
-of `:has()`. Add one selector per hop your graph is deep:
+`packages/cli` is two hops from the change. `:affected()` follows
+dependents at any depth, so it is selected as well.
+
+## What counts as changed
+
+A package changed when its files changed, or when the lockfile
+resolves it or one of its dependencies differently:
+
+- **Files** come from `git diff --name-only <ref>`, mapped to packages
+  by their location. This is what
+  [`:diff()`](/client/selectors/pseudo-classes/diff) matches on its
+  own.
+- **Dependencies** come from comparing `vlt-lock.json` with the one at
+  the ref. A package is changed when it is new at its version, or when
+  one of its dependencies now resolves to something else.
+
+The second rule covers changes that touch no file of a workspace.
+Bumping a [catalog](/client/catalogs) entry edits `vlt.json` and
+`vlt-lock.json` at the root, and every workspace that reaches the
+bumped package is affected:
+
+```
+my-monorepo
+├── vlt.json              ← catalog: ms 2.1.2 → 2.1.3
+├── packages/utils/
+├── packages/core/
+├── packages/cli/
+└── apps/docs/            ✅ depends on ms through the catalog
+```
+
+To see which dependencies changed, leave out `:workspace`. The result
+then also lists the changed packages themselves, and the packages
+between them and your workspaces:
 
 <Code
-  code={`$ vlt query ':workspace:diff(main...HEAD),
-    :workspace:has(:diff(main...HEAD)),
-    :workspace:has(:has(:diff(main...HEAD)))'`}
+  code={`$ vlt query ':affected(main...HEAD)'`}
   title="Terminal"
   lang="bash"
 />
+
+For the details of a lockfile change, see
+[`vlt diff lockfile`](/client/commands/diff).
+
+## Choosing the ref
+
+Without an argument, `:affected()` compares with `HEAD`: the
+uncommitted changes.
+
+<Code
+  code={`# uncommitted changes
+$ vlt query ':workspace:affected()'`}
+  title="Terminal"
+  lang="bash"
+/>
+
+For a branch, use the three-dot form. `:affected(<ref>)` compares that
+ref to your working tree in _both_ directions — as soon as `main`
+moves ahead, everything changed on `main` is reported as changed here
+too. `main...HEAD` compares with the merge base instead, which is what
+"changed on this branch" means.
+
+Quote any ref containing a `/`: `:affected("origin/main...HEAD")`.
+Bare, the selector parser rejects the slash and the query exits
+non-zero.
+
+`git diff` also ignores untracked files, so a brand new file only
+counts once it is staged or committed.
+
+## Why the `:workspace` prefix
+
+`:affected()` matches the project root whenever _anything_ in the repo
+changed, so a bare `:affected(main...HEAD)` almost always includes `.`
+as well. It also includes every changed dependency. `:workspace` keeps
+the workspaces only.
+
+The trade-off: a change to root-level files only — `tsconfig.json`, a
+CI workflow — maps to the root package alone, so
+`:workspace:affected()` returns nothing at all for it. A gate built on
+`:workspace` skips the job on those changes.
 
 ## Running scripts on the affected set
 
@@ -128,9 +130,7 @@ of `:has()`. Add one selector per hop your graph is deep:
 only what your branch could have broken:
 
 <Code
-  code={`$ vlt run test --scope=':workspace:diff(main...HEAD),
-    :workspace:has(:diff(main...HEAD)),
-    :workspace:has(:has(:diff(main...HEAD)))'`}
+  code={`$ vlt run test --scope=':workspace:affected(main...HEAD)'`}
   title="Terminal"
   lang="bash"
 />
@@ -153,7 +153,7 @@ non-zero when the result count does not match, so a job can bail out
 early when nothing relevant changed.
 
 <Code
-  code={`$ vlt query ':workspace:diff("origin/main...HEAD")' --expect-results='>0' \\
+  code={`$ vlt query ':workspace:affected("origin/main...HEAD")' --expect-results='>0' \\
   || echo 'nothing affected, skipping'`}
   title="Terminal"
   lang="bash"
@@ -169,18 +169,33 @@ emits those same edges — each entry is an edge with the package under
 `to` — so workspace paths need extracting and deduping:
 
 <Code
-  code={`$ vlt query ':workspace:diff("origin/main...HEAD")' --view=json \\
+  code={`$ vlt query ':workspace:affected("origin/main...HEAD")' --view=json \\
   | jq -r '.[].to.location' | sort -u`}
   title="Terminal"
   lang="bash"
 />
 
+## Narrower questions
+
+`:affected()` is built from two ideas that also exist on their own:
+
+- [`:diff()`](/client/selectors/pseudo-classes/diff) matches only the
+  packages whose own files changed, with no dependents and no lockfile
+  comparison: `:workspace:diff(main...HEAD)`.
+- [`:has()`](/client/selectors/pseudo-classes/has) matches the direct
+  dependents of a match, one hop per level:
+  `:workspace:has(:diff(main...HEAD))`.
+
 ## See also
 
+- [`:affected()`](/client/selectors/pseudo-classes/affected) — match
+  changed packages and everything that depends on them
 - [`:diff()`](/client/selectors/pseudo-classes/diff) — match packages
   by git changes
 - [`:has()`](/client/selectors/pseudo-classes/has) — match packages by
   their dependencies
+- [`vlt diff lockfile`](/client/commands/diff) — what changed between
+  two lockfiles
 - [Workspaces](/client/workspaces) — defining workspaces and groups
 - [`vlt run`](/client/commands/run) — running scripts across
   workspaces
