@@ -3038,6 +3038,66 @@ t.test('registry tarballs unpack from the cache file', async t => {
   )
 })
 
+t.test(
+  'a network tarball is handed over, a cached one is not',
+  async t => {
+    const track = drainer(t)
+    const dir = t.testdir({ 'vlt.json': '{}' })
+    t.chdir(dir)
+    unload()
+    const owns: (boolean | undefined)[] = []
+    const ends: unknown[] = []
+    const trace = await import('@vltpkg/output/trace')
+    const { PackageInfoClient } = await t.mockImport<
+      typeof import('../src/index.ts')
+    >('../src/index.ts', {
+      '@vltpkg/tar': {
+        Pool: class TrackedPool extends Pool {
+          async unpack(...args: Parameters<Pool['unpack']>) {
+            const [tarData, , , , owned] = args
+            owns.push(owned)
+            const result = await super.unpack(...args)
+            // detach an owned buffer as a worker taking it would
+            const { buffer } = tarData
+            if (
+              owned &&
+              buffer instanceof ArrayBuffer &&
+              tarData.byteLength === buffer.byteLength
+            ) {
+              structuredClone(buffer, { transfer: [buffer] })
+            }
+            return result
+          }
+        },
+      },
+      '@vltpkg/output/trace': {
+        ...trace,
+        span: (...[ev, fields]: Parameters<typeof trace.span>) => {
+          const end = trace.span(ev, fields)
+          return (f?: Parameters<typeof end>[0]) => {
+            if (ev === 'extract') ends.push(f)
+            end(f)
+          }
+        },
+      },
+    })
+    const pi = track(
+      new PackageInfoClient({ ...options, cache: dir + '/cache' }),
+    )
+    await pi.extract('abbrev@2', dir + '/net')
+    // the memory cache answers the second one
+    await pi.extract('abbrev@2', dir + '/mem')
+    t.strictSame(owns, [true, false])
+    t.match(ends[0], { how: 'fetch', bytes: tgzAbbrev.byteLength })
+    for (const d of ['net', 'mem']) {
+      t.match(
+        JSON.parse(readFileSync(`${dir}/${d}/package.json`, 'utf8')),
+        { name: 'abbrev', version: '2.0.0' },
+      )
+    }
+  },
+)
+
 t.test('falls back when the cache file will not unpack', async t => {
   const track = drainer(t)
   const dir = t.testdir({ 'vlt.json': '{}' })

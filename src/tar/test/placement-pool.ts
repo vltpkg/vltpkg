@@ -171,6 +171,45 @@ t.test('warm starts the workers; unpacking uses them', async t => {
   t.equal(version(resolve(d, 'nm/kept')), '5.0.0')
   t.equal(kept.byteLength, keptLength, 'the caller keeps its bytes')
   t.equal(version(resolve(d, 'nm/entry')), '6.0.0')
+  // an owned buffer of its own is handed over as is
+  const owned = Buffer.from(
+    new Uint8Array(makePkg('owned', '5.1.0')).buffer,
+  )
+  t.strictSame(
+    await pool.unpack(
+      owned,
+      resolve(d, 'nm/owned'),
+      undefined,
+      undefined,
+      true,
+    ),
+    unpacked('owned', '5.1.0'),
+  )
+  t.equal(version(resolve(d, 'nm/owned')), '5.1.0')
+  t.equal(
+    owned.byteLength,
+    0,
+    'an owned body is transferred, not copied',
+  )
+  // an owned view into a larger buffer is still copied
+  const view = Buffer.concat([
+    Buffer.alloc(8),
+    makePkg('view', '5.2.0'),
+  ]).subarray(8)
+  const viewLength = view.byteLength
+  await pool.unpack(
+    view,
+    resolve(d, 'nm/view'),
+    undefined,
+    undefined,
+    true,
+  )
+  t.equal(version(resolve(d, 'nm/view')), '5.2.0')
+  t.equal(
+    view.byteLength,
+    viewLength,
+    'a view into a larger buffer is copied',
+  )
   await t.rejects(
     pool.unpackCacheEntry(resolve(d, 'missing'), resolve(d, 'nm/x')),
     { code: 'ENOENT' },

@@ -855,6 +855,7 @@ export class PackageInfoClient {
           }
         }
 
+        let owned = false
         const fetchTarball = async (useCache?: false) => {
           const trustIntegrity =
             !!r.integrity &&
@@ -902,6 +903,8 @@ export class PackageInfoClient {
           }
 
           const buf = response.buffer()
+          // a network body is ours alone; a cache body may be shared
+          owned = !response.fromCache
 
           if (r.integrity) {
             // hash only network bytes checkIntegrity() skipped (trusted
@@ -967,13 +970,15 @@ export class PackageInfoClient {
           }
         }
 
+        // read before the unpack, which may take an owned buf away
+        const bytes = buf.length
         let result: UnpackResult
         try {
           const unpacked = span('tarball:unpack', {
             url: r.resolved,
-            bytes: buf.length,
+            bytes,
           })
-          result = await pool.unpack(buf, target, format, sub)
+          result = await pool.unpack(buf, target, format, sub, owned)
           unpacked()
         } catch (er) {
           throw this.#resolveError(
@@ -983,7 +988,7 @@ export class PackageInfoClient {
             { cause: er },
           )
         }
-        end({ how: 'fetch', bytes: buf.length })
+        end({ how: 'fetch', bytes })
         return { ...r, ...result }
       }
 
