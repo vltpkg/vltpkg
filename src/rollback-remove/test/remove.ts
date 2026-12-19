@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import t from 'tap'
 import { join, relative } from 'node:path'
-import { readdirSync } from 'node:fs'
+import { readdirSync, writeFileSync } from 'node:fs'
 import { __CODE_SPLIT_SCRIPT_NAME } from '../src/remove.ts'
 
 const env = {
@@ -31,13 +31,15 @@ t.test('run the remover', async t => {
   t.strictSame(readDirs(dir), ['a/b', 'a/c', 'd/e', 'd/f'])
 
   t.chdir(dir)
+  writeFileSync('.VLT.DELETE.1', 'a/b\0./d\0')
 
-  spawnSync(process.execPath, [__CODE_SPLIT_SCRIPT_NAME], {
-    // verify that it works if it's all chunked weird
-    input: Buffer.from('a/b\x00./d\x00'),
-    env,
-  })
+  const { status } = spawnSync(
+    process.execPath,
+    [__CODE_SPLIT_SCRIPT_NAME, '.VLT.DELETE.1'],
+    { env },
+  )
 
+  t.equal(status, 0)
   t.strictSame(readDirs(dir), ['a/c'])
 })
 
@@ -53,5 +55,22 @@ t.test('no input', async t => {
     env,
   })
 
+  t.strictSame(readDirs(dir), ['a/b'])
+})
+
+t.test('missing list file', async t => {
+  const dir = t.testdir({
+    a: { b: '' },
+  })
+
+  t.chdir(dir)
+
+  const { status } = spawnSync(
+    process.execPath,
+    [__CODE_SPLIT_SCRIPT_NAME, '.VLT.DELETE.1'],
+    { env },
+  )
+
+  t.equal(status, 0)
   t.strictSame(readDirs(dir), ['a/b'])
 })

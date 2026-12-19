@@ -13,12 +13,6 @@ const mockRollbackRemove = async (
     cmd: string
     args: string[]
     options: SpawnOptions
-    written: Buffer[]
-    stdinEnded: boolean
-    stdin: {
-      write: (chunk: Buffer) => any
-      end: () => any
-    }
     reffed: boolean
     unref: () => any
   }
@@ -34,12 +28,6 @@ const mockRollbackRemove = async (
       cmd,
       args,
       options,
-      written: [] as Buffer[],
-      stdinEnded: false,
-      stdin: {
-        write: (chunk: Buffer) => cp.written.push(chunk),
-        end: () => (cp.stdinEnded = true),
-      },
       reffed: true,
       unref: () => (cp.reffed = false),
     }
@@ -104,16 +92,37 @@ t.test('delete some stuff', async t => {
   remover.confirm()
   t.matchStrict(getSpawn(), {
     cmd: process.execPath,
-    args: [/[\\/]remove\.ts$/],
-    options: { detached: true },
-    written: [
-      /^a[\\/]\.VLT\.DELETE\.[0-9]+\.b\x00$/,
-      /^.[\\/]\.VLT\.DELETE\.[0-9]+\.d\x00$/,
-    ],
-    stdinEnded: true,
+    args: [/[\\/]remove\.ts$/, /^a[\\/]\.VLT\.DELETE\.[0-9]+$/],
+    options: { detached: true, stdio: 'ignore' },
     reffed: false,
   })
+  t.matchStrict(
+    readFileSync(getSpawn().args[1]!, 'utf8').split('\0'),
+    [
+      /^a[\\/]\.VLT\.DELETE\.[0-9]+\.b$/,
+      /^.[\\/]\.VLT\.DELETE\.[0-9]+\.d$/,
+    ],
+  )
 })
+
+t.test(
+  'writes the list beside the shallowest parked entry',
+  async t => {
+    const { remover, getSpawn } = await mockRollbackRemove(t, {
+      testdir: { x: { y: { z: '' } } },
+    })
+
+    await remover.rm('x/y/z')
+    await remover.rm('x/y')
+    remover.confirm()
+    const list = getSpawn().args[1]!
+    t.match(list, /^x[\\/]\.VLT\.DELETE\.[0-9]+$/)
+    t.matchStrict(readFileSync(list, 'utf8').split('\0'), [
+      /^x[\\/]y[\\/]\.VLT\.DELETE\.[0-9]+\.z$/,
+      /^x[\\/]\.VLT\.DELETE\.[0-9]+\.y$/,
+    ])
+  },
+)
 
 t.test('do not delete some stuff', async t => {
   const { remover, hasSpawned } = await mockRollbackRemove(t, {
@@ -183,6 +192,7 @@ t.test('deno', async t => {
       '--unstable-node-globals',
       '--unstable-bare-node-builtins',
       /[\\/]remove\.ts$/,
+      /\.VLT\.DELETE\.[0-9]+$/,
     ],
     options: {
       detached: true,
@@ -220,6 +230,7 @@ t.test('deno + windows', async t => {
       '--unstable-node-globals',
       '--unstable-bare-node-builtins',
       /[\\/]remove\.ts$/,
+      /\.VLT\.DELETE\.[0-9]+$/,
     ],
     options: {
       detached: false,
