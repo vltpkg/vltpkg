@@ -45,6 +45,7 @@ const getOptionalFailedNodeRemover = (node: Node, diff?: Diff) => {
 /**
  * Extract a single node to the file system.
  * Returns a promise that resolves when the extraction is complete.
+ * `fresh`: the project has no store dir yet, so nothing is in the way.
  */
 export const extractNode = async (
   node: Node,
@@ -53,6 +54,7 @@ export const extractNode = async (
   options: SpecOptions,
   packageInfo: PackageInfoClient,
   diff?: Diff,
+  fresh = false,
 ): Promise<ExtractResult> => {
   node.extracted = true
   const target = node.resolvedLocation(scurry)
@@ -101,7 +103,7 @@ export const extractNode = async (
 
   try {
     // nothing to move away on a fresh tree
-    if (lstatSync(target, { throwIfNoEntry: false })) {
+    if (!fresh && lstatSync(target, { throwIfNoEntry: false })) {
       await remover.rm(target)
     }
 

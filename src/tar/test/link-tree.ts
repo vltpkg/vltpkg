@@ -78,8 +78,8 @@ const makeEntry = (t: Test, symlink = false) => {
 const errno = (code: string) =>
   Object.assign(new Error(code), { code }) as NodeJS.ErrnoException
 
-// link-tree.ts's imports, loaded once: none of them calls linkSync,
-// the only fs function mockFS replaces
+// link-tree.ts's imports, loaded once with the real node:fs, so the
+// fs functions mockFS replaces only reach link-tree.ts itself
 const shared = {
   rimraf: await import('rimraf'),
   '../src/clonefile.ts': await import('../src/clonefile.ts'),
@@ -395,20 +395,49 @@ t.test('store miss creates nothing', async t => {
     t.equal(linkFromStore(entry, target), false)
     t.equal(existsSync(dirname(target)), false)
   })
-  t.test('entry not a directory', async t => {
-    const { entry, target } = makeEntry(t)
-    rmSync(entry, { recursive: true })
-    t.equal(linkFromStore(entry, target), false)
-    writeFileSync(entry, 'x')
-    t.equal(linkFromStore(entry, target), false)
-    t.equal(existsSync(dirname(target)), false)
-  })
   t.test('symlinked target parent', async t => {
     const { entry } = makeEntry(t, true)
     const target = resolve(entry, '../../link/pkg')
     t.equal(linkFromStore(entry, target), false)
     t.strictSame(readdirSync(resolve(entry, '../../real')), [])
   })
+})
+
+t.test('entry gone or not a directory: discarded', async t => {
+  const discarded = (t: Test, entry: string, target: string) => {
+    noTrace(t, target)
+    t.equal(existsSync(entry), false, 'entry removed')
+    t.equal(
+      existsSync(storeIndexPath(entry)),
+      false,
+      'sidecar removed',
+    )
+  }
+  t.test('gone', async t => {
+    for (const copy of [false, true]) {
+      const { entry, target } = makeEntry(t)
+      rmSync(entry, { recursive: true })
+      t.equal(linkFromStore(entry, target, { copy }), false)
+      discarded(t, entry, target)
+    }
+  })
+  // Windows reports ENOENT here, so ENOTDIR is mocked
+  const file = async (t: Test, copy: boolean) => {
+    const { entry, target } = makeEntry(t)
+    rmSync(entry, { recursive: true })
+    writeFileSync(entry, 'x')
+    const fail = () => {
+      throw errno('ENOTDIR')
+    }
+    const { linkFromStore } = await mockFS(
+      t,
+      copy ? { readFileSync: fail } : { linkSync: fail },
+    )
+    t.equal(linkFromStore(entry, target, { copy }), false)
+    discarded(t, entry, target)
+  }
+  t.test('a file, linking', t => file(t, false))
+  t.test('a file, copying', t => file(t, true))
 })
 
 t.test('index without package.json', async t => {
@@ -586,6 +615,19 @@ t.test('other link errors throw and clean up', async t => {
     noTrace(t, target)
     t.equal(existsSync(storeIndexPath(entry)), true, 'entry kept')
   }
+})
+
+t.test('rename errors with nothing in the way throw', async t => {
+  const { entry, target } = makeEntry(t)
+  const { linkFromStore } = await mockFS(t, {
+    renameSync: (from: FS.PathLike, to: FS.PathLike) => {
+      if (String(to) === target) throw errno('EPERM')
+      FS.renameSync(from, to)
+    },
+  })
+  t.throws(() => linkFromStore(entry, target), { code: 'EPERM' })
+  noTrace(t, target)
+  t.equal(existsSync(storeIndexPath(entry)), true, 'entry kept')
 })
 
 t.test('name clash (case-insensitive target) is a miss', async t => {
