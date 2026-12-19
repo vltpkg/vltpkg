@@ -2,7 +2,6 @@ import { format, styleText } from 'node:util'
 import { asRootError, findRootError } from '@vltpkg/output/error'
 import { isError } from '@vltpkg/types'
 import { setVltJsonOnly } from '@vltpkg/workspaces'
-import { loadPackageJson } from 'package-json-from-dist'
 import { getSortedKeys } from './config/definition.ts'
 import { Config } from './config/index.ts'
 import {
@@ -18,19 +17,13 @@ import { loadCommand } from './load-command.ts'
 import { mark } from '@vltpkg/output/trace'
 import { notifyUpdate } from './update-notifier.ts'
 import { watchMirrorNotice } from './mirror-notice.ts'
+import { version } from './version.ts'
 
 export type {
   Command,
   CommandFn,
   CommandUsage,
 } from './load-command.ts'
-
-const { version } = loadPackageJson(
-  import.meta.filename,
-  process.env.__VLT_INTERNAL_CLI_PACKAGE_JSON,
-) as {
-  version: string
-}
 
 const loadVlt = async (cwd: string, argv: string[]) => {
   try {

@@ -37,6 +37,14 @@ export const isBin = (value: unknown): value is Bin =>
   BINS.includes(value as Bin)
 
 export const run = async (command?: keyof Commands) => {
+  // a bare --version needs nothing but the version
+  const [arg, ...rest] = process.argv.slice(2)
+  if (!rest.length && (arg === '--version' || arg === '-v')) {
+    const { version } = await import('@vltpkg/cli-sdk/version')
+
+    console.log(version)
+    return
+  }
   if (command) {
     process.argv.splice(2, 0, command)
   }
