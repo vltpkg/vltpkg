@@ -63,6 +63,10 @@ t.test('malformed index is a miss', async t => {
     ['dirs', { ...valid, dirs: 'bin' }],
     ['files', { ...valid, files: {} }],
     ['manifest object', { ...valid, manifest: {} }],
+    [
+      'normalizedManifest object',
+      { ...valid, normalizedManifest: {} },
+    ],
     ['file not array', { ...valid, files: ['a'] }],
     ['file length', { ...valid, files: [['a', 1]] }],
     ['file size', { ...valid, files: [['a', '1', 0]] }],
@@ -109,6 +113,7 @@ t.test('storeIndexManifest', async t => {
   t.strictSame(storeIndexManifest(pj({}), false), {
     scripts: false,
     manifest: '{}',
+    normalizedManifest: '{}',
   })
   const full = {
     name: 'a',
@@ -121,7 +126,17 @@ t.test('storeIndexManifest', async t => {
     name: 'a',
     version: '1.2.3',
     manifest: JSON.stringify(full),
+    normalizedManifest:
+      '{"name":"a","version":"1.2.3","scripts":{"test":"x"},' +
+      '"author":{"name":"someone","writeAccess":false,"isPublisher":false}}',
   })
+  for (const bad of [{ version: '' }, { name: 'node_modules' }]) {
+    t.strictSame(
+      storeIndexManifest(pj(bad), false),
+      { scripts: false, ...bad, manifest: JSON.stringify(bad) },
+      'no normalizedManifest if normalizing throws',
+    )
+  }
   t.strictSame(
     storeIndexManifest(
       pj({ name: 'a', dependencies: { b: 1 } }),
@@ -196,7 +211,12 @@ t.test('storeIndexManifest', async t => {
       Buffer.from('\uFEFF' + JSON.stringify({ name: 'bom' })),
       false,
     ),
-    { scripts: false, name: 'bom', manifest: '{"name":"bom"}' },
+    {
+      scripts: false,
+      name: 'bom',
+      manifest: '{"name":"bom"}',
+      normalizedManifest: '{"name":"bom"}',
+    },
     'leading BOM',
   )
   t.throws(() => storeIndexManifest(Buffer.from('{nope'), false), {

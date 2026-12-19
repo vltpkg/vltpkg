@@ -4,7 +4,11 @@ import type { RollbackRemove } from '@vltpkg/rollback-remove'
 import { PackageJson } from '@vltpkg/package-json'
 import { getOptions } from '@vltpkg/spec'
 import type { Spec } from '@vltpkg/spec'
-import { expandNormalizedManifestSymbols } from '@vltpkg/types'
+import {
+  asManifest,
+  expandNormalizedManifestSymbols,
+  normalizeManifest,
+} from '@vltpkg/types'
 import type { NormalizedManifest } from '@vltpkg/types'
 import { resolve } from 'node:path'
 import { PathScurry } from 'path-scurry'
@@ -808,6 +812,8 @@ t.test('global store index data', async t => {
     bin: './cli.js',
     scripts: { install: 'x' },
   }
+  const lockfileForm = (m: NormalizedManifest | undefined) =>
+    JSON.stringify(m && expandNormalizedManifestSymbols(m))
 
   t.test('same manifest as reading it from disk', async t => {
     const dir = t.testdir({
@@ -818,13 +824,53 @@ t.test('global store index data', async t => {
       manifest: JSON.stringify(pkg),
       bindingGyp: true,
     })
-    const lockfileForm = (m: NormalizedManifest | undefined) =>
-      JSON.stringify(m && expandNormalizedManifestSymbols(m))
     t.equal(
       lockfileForm(node.manifest),
       lockfileForm(new PackageJson().read(dir)),
     )
     t.equal(node.bindingGyp, true)
+  })
+
+  t.test(
+    'pre-normalized manifest: same as reading it from disk',
+    async t => {
+      const raw = { ...pkg, maintainers: ['M <m@example.com>'] }
+      const dir = t.testdir({
+        'package.json': JSON.stringify(raw, null, 2),
+      })
+      const node = storeNode()
+      await run(node, {
+        // as the store index holds it
+        manifest: lockfileForm(
+          normalizeManifest(asManifest(structuredClone(raw))),
+        ),
+        normalized: true,
+      })
+      t.equal(
+        lockfileForm(node.manifest),
+        lockfileForm(new PackageJson().read(dir)),
+      )
+    },
+  )
+
+  t.test('pre-normalized manifest: same checks', async t => {
+    for (const manifest of [
+      JSON.stringify({ name: '../x', version: '1.2.3' }),
+      JSON.stringify({ name: 'store-pkg', version: '' }),
+    ]) {
+      const node = storeNode()
+      await run(node, { manifest, normalized: true })
+      t.equal(node.manifest, undefined)
+    }
+    const node = storeNode()
+    await run(node, {
+      manifest: JSON.stringify({
+        name: 'store-pkg',
+        bin: { '../a': '../../b' },
+      }),
+      normalized: true,
+    })
+    t.strictSame(node.manifest?.bin, { a: 'b' })
   })
 
   t.test('existing manifest kept', async t => {

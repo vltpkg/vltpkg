@@ -156,6 +156,10 @@ export type Resolution = {
 export type ExtractResolution = Resolution & {
   /** the package.json as JSON text, if the index has it */
   manifest?: string
+  /**
+   * `manifest` is normalized (symbols expanded), reify only checks it
+   */
+  normalized?: boolean
   /** true if the package has a root binding.gyp */
   bindingGyp?: boolean
 }
@@ -796,7 +800,8 @@ export class PackageInfoClient {
             end({ how })
             return {
               ...r,
-              manifest: index.manifest,
+              manifest: index.normalizedManifest ?? index.manifest,
+              normalized: index.normalizedManifest !== undefined,
               // implies scripts, so most packages skip the scan
               bindingGyp:
                 index.scripts &&

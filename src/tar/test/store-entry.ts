@@ -242,19 +242,36 @@ t.test('verifyStoreEntry', async t => {
   })
 
   t.test('manifest', async t => {
-    const edit = (entry: string, manifest?: string) => {
+    const edit = (
+      entry: string,
+      manifest?: string,
+      normalizedManifest?: string,
+    ) => {
       const sidecar = storeIndexPath(entry)
       const index = JSON.parse(readFileSync(sidecar, 'utf8'))
-      writeFileSync(sidecar, JSON.stringify({ ...index, manifest }))
+      writeFileSync(
+        sidecar,
+        JSON.stringify({ ...index, manifest, normalizedManifest }),
+      )
     }
     t.test('older sidecar without it', async t => {
       const { entry } = makeEntry(t)
       edit(entry)
       t.equal(verifyStoreEntry(entry, tar), undefined)
     })
+    t.test('older sidecar with package.json as is', async t => {
+      const { entry } = makeEntry(t)
+      edit(entry, pj)
+      t.equal(verifyStoreEntry(entry, tar), undefined)
+    })
     t.test('differs', async t => {
       const { entry } = makeEntry(t)
       edit(entry, '{"name":"pkg","version":"1.0.1"}')
+      t.equal(verifyStoreEntry(entry, tar), 'index differs')
+    })
+    t.test('normalized differs', async t => {
+      const { entry } = makeEntry(t)
+      edit(entry, undefined, '{"name":"pkg","version":"1.0.1"}')
       t.equal(verifyStoreEntry(entry, tar), 'index differs')
     })
     t.test('lossy JSON values round-trip', async t => {
