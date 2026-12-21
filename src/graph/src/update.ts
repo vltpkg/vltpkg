@@ -181,6 +181,8 @@ export const update = async (
     )
   }
 
+  // an update re-picks ranges with the registry's freshness, not a day's
+  options.packageInfo.freshManifests()
   let result: UpdateResult
   try {
     const done = graphStep('build')

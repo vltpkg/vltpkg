@@ -4499,7 +4499,7 @@ t.test('cache manifests', async t => {
       )!,
     )
     // age the file mtime past the max cache age
-    const old = new Date(Date.now() - 1000 * 60 * 60 * 24)
+    const old = new Date(Date.now() - 1000 * 60 * 60 * 25)
     await utimes(cachePath, old, old)
 
     // the real check here is code coverage that we only get
@@ -4515,6 +4515,47 @@ t.test('cache manifests', async t => {
     ).catch(() => [])
     t.equal(filesAfterAgain.length, 1, 'cache directory was created')
   })
+
+  await t.test(
+    'a picked manifest is reused for a day, for 5 minutes after freshManifests()',
+    async t => {
+      await rm(pathResolve(xdgDir, 'package-info'), {
+        recursive: true,
+        force: true,
+      }).catch(() => {})
+
+      const spec = Spec.parseArgs('abbrev@2.0.0', opts)
+      const pi = new PackageInfoClient(opts)
+      await pi.manifest(spec)
+      await pi.drain()
+      const cachePath = pathResolve(
+        xdgDir,
+        'package-info',
+        pi._manifestCachePath(
+          spec,
+          opts as PackageInfoClientRequestOptions,
+        )!,
+      )
+      // a marker shows the manifest was read from disk
+      const marked = { ...pakuAbbrev.versions['2.0.0'], marked: true }
+      writeFileSync(cachePath, JSON.stringify(marked), 'utf8')
+      const old = new Date(Date.now() - 1000 * 60 * 30)
+      await utimes(cachePath, old, old)
+
+      const install = new PackageInfoClient(opts)
+      t.strictSame(await install.manifest(spec), marked, 'reused')
+      await install.drain()
+
+      const update = new PackageInfoClient(opts)
+      update.freshManifests()
+      t.strictSame(
+        await update.manifest(spec),
+        pakuAbbrev.versions['2.0.0'],
+        'picked again',
+      )
+      await update.drain()
+    },
+  )
 
   await t.test('legacy cache entry format', async t => {
     // clean up current cache directory
@@ -6441,7 +6482,7 @@ t.test('prefetchResolve', async t => {
         t.strictSame(await lookUp(t, 0), cached)
       })
       t.test('stale', async t => {
-        t.strictSame(await lookUp(t, 1000 * 60 * 60 * 24), {
+        t.strictSame(await lookUp(t, 1000 * 60 * 60 * 25), {
           name: 'abbrev',
           version: '2.0.0',
           __VLT_PACKUMENT: true,

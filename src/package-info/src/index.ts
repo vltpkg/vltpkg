@@ -260,8 +260,9 @@ export type PackageInfoClientExtractOptions =
     names?: string[]
   }
 
-// the maximum duration of a manifest cache file
-const manifestCacheMaxAge = 5 * 60 * 1000
+// the maximum duration of a manifest cache file: a day, so a range
+// picked once is not re-picked from its packument on every install
+const manifestCacheMaxAge = 24 * 60 * 60 * 1000
 
 /**
  * Anything that needs to build a registry URL fails with a `ECONFIG`
@@ -375,6 +376,13 @@ export class PackageInfoClient {
   // `${registry}${name}` of every packument served as a vlt packument type
   #vltPackuments = new Set<string>()
   #manifestCacheMinAge = Date.now() - manifestCacheMaxAge
+  /**
+   * Reuse cached manifests for 5 minutes only, the registry's max-age,
+   * instead of a day: an update is run to see new releases.
+   */
+  freshManifests() {
+    this.#manifestCacheMinAge = Date.now() - 5 * 60 * 1000
+  }
   #cachePath: string
   #storeRoot: string
   #storeLinker: StoreLinker

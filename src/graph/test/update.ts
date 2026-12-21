@@ -24,6 +24,7 @@ const createMockPackageInfo = (
 ) =>
   ({
     ...mockPackageInfoBase,
+    freshManifests: () => {},
     ...overrides,
   }) as unknown as PackageInfoClient
 
@@ -111,6 +112,7 @@ t.beforeEach(() => {
 })
 
 t.test('update', async t => {
+  let log = ''
   const options = {
     projectRoot: t.testdirName,
     scurry: {},
@@ -119,8 +121,12 @@ t.test('update', async t => {
         return { name: 'my-project', version: '1.0.0' }
       },
     },
+    packageInfo: {
+      freshManifests() {
+        log += 'packageInfo.freshManifests\n'
+      },
+    },
   } as unknown as UpdateOptions
-  let log = ''
 
   const update = mockUpdate(t, {
     '../src/ideal/build-ideal-from-starting-graph.ts': {
@@ -156,6 +162,7 @@ t.test('update', async t => {
   const expected =
     [
       'GraphModifier.maybeLoad',
+      'packageInfo.freshManifests',
       'build-ideal-from-starting-graph',
       'actual.load',
       'reify',
@@ -330,6 +337,7 @@ t.test(
         }
       },
       prefetchResolve: () => () => {},
+      freshManifests: () => {},
     } as unknown as PackageInfoClient
     const pkg = (
       name: string,
@@ -652,6 +660,7 @@ t.test('update target re-resolves only matching deps', async t => {
       }
     },
     prefetchResolve: () => () => {},
+    freshManifests: () => {},
   } as unknown as PackageInfoClient
   const dir = t.testdir({
     'package.json': JSON.stringify({
@@ -796,6 +805,7 @@ t.test('update target moves one git pin', async t => {
       }
     },
     prefetchResolve: () => () => {},
+    freshManifests: () => {},
   } as unknown as PackageInfoClient
   const dir = t.testdir({
     'package.json': JSON.stringify({
