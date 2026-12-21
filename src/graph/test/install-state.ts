@@ -28,11 +28,13 @@ import type {
 let modifiers: unknown
 const fsReads: string[] = []
 const fs = await import('node:fs')
+const { find } = await import('@vltpkg/vlt-json')
 const { detachLinks, removeInstallState, startInstallState } =
   await t.mockImport<typeof import('../src/install-state.ts')>(
     '../src/install-state.ts',
     {
       '@vltpkg/vlt-json': {
+        find,
         load: (_: string, validate: (x: unknown) => void) => {
           if (modifiers !== undefined) validate(modifiers)
           return modifiers
@@ -614,6 +616,53 @@ t.test('what an install may skip or record', async t => {
       }),
     })
     t.notOk(res.state)
+  })
+
+  await t.test('the entry of a bare install', async t => {
+    const { projectRoot, graph, options, path, age } = setup(t)
+    age()
+    t.intercept(process, 'argv', {
+      value: ['node', 'vlt', 'install'],
+    })
+    // its own module: the entry is taken once per process
+    const { startInstallState } = await t.mockImport<
+      typeof import('../src/install-state.ts')
+    >('../src/install-state.ts', {
+      '@vltpkg/vlt-json': {
+        find: () => path('user.json'),
+        load: () => undefined,
+      },
+    })
+    const entry = (o: InstallStateOptions) => {
+      const data = lockfile({ [a]: [0, 'a'], [b]: [0, 'b'] })
+      const { state } = startInstallState(o)
+      state?.setReplay(graph, data, data, false)
+      state?.save(graph)
+      return (
+        JSON.parse(readFileSync(path(stateFile), 'utf8')) as {
+          entry?: string
+        }
+      ).entry
+    }
+    // not a nested vlt: no VLT_* env from a parent
+    t.intercept(process, 'env', { value: {} })
+    t.type(entry(options), 'string', 'recorded')
+    t.equal(
+      entry({ ...options, cleanInstall: true }),
+      undefined,
+      'ci',
+    )
+    t.equal(
+      entry({
+        ...options,
+        fullMonorepo: Monorepo.load(projectRoot, {
+          config: { packages: [] },
+          load: {},
+        }),
+      }),
+      undefined,
+      'a workspace config',
+    )
   })
 
   await t.test('an unreadable input', async t => {

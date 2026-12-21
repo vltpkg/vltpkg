@@ -121,6 +121,11 @@
       "import": {
         "default": "./src/version.ts"
       }
+    },
+    "./up-to-date": {
+      "import": {
+        "default": "./src/up-to-date.ts"
+      }
     }
   },
   "files": [

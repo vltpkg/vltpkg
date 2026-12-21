@@ -60,6 +60,36 @@ t.test('a repeated install is up to date', async t => {
   t.equal(status, 0)
 })
 
+t.test('a silent install with nothing to do', async t => {
+  const { status } = await runMultiple(t, ['i', 'abbrev'], {
+    match: ['status'],
+    test: async ({ t, dirs, run }) => {
+      const file = (f: string) => join(dirs.project, f)
+      const lockfiles = () =>
+        ['vlt-lock.json', 'node_modules/.vlt-lock.json'].map(f =>
+          readFileSync(file(f), 'utf8'),
+        )
+      const silent = ['install', '--view=silent']
+      t.equal((await run(silent)).status, 0, 'recorded')
+      const before = lockfiles()
+      const hit = await run(silent)
+      // an env the recorded state does not match: the full CLI
+      const full = await run(silent, { env: { VLT_SMOKE_MISS: '1' } })
+      for (const { status, stdout, stderr } of [hit, full]) {
+        t.strictSame([status, stdout, stderr], [0, '', ''])
+      }
+      t.strictSame(lockfiles(), before, 'lockfiles unchanged')
+      rmSync(file('node_modules/abbrev'), { recursive: true })
+      t.equal((await run(silent)).status, 0)
+      t.ok(
+        lstatSync(file('node_modules/abbrev')).isSymbolicLink(),
+        'linked again',
+      )
+    },
+  })
+  t.equal(status, 0)
+})
+
 t.test('tty', { skip: process.platform === 'win32' }, async t => {
   const { status, output } = await runMultiple(t, ['i', 'abbrev'], {
     tty: true,
