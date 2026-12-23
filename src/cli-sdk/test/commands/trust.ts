@@ -1,5 +1,6 @@
 import { PackageJson } from '@vltpkg/package-json'
 import * as RC from '@vltpkg/registry-client'
+import assert from 'node:assert'
 import { styleText } from 'node:util'
 import t from 'tap'
 import type { Test } from 'tap'
@@ -22,6 +23,10 @@ type Reply = {
 }
 const sent: Sent[] = []
 let reply: (url: string) => Reply
+// what request() would send as the authorization header
+const tokens: (string | undefined)[] = []
+let client:
+  { registryKeys: string[]; defaultRegistryKey?: string } | undefined
 // scripted prompt
 let tty: boolean
 let answer: boolean | undefined
@@ -35,6 +40,13 @@ const Trust = await t.mockImport<
   '@vltpkg/registry-client': {
     ...RC,
     RegistryClient: class {
+      registryKeys: string[]
+      defaultRegistryKey?: string
+      constructor(options: RC.RegistryClientOptions) {
+        this.registryKeys = RC.registryKeys(options)
+        this.defaultRegistryKey = RC.defaultRegistryKey(options)
+        client = this
+      }
       async request(
         url: URL,
         { method, useCache, headers, otp, body }: Omit<Sent, 'url'>,
@@ -47,6 +59,14 @@ const Trust = await t.mockImport<
           otp,
           ...(body !== undefined && { body }),
         })
+        tokens.push(
+          await RC.getTokenByURL(
+            String(url),
+            '',
+            this.registryKeys,
+            this.defaultRegistryKey,
+          ),
+        )
         return reply(String(url))
       }
     },
@@ -127,6 +147,7 @@ const noRepository =
 
 t.beforeEach(() => {
   sent.length = 0
+  tokens.length = 0
   questions.length = 0
   tty = false
   answer = undefined
@@ -646,6 +667,38 @@ t.test('the package in the current directory', async t => {
       t.strictSame(sent, [])
     })
   }
+
+  t.test('sends its VLT_TOKEN_<key>', async t => {
+    process.env.VLT_TOKEN_https_p_example_acme_pub = 'tok'
+    t.teardown(() => {
+      delete process.env.VLT_TOKEN_https_p_example_acme_pub
+    })
+    const packageJson = local(t, { name: PKG, repository: REPO })
+    await Trust.command(
+      mkConf(['list'], { packageJson, registry: undefined }),
+    )
+    reply = created
+    await github(packageJson)
+    await Trust.command(
+      mkConf(['revoke'], {
+        packageJson,
+        registry: undefined,
+        id: ID,
+      }),
+    )
+    t.strictSame(tokens, Array(3).fill('Bearer tok'))
+    assert(client)
+    t.equal(
+      await RC.getTokenByURL(
+        'https://p-example/acme/pub/-/package/@acme%2futils/trust',
+        '',
+        client.registryKeys,
+        client.defaultRegistryKey,
+      ),
+      undefined,
+      'not sent to a lookalike host',
+    )
+  })
 
   t.test('no registry anywhere', async t => {
     const packageJson = local(t, {
