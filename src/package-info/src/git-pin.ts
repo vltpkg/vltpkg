@@ -135,6 +135,8 @@ const readHead = async (
   if (!res) return undefined
   const { statusCode, body } = res
   if (statusCode !== 200) {
+    // eg an empty gzip body
+    body.on('error', () => {})
     body.resume()
     return undefined
   }

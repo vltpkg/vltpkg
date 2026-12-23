@@ -61,7 +61,7 @@ const fullSha = /^[0-9a-f]{40}$/
 // serve a ref's archive oddly, the archive at a sha as is:
 // `slow` sends its head and the rest only to a client still there,
 // `short` only its head, `drop` its head then hangs up, `redir`
-// redirects everything to `labby`
+// redirects everything to `labby`, its empty body labeled gzip
 const requests: string[] = []
 const served = new Map<string, Buffer>()
 // `slow` urls the client went away from before the rest was sent
@@ -81,6 +81,7 @@ const handler = (req: IncomingMessage, res: ServerResponse) => {
   if (host === 'redir') {
     res.statusCode = 302
     res.setHeader('location', `/labby/o/r/${ish}`)
+    res.setHeader('content-encoding', 'gzip')
     return res.end()
   }
   try {

@@ -74,6 +74,8 @@ export const fetchResolve = async (
       },
     )
     if (response.statusCode !== 207) {
+      // eg an empty gzip body
+      response.body.on('error', () => {})
       response.body.resume()
       return
     }
