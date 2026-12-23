@@ -288,34 +288,41 @@ const localRepository = (
  * The URL of the registry's `-/package/<name>/trust` route, or of the
  * trusted publisher `id` under it. The registry is the local package's
  * `publishConfig.registry` when that package is `name`, as for
- * `vlt publish`, else the configured one.
+ * `vlt publish`, else the configured one. It is returned too, for the
+ * client to send its token.
  */
 const trustUrl = async (
   conf: LoadedConfig,
   name: string,
   id?: string,
-): Promise<URL> => {
+): Promise<{ url: URL; registry: string }> => {
   const registry = registryBase(
     localPublishRegistry(conf, name) ?? (await resolveRegistry(conf)),
   )
   const path = `-/package/${name.replace('/', '%2f')}/trust`
-  return new URL(
-    id ? `${path}/${encodeURIComponent(id)}` : path,
+  return {
+    url: new URL(
+      id ? `${path}/${encodeURIComponent(id)}` : path,
+      registry,
+    ),
     registry,
-  )
+  }
 }
 
 /** An uncached request to a trust route, `body` sent as JSON. */
 const trustRequest = async (
   conf: LoadedConfig,
-  url: URL,
+  { url, registry }: { url: URL; registry: string },
   message: string,
   method: 'GET' | 'POST' | 'DELETE' = 'GET',
   body?: unknown,
 ): Promise<CacheEntry> => {
   let response: CacheEntry
   try {
-    response = await new RegistryClient(conf.options).request(url, {
+    response = await new RegistryClient({
+      ...conf.options,
+      registry,
+    }).request(url, {
       method,
       useCache: false,
       headers: {
@@ -393,7 +400,7 @@ const github = async (
     )
   }
   // the registry is resolved, or prompted for, before the question
-  const url = await trustUrl(conf, name)
+  const target = await trustUrl(conf, name)
   if (!o.yes) {
     const s = styles(styleTextStderr)
     stderr(
@@ -416,7 +423,7 @@ const github = async (
   }
   const response = await trustRequest(
     conf,
-    url,
+    target,
     'Failed to create trusted publisher',
     'POST',
     [config],
