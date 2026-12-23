@@ -1,5 +1,6 @@
 import t from 'tap'
 import { Readable } from 'node:stream'
+import { createGunzip } from 'node:zlib'
 import type { RegistryClient } from '@vltpkg/registry-client'
 import { fetchResolve } from '../src/resolve-batch.ts'
 import type { ResolveRecord } from '../src/resolve-batch.ts'
@@ -116,6 +117,15 @@ t.test('fetchResolve', async t => {
       body: Readable.from(['']),
     }))
     t.equal((await collect(c, { roots })).length, 0)
+  })
+
+  t.test('gives up on a non-207 with an empty gzip body', async t => {
+    const body = createGunzip()
+    const closed = new Promise(res => body.on('close', res))
+    const c = client(() => ({ statusCode: 404, body: body.end() }))
+    t.equal((await collect(c, { roots })).length, 0)
+    // its error, with no listener, would be thrown
+    await closed
   })
 
   t.test('gives up when the request throws', async t => {
