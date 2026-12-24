@@ -1013,6 +1013,29 @@ t.test('query', async t => {
         },
       )
 
+    await t.test('expect-results with an empty scope', async t => {
+      logged.length = 0
+      const Command = await mockQueryWithStdout(t)
+      const run = (expected: string) => {
+        const values: Record<string, string> = {
+          scope: '#nonexistent',
+          view: 'human',
+          'expect-results': expected,
+        }
+        return Command.command({
+          positionals: ['*'],
+          values,
+          options,
+          get: (key: string) => values[key],
+        } as unknown as LoadedConfig)
+      }
+
+      await t.rejects(run('>0'), /Unexpected number of items/)
+      t.equal(logged.length, 0, 'validate before printing a message')
+      t.equal((await run('0')).edges.length, 0)
+      t.equal(logged.length, 0, 'stay quiet when zero is expected')
+    })
+
     await t.test('scope query matches nothing', async t => {
       logged.length = 0
       const Command = await mockQueryWithStdout(t)
@@ -1129,6 +1152,33 @@ t.test('query', async t => {
         },
       }
     }
+
+    await t.test(
+      'expect-results with no matching workspaces',
+      async t => {
+        logged.length = 0
+        const { Command, options } = await setupWorkspace(t)
+        const values: Record<string, string | string[]> = {
+          workspace: ['nonexistent'],
+          view: 'human',
+          'expect-results': '5',
+        }
+        await t.rejects(
+          Command.command({
+            positionals: ['*'],
+            values,
+            options,
+            get: (key: string) => values[key],
+          } as unknown as LoadedConfig),
+          /Unexpected number of items/,
+        )
+        t.equal(
+          logged.length,
+          0,
+          'validate before printing a message',
+        )
+      },
+    )
 
     await t.test('workspace filter matches nothing', async t => {
       logged.length = 0

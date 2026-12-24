@@ -143,6 +143,18 @@ const validateExpectedResult = (
   return true
 }
 
+const assertExpectedResult = (
+  conf: LoadedConfig,
+  edges: EdgeLike[],
+) => {
+  if (!validateExpectedResult(conf, edges)) {
+    throw error('Unexpected number of items', {
+      found: edges.length,
+      wanted: conf.values['expect-results'],
+    })
+  }
+}
+
 export const views = {
   json: jsonOutput,
   mermaid: mermaidOutput,
@@ -263,7 +275,8 @@ export const command: CommandFn<QueryResult> = async conf => {
     )
     scopeNodes = resultNodes
     if (scopeNodes.length === 0) {
-      if (conf.values.view === 'human') {
+      assertExpectedResult(conf, [])
+      if (!expectsResults && conf.values.view === 'human') {
         stdout(
           'No packages found matching scope query:',
           scopeQueryString,
@@ -297,7 +310,8 @@ export const command: CommandFn<QueryResult> = async conf => {
       }
     }
     if (importers.size === 0) {
-      if (conf.values.view === 'human') {
+      assertExpectedResult(conf, [])
+      if (!expectsResults && conf.values.view === 'human') {
         stdout('No matching workspaces found:', conf.values.workspace)
       }
       return {
@@ -342,12 +356,7 @@ export const command: CommandFn<QueryResult> = async conf => {
     scopeIDs: scopeIDs.length > 0 ? scopeIDs : undefined,
   })
 
-  if (!validateExpectedResult(conf, edges)) {
-    throw error('Unexpected number of items', {
-      found: edges.length,
-      wanted: conf.values['expect-results'],
-    })
-  }
+  assertExpectedResult(conf, edges)
 
   if (
     graph &&
