@@ -56,6 +56,17 @@ export const gitHostWebsites = {
   gitlab: 'https://gitlab.com/',
 }
 
+/**
+ * Paths under a project on those sites that do not stand for the project
+ * itself, eg an archive or a release asset.
+ */
+const gitHostFiles = {
+  github: /^(?!tree(\/|$))./,
+  bitbucket: /^(get|downloads|raw)\//,
+  gist: /^raw(\/|$)/,
+  gitlab: /(^|\/)(-\/|archive\.tar\.gz$)/,
+}
+
 export const defaultScopeRegistries = {
   '@jsr': 'https://npm.jsr.io/',
 }
@@ -550,13 +561,26 @@ export class Spec implements SpecLike<Spec> {
       for (const [name, origin] of Object.entries(gitHostWebsites)) {
         if (this.bareSpec.startsWith(origin)) {
           const parsed = new URL(this.bareSpec)
-          const [user, project] = parsed.pathname
+          const [user, project, ...rest] = parsed.pathname
             .replace(/\.git$/, '')
             .replace(/\/+/g, ' ')
             .trim()
             .split(' ')
           if (user && project) {
-            this.bareSpec = `${name}:${user}/${project}${parsed.hash}`
+            const path = rest.join('/')
+            // not the project itself: leave it to be fetched as is
+            if (
+              gitHostFiles[name as keyof typeof gitHostFiles].test(
+                path,
+              )
+            )
+              break
+            // https://github.com/user/project/tree/ref
+            const hash =
+              name === 'github' && rest.length > 1 ?
+                `#${rest.slice(1).join('/')}`
+              : parsed.hash
+            this.bareSpec = `${name}:${user}/${project}${hash}`
             this.spec = `${this.name}@${this.bareSpec}`
             break
           }

@@ -484,6 +484,44 @@ t.test('default git host archives', t => {
   t.end()
 })
 
+t.test('git host website urls', t => {
+  // a file on the host is fetched as is, not swapped for the project
+  for (const url of [
+    'https://github.com/a/b/archive/v1.0.0.tar.gz',
+    'https://github.com/a/b/archive/refs/tags/v1.0.0.tar.gz',
+    'https://github.com/a/b/tarball/v1.0.0',
+    'https://github.com/a/b/releases/download/v1.0.0/b-1.0.0.tgz',
+    'https://github.com/a/b/raw/main/b.tgz',
+    'https://bitbucket.org/a/b/get/v1.0.0.tar.gz',
+    'https://bitbucket.org/a/b/downloads/b-1.0.0.tgz',
+    'https://gitlab.com/a/b/-/archive/v1.0.0/b-v1.0.0.tar.gz',
+    'https://gitlab.com/a/b/c/-/archive/v1.0.0/c-v1.0.0.tar.gz',
+    'https://gitlab.com/a/b/repository/archive.tar.gz?ref=v1.0.0',
+    'https://gist.github.com/a/b/raw/c/b.tgz',
+  ]) {
+    const s = Spec.parse('x', url)
+    t.equal(s.type, 'remote', url)
+    t.equal(s.remoteURL, url)
+    t.equal(s.bareSpec, url)
+  }
+
+  for (const [url, bareSpec] of [
+    ['https://github.com/a/b/', 'github:a/b'],
+    ['https://github.com/a/b#v1', 'github:a/b#v1'],
+    ['https://github.com/a/b/tree', 'github:a/b'],
+    ['https://github.com/a/b/tree/v1', 'github:a/b#v1'],
+    ['https://github.com/a/b/tree/v1/#readme', 'github:a/b#v1'],
+    ['https://github.com/a/b/tree/feat/x', 'github:a/b#feat/x'],
+    ['https://bitbucket.org/a/b/src/main/', 'bitbucket:a/b'],
+    ['https://gitlab.com/a/b.git#v1', 'gitlab:a/b#v1'],
+  ] as const) {
+    const s = Spec.parse('x', url)
+    t.equal(s.type, 'git', url)
+    t.equal(s.bareSpec, bareSpec)
+  }
+  t.end()
+})
+
 t.test('getOptions', t => {
   t.matchSnapshot(getOptions({}), 'should get default options')
   t.strictSame(
