@@ -52,11 +52,20 @@ t.test('flushStream', async t => {
       cb()
       return true
     },
+    end: (cb: () => void) => {
+      written.push('end')
+      cb()
+    },
   })
   await flushStream(stream(0))
   t.strictSame(written, [], 'an empty stream is not written to')
   await flushStream(stream(100))
   t.strictSame(written, [''], 'a queued stream is waited on')
+  t.intercept(process, 'versions', {
+    value: { ...process.versions, bun: '1.4.2' },
+  })
+  await flushStream(stream(0))
+  t.strictSame(written, ['', 'end'], 'bun: the stream is ended')
 })
 
 t.test('getView', async t => {

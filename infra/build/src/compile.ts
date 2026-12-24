@@ -18,8 +18,11 @@ try {
   const entry = join(stage, 'launcher.js')
   writeFileSync(
     entry,
-    `import { resolve } from 'node:path'
+    `import { Console } from 'node:console'
+import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+// Bun's console.log drops what does not fit in a pipe's buffer
+globalThis.console = new Console(process.stdout, process.stderr)
 const payload = resolve(import.meta.dirname, 'payload')
 const helpers = new Set(${JSON.stringify(scripts)}.map(name => resolve(payload, name)))
 const helper = process.argv[2]

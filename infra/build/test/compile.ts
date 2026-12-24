@@ -32,7 +32,13 @@ for (const fail of [undefined, 'bundle', 'compiler']) {
               ),
             )
             t.equal(args.includes('--target=bun-linux-x64'), !fail)
-            t.match(readFileSync(args[2]!, 'utf8'), '"unzip.js"')
+            const launcher = readFileSync(args[2]!, 'utf8')
+            t.match(launcher, '"unzip.js"')
+            t.match(
+              launcher,
+              'new Console(process.stdout, process.stderr)',
+              'output goes through the stdio streams',
+            )
             if (fail === 'compiler')
               throw new Error('compiler failed')
           },

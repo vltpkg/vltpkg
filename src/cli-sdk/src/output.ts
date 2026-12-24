@@ -56,6 +56,7 @@ export const stderr = (...args: unknown[]) => console.error(...args)
 export type FlushableStream = {
   writableLength: number
   write: (chunk: string, cb: () => void) => boolean
+  end: (cb: () => void) => unknown
 }
 
 /**
@@ -65,6 +66,8 @@ export type FlushableStream = {
  */
 export const flushStream = (stream: FlushableStream) =>
   new Promise<void>(res => {
+    // Bun reports an empty queue at all times, and only end() waits for it
+    if (process.versions.bun) return void stream.end(() => res())
     if (!stream.writableLength) return res()
     stream.write('', () => res())
   })
