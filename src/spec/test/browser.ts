@@ -512,6 +512,10 @@ t.test('git host website urls', t => {
     ['https://github.com/a/b/tree/v1', 'github:a/b#v1'],
     ['https://github.com/a/b/tree/v1/#readme', 'github:a/b#v1'],
     ['https://github.com/a/b/tree/feat/x', 'github:a/b#feat/x'],
+    // only the project loses its .git
+    ['https://github.com/a/b/tree/v1.git', 'github:a/b#v1.git'],
+    ['https://github.com/a/b/tree/v1.git/', 'github:a/b#v1.git'],
+    ['https://github.com/a/b.git/tree/v1', 'github:a/b#v1'],
     ['https://bitbucket.org/a/b/src/main/', 'bitbucket:a/b'],
     ['https://gitlab.com/a/b.git#v1', 'gitlab:a/b#v1'],
   ] as const) {

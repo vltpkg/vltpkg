@@ -562,7 +562,6 @@ export class Spec implements SpecLike<Spec> {
         if (this.bareSpec.startsWith(origin)) {
           const parsed = new URL(this.bareSpec)
           const [user, project, ...rest] = parsed.pathname
-            .replace(/\.git$/, '')
             .replace(/\/+/g, ' ')
             .trim()
             .split(' ')
@@ -580,7 +579,7 @@ export class Spec implements SpecLike<Spec> {
               name === 'github' && rest.length > 1 ?
                 `#${rest.slice(1).join('/')}`
               : parsed.hash
-            this.bareSpec = `${name}:${user}/${project}${hash}`
+            this.bareSpec = `${name}:${user}/${project.replace(/\.git$/, '')}${hash}`
             this.spec = `${this.name}@${this.bareSpec}`
             break
           }
