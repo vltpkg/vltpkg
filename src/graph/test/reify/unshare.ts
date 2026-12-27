@@ -12,7 +12,7 @@ import {
 import { dirname, join, resolve } from 'node:path'
 import t from 'tap'
 import type { Test } from 'tap'
-import { unshare } from '../../src/reify/unshare.ts'
+import { replaceFile, unshare } from '../../src/reify/unshare.ts'
 
 const isWin = process.platform === 'win32'
 const files = ['package.json', 'index.js', 'bin/cli.js', 'lib/a.js']
@@ -219,4 +219,14 @@ t.test('failed: package.json still shared, retry', async t => {
       )
     })
   }
+})
+
+t.test('replaceFile: linked file keeps its content', async t => {
+  const { store, pkg } = setup(t)
+  const p = resolve(pkg, 'bin/cli.js')
+  await replaceFile(p, 0o755, Buffer.from('new'))
+  t.equal(readFileSync(p, 'utf8'), 'new')
+  t.equal(readFileSync(resolve(store, 'bin/cli.js'), 'utf8'), 'cli')
+  t.strictSame(readdirSync(resolve(pkg, 'bin')), ['cli.js'])
+  if (!isWin) t.equal(statSync(p).mode & 0o777, 0o755)
 })
