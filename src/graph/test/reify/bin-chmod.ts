@@ -1,5 +1,13 @@
+import { spawnSync } from 'node:child_process'
+import * as FS from 'node:fs'
 import * as FSP from 'node:fs/promises'
-import { chmodSync, linkSync, statSync } from 'node:fs'
+import {
+  chmodSync,
+  linkSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from 'node:fs'
 import { PathScurry } from 'path-scurry'
 import t from 'tap'
 import type { Node } from '../../src/node.ts'
@@ -19,8 +27,16 @@ const { binChmod, binChmodAll } = await t.mockImport<
 })
 t.beforeEach(() => (chmods.length = 0))
 
-const fakeNode = (dir: string, bins?: Record<string, string>) =>
-  ({ bins, resolvedLocation: () => dir }) as unknown as Node
+const fakeNode = (
+  dir: string,
+  bins?: Record<string, string>,
+  inStore = true,
+) =>
+  ({
+    bins,
+    resolvedLocation: () => dir,
+    inVltStore: () => inStore,
+  }) as unknown as Node
 
 t.test('per-file mode, executables left alone', async t => {
   const dir = t.testdir({
@@ -64,12 +80,14 @@ t.test('exec bits already set: skipped', async t => {
   const { binChmod } = await t.mockImport<
     typeof import('../../src/reify/bin-chmod.ts')
   >('../../src/reify/bin-chmod.ts', {
-    'node:fs': { statSync: () => ({ mode: 0o100755 }) },
-    'node:fs/promises': {
+    'node:fs': t.createMock(FS, {
+      statSync: () => ({ mode: 0o100755 }),
+    }),
+    'node:fs/promises': t.createMock(FSP, {
       chmod: async (...a: unknown[]) => chmods.push(a),
-    },
+    }),
   })
-  const dir = t.testdir()
+  const dir = t.testdir({ 'x.js': '' })
   await binChmod(fakeNode(dir, { x: 'x.js' }), new PathScurry(dir))
   t.strictSame(chmods, [])
 })
@@ -91,3 +109,53 @@ t.test(
     t.strictSame(chmods, [])
   },
 )
+
+t.test('CR removed from the #! line of a store package', async t => {
+  const crlf = '#!/usr/bin/env node\r\nconsole.log(`a\r\nb`)\r\n'
+  const fixed = '#!/usr/bin/env node\nconsole.log(`a\r\nb`)\r\n'
+  const same = {
+    'lf.js': '#!/usr/bin/env node\nconsole.log(1)\r\n',
+    'no-shebang.js': 'console.log(1)\r\n',
+    'later.js': '\r\n#!/usr/bin/env node\r\n',
+    'one-line.js': '#!/usr/bin/env node\r',
+    'empty.js': '',
+  }
+  const dir = t.testdir({
+    store: { 'linked.js': crlf },
+    pkg: { 'crlf.js': crlf, ...same },
+    source: { 'crlf.js': crlf },
+  })
+  const pkg = `${dir}/pkg`
+  chmodSync(`${pkg}/crlf.js`, 0o664)
+  chmodSync(`${dir}/store/linked.js`, 0o755)
+  linkSync(`${dir}/store/linked.js`, `${pkg}/linked.js`)
+  const read = (f: string) => readFileSync(`${dir}/${f}`, 'utf8')
+  const files = readdirSync(pkg).sort()
+
+  const node = fakeNode(pkg, {
+    ...Object.fromEntries(files.map(f => [f, f])),
+    again: 'crlf.js', // two names for one file
+  })
+  const source = fakeNode(`${dir}/source`, { x: 'crlf.js' }, false)
+  // twice: build() does it again after the install scripts
+  for (let i = 0; i < 2; i++) {
+    await binChmodAll([node, source], new PathScurry(dir))
+    t.equal(read('pkg/crlf.js'), fixed)
+    t.equal(read('pkg/linked.js'), fixed)
+    for (const [f, body] of Object.entries(same)) {
+      t.equal(read(`pkg/${f}`), body, `${f} unchanged`)
+    }
+    t.equal(read('store/linked.js'), crlf, 'global store unchanged')
+    t.equal(read('source/crlf.js'), crlf, 'own source unchanged')
+    t.strictSame(readdirSync(pkg).sort(), files, 'no tmp file left')
+  }
+  if (isWin) return
+  const mode = (f: string) => statSync(`${dir}/${f}`).mode & 0o777
+  t.equal(mode('pkg/crlf.js'), 0o775)
+  t.equal(mode('pkg/linked.js'), 0o755)
+  const { status, stdout } = spawnSync(`${pkg}/linked.js`, {
+    encoding: 'utf8',
+  })
+  t.equal(status, 0, 'runs')
+  t.equal(stdout, 'a\nb\n')
+})

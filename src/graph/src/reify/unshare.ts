@@ -7,13 +7,21 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { callLimit } from 'promise-call-limit'
 
 const TMP = '.vlt-unshare-'
 
-const own = async (p: string, mode: number, tmp: string) => {
-  const body = await readFile(p)
+// random per call: never clashes with another run's tmp
+const tmpTag = () => `${TMP}${randomBytes(4).toString('hex')}-`
+
+const own = async (
+  p: string,
+  mode: number,
+  tmp: string,
+  body?: Buffer,
+) => {
+  body ??= await readFile(p)
   try {
     await writeFile(tmp, body, { mode: mode & 0o777, flag: 'wx' })
     // same modes as a copy from the store
@@ -27,6 +35,16 @@ const own = async (p: string, mode: number, tmp: string) => {
 }
 
 /**
+ * Replace the file at `p` by a private copy with another content. What
+ * it was hardlinked to (e.g. in the global store) does not change.
+ */
+export const replaceFile = async (
+  p: string,
+  mode: number,
+  body: Buffer,
+): Promise<void> => own(p, mode, join(dirname(p), tmpTag()), body)
+
+/**
  * Replace every file of `dir` that is hardlinked (e.g. from the global
  * store) by a private copy, so a script run in it cannot write into
  * the store. package.json goes last: a private package.json means
@@ -36,8 +54,7 @@ export const unshare = async (dir: string): Promise<void> => {
   const pjPath = join(dir, 'package.json')
   const pj = lstatSync(pjPath, { throwIfNoEntry: false })
   if (!pj || pj.nlink < 2) return
-  // random per call: never clashes with another run's tmp
-  const tag = `${TMP}${randomBytes(4).toString('hex')}-`
+  const tag = tmpTag()
   let n = 0
   const shared: (() => Promise<void>)[] = []
   // by hand: a recursive readdir follows dir symlinks
