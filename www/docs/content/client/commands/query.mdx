@@ -73,10 +73,11 @@ Check for malware in dependencies
 
 <Code code="$ vlt query ':malware'" title="Terminal" lang="bash" />
 
-Find packages with critical security issues
+Find packages with malware alerts, critical vulnerabilities, or
+eval-related alerts
 
 <Code
-  code="$ vlt query ':malware(critical), :cve(*), :eval'"
+  code="$ vlt query ':malware, :vuln(critical), :eval'"
   title="Terminal"
   lang="bash"
 />
