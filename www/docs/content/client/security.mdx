@@ -28,9 +28,8 @@ the parameterless `:malware` selector:
 
 <Code code="$ vlt query ':malware'" title="Terminal" lang="bash" />
 
-This command finds packages with **medium or higher severity** malware
-alerts (critical, high, medium) but excludes low-severity alerts to
-focus on more serious threats.
+This command matches packages with a `malware` or `gptMalware` alert
+at any severity.
 
 ### Check for All Security Issues
 
