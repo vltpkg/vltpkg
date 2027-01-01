@@ -6,11 +6,11 @@ import * as fs from 'node:fs'
 import { existsSync, readdirSync } from 'node:fs'
 import type { MakeDirectoryOptions, PathLike, symlink } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { PathScurry } from 'path-scurry'
 import t from 'tap'
 import type { Test } from 'tap'
-import type { Node } from '../../src/index.ts'
+import type { Graph, Node } from '../../src/index.ts'
 import { actual } from '../../src/index.ts'
 import {
   internalHoist,
@@ -368,6 +368,66 @@ t.test('scope dirs are made before linking', async t => {
     const { made, noParent } = await hoist(t, true)
     t.strictSame(noParent, [], 'no link into a missing dir')
     t.strictSame(made, [], 'listed scope dir not made again')
+  })
+})
+
+t.test('link type', async t => {
+  const id = joinDepIDTuple(['registry', '', 'abbrev@1.1.1'])
+  const node = {
+    id,
+    name: 'abbrev',
+    version: '1.1.1',
+    importer: false,
+    inVltStore: () => true,
+    edgesIn: new Set(),
+  } as unknown as Node
+  const graph = {
+    nodesByName: new Map([['abbrev', new Set([node])]]),
+  } as unknown as Graph
+
+  const hoist = async (t: Test, platform: NodeJS.Platform) => {
+    t.intercept(process, 'platform', { value: platform })
+    const projectRoot = t.testdir({})
+    const links: [string, string, symlink.Type | undefined][] = []
+    const { internalHoist } = await t.mockImport<
+      typeof import('../../src/reify/internal-hoist.ts')
+    >('../../src/reify/internal-hoist.ts', {
+      '../../src/reify/symlink-sync.ts': {
+        symlinkSyncMkdirp: (
+          target: string,
+          link: string,
+          type?: symlink.Type,
+        ) => links.push([target, link, type]),
+      },
+    })
+    await internalHoist(
+      graph,
+      { projectRoot, scurry: new PathScurry(projectRoot) },
+      {} as unknown as RollbackRemove,
+    )
+    return { links, vlt: resolve(projectRoot, 'node_modules/.vlt') }
+  }
+
+  t.test('windows', async t => {
+    const { links, vlt } = await hoist(t, 'win32')
+    t.strictSame(links, [
+      [
+        resolve(vlt, id, 'node_modules/abbrev'),
+        resolve(vlt, 'node_modules/abbrev'),
+        'junction',
+      ],
+    ])
+  })
+
+  t.test('not windows', async t => {
+    const { links, vlt } = await hoist(t, 'linux')
+    t.strictSame(links, [
+      [
+        join('..', id, 'node_modules/abbrev'),
+        resolve(vlt, 'node_modules/abbrev'),
+        'dir',
+      ],
+    ])
   })
 })
 

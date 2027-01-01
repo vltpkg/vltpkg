@@ -171,7 +171,12 @@ export const internalHoist = async (
       scopes.add(scope)
       mkdirSync(hoistPath + sep + scope, { recursive: true })
     }
-    symlinkSyncMkdirp(relative(dirname(path), target), path, 'dir')
+    // junctions need no admin rights, but want an absolute target
+    if (process.platform === 'win32') {
+      symlinkSyncMkdirp(target, path, 'junction')
+    } else {
+      symlinkSyncMkdirp(relative(dirname(path), target), path, 'dir')
+    }
   }
 }
 
